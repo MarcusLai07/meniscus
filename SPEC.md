@@ -1,0 +1,160 @@
+# menubar-fluid: spec (draft)
+
+Status: draft. Items marked **?** wait on a decision from Marcus. Nothing here is
+built. Update this file as decisions are made; don't let it drift from the code
+once there is code.
+
+## 1. Purpose
+
+A menu bar app for one person's Mac, rebuilt from zero with its own engine. It
+should feel minimal and fluid: few settings, nothing that flickers or jumps, and
+motion that follows what the user does.
+
+Not goals: public distribution, other users, Thaw compatibility, or keeping
+Menubar's settings and saved layouts.
+
+## 2. Decided
+
+- A new repo with its own engine. No PlatformRuntimeKit (see README clean-room rule).
+- Per-item hiding is wanted. Note that macOS hides by owning app, so "per item"
+  means the best the engine can do; the engine research (§5) says how close it gets.
+- The current Menubar stays the daily driver. menubar-fluid goes on the live bar
+  only for tests, and rarely.
+- The functionality is being reworked, not ported one for one.
+- **The bar manager comes first.** The engine (hide, order, reveal) is the
+  product; widgets sit on top of it.
+- **Hidden items are revealed in a bar below the menu bar**, as the Menubar Bar
+  does today, not by sliding items out along the bar.
+- **All the current widgets carry over**: YouTube Music (Encore), Visualizer and
+  Aurora, Service Status, Connection, Timeline, Workspaces, Mic & Camera and the
+  live wallpaper. They arrive after the engine, one at a time.
+
+## 2b. New: a bar of our own (from the StableBar reference)
+
+Menubar today only tints the real bar (its Themes are colour schemes mapped onto
+Thaw's appearance settings, about 0.6k lines). The new app should instead draw
+its own bar, as StableBar does, and replace Apple's system items with ours.
+
+Wanted, in Marcus's words:
+
+- **Drawn themes** that replace the look of the whole menu bar: shapes, pills,
+  gaps and colours, not just a tint. The reference gallery shows Classic,
+  Catppuccin, Gruvbox, Léman, Nord, Notch and Phosphor.
+- **Hide every system component and replace it with ours.**
+- **One combined status pill** at the right holding battery, date and time, and
+  Control Center, in a single piece.
+  - Time expands to a calendar (month view, today, Open Calendar).
+  - Battery expands to a **consumption curve** (power use over time).
+  - Control Center's controls live in the same pill.
+- **A tiny corner button in the gap** that opens Notification Center.
+
+What this changes:
+
+- The engine's job grows from "hide and order items" to "read every item, draw
+  our own bar, and forward clicks to the real items".
+- Apple's Clock, Battery and Control Center may not be hideable (Thaw treats
+  some system items as anchored and non-concealable). If so, we cover them with
+  our own bar and press the real item underneath when needed, for example to
+  open Notification Center. All of this is unverified until researched (§5).
+- Third-party items either stay real, restyled around, or become drawn copies
+  that forward clicks. That is a major decision, open in §6.
+- The bar below (reveal) becomes part of the theme, not a separate window.
+
+Decided (2026-12-13):
+
+- **Third-party items are drawn copies** in our bar, with clicks forwarded to the
+  real items. This is the hardest option: it needs Screen Recording for pictures,
+  must keep live items (clock-like text, badges, animated icons) fresh, and must
+  never lose an item if capture fails. Delivery order (confirmed):
+  first the theme, the combined pill and real items shown through; then drawn
+  copies, item by item, with a fallback to the real item whenever a copy can't be
+  trusted.
+- **The app menus collapse behind a button** (a "⋯" at the left) that opens the
+  front app's menus. How we read and open them is research item 13.
+
+## 3. Inventory of what Menubar does today
+
+What exists, so each can be kept, reworked, dropped or replaced. Dispositions are
+proposals to confirm.
+
+### 3.1 Menu bar engine (from Thaw)
+
+| Feature | Proposed | Notes |
+| --- | --- | --- |
+| Hide and show items in sections (visible / hidden / always-hidden) | **? Rework** | The core. Rebuilt on our own engine. |
+| Reorder items (drag; saved layout restored after changes) | **? Rework** | Via the position file; depends on research. |
+| Item pictures in a bar of hidden items (Menubar Bar) | **? Rework** | Needs Screen Recording. |
+| Search items from the keyboard | **? Keep** | |
+| Hotkeys, show on hover/click/scroll | **? Decide** | |
+| Profiles (layouts per situation) | **? Drop** | Large, rarely needed for one person. |
+| Appearance: tint, borders, shadows | **Replace** | By drawn themes, §2b. |
+| `thaw://` URLs, CLI, script hooks, Control Center controls | **Drop** | Public-app features. |
+| Stand-in apps for Apple items (Focus, AirDrop…) | **? Decide** | Exists because macOS hides by owning bundle. |
+| Settings in a child process, XPC capture, AX helper | **Drop** | One process instead. |
+
+### 3.2 Menubar's own features (the fork)
+
+| Feature | Lines | Proposed |
+| --- | --- | --- |
+| Desktop widgets framework (Desk): placement, edit mode, layouts per display set | 5.0k | **Keep, rework** |
+| Service Status, Connection, Timeline widgets | in Desk | **Keep** |
+| YouTube Music player (Encore) | 5.9k | **Keep** |
+| Visualizer and Aurora (Metal) | 0.6k+ | **Keep** |
+| Live wallpaper | 1.5k | **Keep** |
+| Workspaces (Spaces strip) and Mic & Camera lights | 1.1k | **Keep, via LeftBar** |
+| LeftBar (widgets on the left of the bar) | 0.5k | **Rework**: follow what blocks it |
+| Make Room (shift items to fit) | 0.3k | **? Replace** by engine behaviour |
+| Themes (colour schemes only) | 0.6k | **Replace** by drawn themes, §2b |
+| Spacers | 0.1k | **? Decide** |
+| Status icon (5-wedge pentagon) | 0.2k | **? Decide** |
+| In-app updater | 1.0k | **? Decide**: only needed if there are builds to update |
+| Setup, About, Diagnostics, Uninstaller | 1.4k | **? Slim down** |
+
+## 4. Principles for "fluid"
+
+Proposed; edit freely.
+
+1. Every change of state animates, with one shared spring. No sudden jumps.
+2. Things that get in each other's way move apart instead of hiding (the LeftBar rule).
+3. Nothing waits on a poll: react to events, and read the live bar when needed.
+4. One process and one observable store. No helper processes.
+5. Few settings. A setting exists only if the right answer differs between people
+   or displays; otherwise the app decides.
+6. It never loses an item. If the engine can't do something, it leaves the bar alone.
+
+## 5. Engine: open research
+
+Each is an experiment recorded in `research/`, built only from observable
+behaviour (Accessibility, the window list, the position file, System Settings'
+menu bar switches).
+
+1. Can we list every item with its owner, bounds and order, live, without Screen Recording?
+2. What changes when a Control Center switch is toggled, how fast, and can it be done on demand?
+3. What does writing the position file do, and which writes are safe?
+4. What decides the width of the app menus, and can we read their end live (for the LeftBar)?
+5. How are items in a bar's overflow or behind the notch represented?
+6. What is the smallest honest model of "hidden" that macOS allows?
+7. Can Apple's Clock, Battery and Control Center items be hidden, or only covered?
+8. Can Notification Center be opened from our own button (for example by pressing
+   the real Clock item through Accessibility while it is covered)?
+9. Where do battery power draw and charge come from, and how do we keep a history
+   for the curve (macOS offers no stored history to read)?
+10. Which Control Center controls can we offer ourselves with public APIs (Wi-Fi,
+    Bluetooth, volume, Focus, brightness, now playing), and which need the real one?
+11. What does a covering bar cost: window level and clicks, full-screen apps,
+    auto-hide, the notch, Stage Manager, several displays, Mission Control?
+12. How do we draw a third-party item faithfully: captured picture, or hide it and
+    re-present it? How fresh can a picture be at low cost, and how do we forward
+    left, right and modifier clicks?
+13. How do we read the front app's menus (Accessibility menu bar) and open one
+    from our button, including keyboard shortcuts and the Help search field?
+
+## 6. Open questions
+
+- Which Control Center controls do you actually use, so the pill offers only those?
+- More new functionality beyond §2b?
+- What should the bar below do when it opens: which gesture or click reveals it,
+  does it hide again on its own, and how does it animate?
+- Which engine features from §3.1 stay (search, hotkeys, appearance, stand-ins)?
+- What do you most dislike about how Menubar behaves today, besides the LeftBar?
+- Should the app be distributable later? (It changes licensing, updater and permissions.)
