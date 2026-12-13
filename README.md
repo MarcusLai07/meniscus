@@ -32,6 +32,21 @@ So in this repo:
 - Thaw's own GPL source (not PRK) may be read and reused. If any is, keep
   Thaw's copyright and licence on those files and license this repo GPL-3.0.
 
+## Try it
+
+```sh
+swift run observe           # displays, top windows, status items, front app's menus
+swift run observe --attrs   # plus every Accessibility attribute of each item
+swift run watch 60 --frames # log Accessibility events and item frame changes
+swift run probe cover       # small, reversible experiments on the live bar:
+                            #   item | cover | press | click [cover] | fullscreen [aux] [shield]
+```
+
+`observe` and `watch` are read-only. `probe` draws a panel, presses the Clock or
+clicks it, and always undoes it before exiting. Allow the app you run it from under System Settings › Privacy &
+Security › Accessibility to see the items; without it, it says so and stops
+after the windows. Findings are in [research/](research/).
+
 ## Plan
 
 1. Observer: a read-only tool that lists items, owners, positions and the

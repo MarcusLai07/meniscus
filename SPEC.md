@@ -128,11 +128,30 @@ Each is an experiment recorded in `research/`, built only from observable
 behaviour (Accessibility, the window list, the position file, System Settings'
 menu bar switches).
 
+Status after [research/001](research/001-observer.md) and
+[002](research/002-watch.md): 1 is answered for reading but not for change
+events (items refuse per-item notifications, so we re-read on signals and on a
+timer); 4 is answered (read at once on app activation and again at about 150 ms);
+7 is not, but Apple's Battery, Control Center and Clock are identifiable as
+`com.apple.menuextra.*`. After [003](research/003-live-bar-experiments.md): 8 is
+answered (forward a real click to the Clock; Accessibility press doesn't open
+Notification Center); 9 is answered (live power draw is readable, history is ours
+to record); 10 and 11 are partly answered (a click-through cover works on the
+desktop; in full-screen Spaces it did not show). 7 is still open: the
+`VisibleCC` flag did not hide Battery on its own, but the real per-app table is
+identified (Control Center's group preferences, `trackedApplications`; 003 I). A status
+item of our own does work, but on a full bar macOS puts it into its own overflow
+(a « indicator; expanded, overflow items are drawn over the app menus and only then
+appear in Accessibility): see 003 M. Battery power updates about
+once a minute (003 L).
+
 1. Can we list every item with its owner, bounds and order, live, without Screen Recording?
 2. What changes when a Control Center switch is toggled, how fast, and can it be done on demand?
 3. What does writing the position file do, and which writes are safe?
 4. What decides the width of the app menus, and can we read their end live (for the LeftBar)?
-5. How are items in a bar's overflow or behind the notch represented?
+5. How are items in a bar's overflow or behind the notch represented? (Answered in
+   003 M for overflow: an indicator item, items listed only when expanded, drawn over
+   the left side. The notch itself is untested.)
 6. What is the smallest honest model of "hidden" that macOS allows?
 7. Can Apple's Clock, Battery and Control Center items be hidden, or only covered?
 8. Can Notification Center be opened from our own button (for example by pressing
