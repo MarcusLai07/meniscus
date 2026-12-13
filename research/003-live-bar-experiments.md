@@ -241,3 +241,99 @@ Mission Control, Stage Manager, and a second display (only one is connected).
 3. Isolate why our cover doesn't show in full-screen Spaces (own window level and
    behaviour matrix, with the app a regular, signed, activated app).
 4. Cover tests on a second display and in Mission Control.
+
+## N. Where a pressed item's menu opens (E1, 2026-12-13)
+
+Tool: `probe pressitem <owner> [cover]`. Item: a calendar app's item (34 × 24 pt at
+x 2188–2222 on the external 2560 × 1440 display, whose bar is 30 pt).
+
+- Accessibility press on a third-party item **works**: its menu opened. The first call
+  returned `-25204` (cannot complete) yet the menu still opened, so the result code is
+  not a reliable success signal; check for the window instead.
+- The menu is a layer-101 window from the item's own app, left edge level with the
+  item's left edge (menu x 2188 onward), directly under the bar.
+- With our opaque click-through cover at level 25 over the item, the same press
+  opened the **same menu in the same place**. The cover hides the item, not the menu.
+  (Correction: this covered run was confounded, because the menu from the plain run was
+  still open. Redone properly in 005 C, with the same result.)
+
+So: a press needs no pointer movement, works under a cover, and the menu anchors to the
+**real** item's position. A drawn copy at a different position will still get its menu
+under the real item. Mitigations to test next: (a) keep the real item's position equal
+to the copy's by only reordering within what we draw (no), (b) draw our own menu or
+panel for items we can read (not possible for arbitrary apps), (c) accept the offset and
+fade the copy into the menu's origin, (d) for hidden items open the menu from where
+the real item is, sliding the cover aside around it for the duration of the menu.
+
+Other finding: this Mac now has the 2560 × 1440 external display as main, with the
+notched built-in at x -1470; the design must treat each display's bar separately.
+
+## O. Full-screen Spaces again, on the external display (E4, 2026-12-13)
+
+Tools: `probe fsdetect`, `probe fullscreen [aux]`. Our own test window goes full screen on
+the external 2560 × 1440 display (bar 30 pt).
+
+- **The bar stays visible** in full screen (the app's menus show, "Apple" and the app name
+  at the left, the items at the right).
+- **Our level-25 cover shows**, both with `.fullScreenNone` and `.fullScreenAuxiliary`.
+  This differs from section G, which was on the notched built-in display. Cause not
+  isolated: display type, display being main or not, or macOS state. Re-test on the
+  built-in display before trusting either result.
+- Signals that **did** change: `activeSpaceDidChange` fires on entering and leaving; the
+  full-screen window is a layer-0 window `2560 × 1410` at `y 30` (the screen minus the bar),
+  with a 44 pt companion window at the top.
+- Signals that did **not** change: `NSScreen.visibleFrame` (top gap stays 30), the count of
+  Window Server "Menubar" windows, `NSMenu.menuBarVisible()`. Another app's
+  `presentationOptions` is not readable.
+- Detector candidate (proposal): a layer-0 window whose width equals the display and whose
+  top equals the bar height, recomputed on `activeSpaceDidChange`. Since the bar stays
+  visible here, the engine may not need to detect full screen at all; it needs to ask
+  whether the bar is visible, which this Mac always answers yes.
+
+## P. Capturing a covered item (E5, 2026-12-13)
+
+Tool: `probe capture <owner>`. Our opaque level-25 cover sits over a third-party item;
+ScreenCaptureKit (`SCScreenshotManager.captureImage`, display filter, `sourceRect` = the
+item's frame, 2× size) is asked for the item twice.
+
+- **Excluding our own windows:** the real item's icon, undisturbed (68 × 48 px).
+- **Not excluding them:** our red cover.
+- Screen Recording permission was already granted to the host; no prompt appeared. The
+  capture took about 0.1 s each.
+
+So drawn copies can use live pictures of the real items while the real items stay under
+the cover. Not yet tested: capture rate for animated items (a 1 Hz or on-change refresh
+is probably enough), cost with many items, and whether our own pill tile (instead of a
+single window) is excluded the same way (should be: filter by our process).
+
+## Q. Full-screen on the built-in display: attempted, inconclusive (2026-12-13)
+
+`SCREEN=1 probe fullscreen [aux]` places the test window and cover on the notched built-in
+display. Both runs went wrong in the same way: the window entered full screen on the
+**external** display (window list: layer-0 `0,30 2560x1410`), and the cover landed in the
+external display's space at 982,995, so no cover was ever shown on the built-in's bar
+(its screenshot shows only the normal bar and the other app's window). Nothing was
+learned about the built-in display; the difference between G and O is still unexplained.
+
+To redo it: make the app's window key on the built-in first (move focus there, or create
+the window with a `NSScreen` it is already on), then enter full screen. Needs me to
+drive the mouse or a Space switch, so ask first.
+
+## R. Built-in display full screen: explained (2026-12-13)
+
+Redo of Q with the window really on the built-in (`window.setFrameOrigin` after showing it;
+log: window screen "Built-in Retina Display", full-screen window `-1470,196 1470x923`).
+
+- The cover is created at the right place (`panel.frame (-138, 1244)`, on the built-in).
+- When the built-in goes full screen, **the system moves the cover to the other display**
+  (`panel.frame (982, 412)`, `panel.screen` = the external). That is why section G saw no
+  cover: it was not hidden by full screen, it had been relocated. A `constrainFrameRect`
+  override did not stop it, and neither did `fullScreenAuxiliary`.
+- Setting the frame again after the Space change puts it back at once, and it then
+  **shows over the real items in full screen** on the built-in (screenshot: red tile over
+  the Clock; the bar, its items and the app menus are all visible).
+
+So full screen does not stop the cover on either display; the engine just has to
+re-place its panels after every `activeSpaceDidChange` (and screen change), and verify
+`panel.screen`. This also explains the earlier "occlusion says visible" confusion: the panel
+was visible, on the wrong display.

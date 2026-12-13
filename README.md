@@ -39,13 +39,25 @@ swift run observe           # displays, top windows, status items, front app's m
 swift run observe --attrs   # plus every Accessibility attribute of each item
 swift run watch 60 --frames # log Accessibility events and item frame changes
 swift run probe cover       # small, reversible experiments on the live bar:
-                            #   item | cover | press | click [cover] | fullscreen [aux] [shield]
+                            #   item | cover | press | click [cover] | clickat X Y |
+                            #   pressitem NAME [cover] | capture NAME | backdrop [level] |
+                            #   fsdetect | fullscreen [aux] [shield] (SCREEN=n for a display)
+swift run lab displays      # rounds 2 and 3: displays | clicktile | menus NAME | menucover NAME |
+                            #   relocate N | cost | slowapps | notch | mission | autohide |
+                            #   autohidetiming | statusitem S | overflow
 ```
 
-`observe` and `watch` are read-only. `probe` draws a panel, presses the Clock or
-clicks it, and always undoes it before exiting. Allow the app you run it from under System Settings › Privacy &
+`observe` and `watch` are read-only. `probe` and `lab` draw panels, press or click
+items, or open Mission Control, and undo it before exiting. Read a mode's comment before
+running it: some move the pointer for a moment (put back afterwards) or switch focus. Allow the app you run it from under System Settings › Privacy &
 Security › Accessibility to see the items; without it, it says so and stops
 after the windows. Findings are in [research/](research/).
+
+## Design
+
+- [SPEC.md](SPEC.md): what the app should do, decisions, open questions.
+- [docs/ENGINE.md](docs/ENGINE.md): the engine's architecture, mechanisms and stages.
+- [research/](research/): what each experiment showed.
 
 ## Plan
 

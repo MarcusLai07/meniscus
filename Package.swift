@@ -22,5 +22,10 @@ let package = Package(
             name: "probe", dependencies: ["FluidAX"], path: "Sources/probe",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // The second round of experiments for the engine design (docs/ENGINE.md).
+        .executableTarget(
+            name: "lab", dependencies: ["FluidAX"], path: "Sources/lab",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
