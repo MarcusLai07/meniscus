@@ -2,7 +2,8 @@
 
 Status: draft for Marcus to react to. Everything here is built on what the
 research notes in [research/](../research/) showed on macOS 27.2.1, or is marked
-**proposal**. Nothing is built yet beyond the tools in `Sources/`.
+**proposal**. Stage 1 is written (`Sources/BarModel`, `Engine`, `App`) and was first run
+on the live bar on 2026-12-14 (section 6 says what that showed).
 
 Clean-room rule: this design uses only Accessibility, public AppKit and
 ScreenCaptureKit behaviour, and what the experiments observed. It does not use
@@ -29,6 +30,7 @@ It is not a hider in the Thaw sense. How "hide" works is decision D1 below.
 | Identify Apple's Battery, Control Center, Clock | 001: `com.apple.menuextra.*`, hosted by MenuBarAgent | Works |
 | Where the app menus end | 001, 002: `AXMenuBar` of the front app; read at once and again at ~150 ms | Works |
 | Which display the frames describe | 005 A: the display with focus only | **One bar at a time.** Infer the others |
+| App menus on a display without focus | Stage 1 live run (2026-12-14): each bar shows the menus of the app last active on its own display, not the front app's | Remember the menus last read on each display |
 | Per-item change events | 002: items refuse move/resize/value/title/destroy | **No.** Re-read on signals and a timer |
 | Stable item identity | 002: one app recreated its item every 60 s | Match by owner + identifier, not element |
 | Scan cost | 005 E: full scan ~18 ms, rare 1 s outlier; known frames 8.5 ms | Off the main thread |
@@ -46,7 +48,7 @@ It is not a hider in the Thaw sense. How "hide" works is decision D1 below.
 | Close a third-party menu | 005 C: press and `AXCancel` don't; a click on our own tile does | Works |
 | Picture of a covered item | 003 P, 005 E: ScreenCaptureKit excluding our windows; ~30 ms a capture, a stream ~0.3% CPU | Works |
 | Open Notification Center | 003 C: forwarded real click; Accessibility press does not | Works |
-| Open Battery and Control Center | 005 C: Accessibility press, 110–185 ms; a second press closes | Works |
+| Open Battery and Control Center | 005 C: Accessibility press, 110–185 ms; a second press closes. The press goes to the item's inner child (the stage 1 run showed the outer element does nothing) | Works |
 | Battery draw | 003 E, L: IORegistry/IOPS, refreshes about once a minute | History is ours to record |
 | Hide an Apple item | 003 H: `VisibleCC` flag did nothing live | Open (cover instead) |
 | Per-app allowed table | 003 I, 006 C: switch in System Settings › Menu Bar; stored as `isAllowed` | Writable both ways, but **no effect** on our test app's item |
@@ -65,18 +67,17 @@ from code that touches the system.
      └────────▶  Actuator  ───────────┘  (menus, overflow, NC)  ──▶  real bar
 ```
 
+Stage 1 keeps the parts as files in three targets rather than a target each:
+
 | Target | Pure? | Holds |
 | --- | --- | --- |
-| `FluidAX` (exists) | no | Accessibility helpers |
-| `BarModel` | yes | `Display`, `Item`, `ItemID`, `BarSnapshot`, `Capacity`, `Zone`; no AppKit |
-| `Observer` | no | Scans, signals, produces a stream of `BarSnapshot`, one per display |
-| `Identity` | yes | Matches items between snapshots, assigns stable `ItemID`s |
-| `Layout` | yes | Infers positions on displays without focus (005 A) |
-| `Arrangement` | yes | The user's wishes (sections, order, theme) and the planner: snapshots + wishes → a `Plan` |
-| `Surface` | no | Tiles per display: backdrop, covers, reveal bar, widget zone; animation; re-placing |
-| `Actuator` | no | Opening and closing menus, overflow, Notification Center, pointer save/restore |
-| `Capture` (stage 3) | no | ScreenCaptureKit pictures of items for drawn copies |
-| `Providers` | no | Battery recorder, calendar, controls, widgets |
+| `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill and backdrop shapes go), `Theme`, `BatteryHistory`. No AppKit; tested in `Tests/BarModelTests` |
+| `Engine` | no | `Observer` (scans and signals → snapshots), `WindowWatch` (bar windows, Mission Control), `Actuator` (presses and forwarded clicks), `BatteryRecorder`, `Geometry` |
+| `App` | no | `Surface` (tiles per display: backdrop, pill, re-placing, hiding), the pill and its panels, settings |
+| `FluidAX` | no | Accessibility helpers shared with the tools |
+
+Later stages add `Arrangement` (wishes and the planner for sections, order and the reveal
+bar), `Capture` (stage 3, ScreenCaptureKit pictures for drawn copies) and widget providers.
 
 Rules, taken from what Thaw's own docs admit went wrong: pure planners never call
 adapters or read global state; managers take their dependencies, not a god object;
@@ -115,6 +116,11 @@ struct BarSnapshot { var time: Date; var display: DisplayInfo; var focused: Bool
   corrected when that display next gets focus. Where a narrower bar runs out of room (the
   notch, overflow), inferred positions are unreliable, and Surface draws nothing it can't
   trust there.
+- **Menus are per display.** Each bar shows the menus of the app last active on its own
+  display (seen in the stage 1 run: a chat app on one bar, Finder on the other). So the
+  observer remembers the menus last read on each display and uses them while that display
+  is without focus; only a display never read falls back to the focused bar's menus at
+  the same distance from the left edge.
 - **Signals** (re-read at once and again at ~150 ms where menus matter): app
   activation, focus moving to another display, active Space change, screen parameter
   change, `AXCreated` or `AXUIElementDestroyed` on an app or its extras bar, app launch
@@ -203,6 +209,23 @@ where things should end up.
   remember the user's state and put it back when we quit.
 - Every action returns what it changed, so Arrangement can verify and recover.
 
+### 4.7 The app menus button (proposal, stage 2)
+
+The spec collapses the front app's menus behind a "⋯" button at the left (SPEC §2b).
+Known: where the menus end, live, from the front app's `AXMenuBar` (001, 002), which the
+blocker solver already uses.
+
+Proposal: a cover tile over the app menus, up to `menusEnd`, with the "⋯" button on it.
+Opening it either presses the real menu bar items, which would open at their real places
+like item menus (D4), or shows our own menu built from the `AXMenuBar` tree and presses
+the chosen entry. Keyboard shortcuts keep working, because the real menus are still there,
+only covered. The space the cover frees becomes room for widgets (4.4), with the button as
+the blocker instead of `menusEnd`. Whether the Apple menu stays visible is open.
+
+Not tested yet (E12): reading and opening the menus from our button, keyboard navigation
+and the Help search field (spec research item 13), and how the cover meets expanded
+overflow, which draws over the same area (006 D).
+
 ## 5. Decisions and open questions
 
 **D1. What "hide an item" means.** Options, and what is known:
@@ -245,8 +268,19 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
    Battery, Control Center and Notification Center, battery recorder. Background-only
    process. Real third-party items untouched.
    Delivers: themes, the combined pill, the Notification Center button.
-2. **Arrangement.** Sections and order as wishes, the reveal bar below, hiding by (a)
-   and optionally (c), widgets with the blocker solver (LeftBar done right).
+   First live run (2026-12-14, Menubar quit, two displays): backdrop and pill drawn on
+   both bars over the right items; calendar and battery panels open, close on a click
+   elsewhere and leave focus alone; Control Center opens on both displays (by press with
+   focus, by forwarded click without); the dot opens and closes Notification Center; the
+   right-click theme menu works in the background-only process; all six themes switch
+   live; Mission Control hides everything. Idle cost about 0.5% CPU and 20 MB. Fixed
+   during the run: Apple items need their inner child pressed; the clock lost its date
+   to a template that adds "at"; menus are per display (4.1). Not tried live: Space
+   changes, auto-hide, display changes, a light wallpaper under the dark themes.
+2. **Arrangement.** Sections and order as wishes, the reveal bar below, hiding by
+   covering (a) with the system overflow (d) for what doesn't fit, the "⋯" button that
+   collapses the app menus (4.7, after E12), widgets with the blocker solver (LeftBar
+   done right).
 3. **Drawn copies.** Capture (one bar stream, cut into items), copies tile by tile with
    the real item as fallback, with the D4 choice.
 
@@ -265,3 +299,4 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
 | E9 | Mission Control, notch | 005 F, G |
 | E10 | Overflow with a full bar | Indicator readable, expand and collapse by press (006 D) |
 | E11 | Auto-hidden menu bar, Stage Manager | Hide and follow the slide (006 A); Stage Manager was on throughout (006 B) |
+| E12 | The "⋯" button: read and open the front app's menus from our tile, keyboard navigation, Help search, the cover beside expanded overflow (4.7) | Not run yet; needed before stage 2 |

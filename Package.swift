@@ -4,8 +4,26 @@ import PackageDescription
 let package = Package(
     name: "menubar-fluid",
     platforms: [.macOS(.v15)],
+    products: [
+        .executable(name: "menubar-fluid", targets: ["App"]),
+    ],
     targets: [
-        // Accessibility helpers shared by the tools.
+        // The app (docs/ENGINE.md stage 1): a background-only process that draws the
+        // themed backdrop and the status pill.
+        .executableTarget(
+            name: "App", dependencies: ["Engine", "BarModel"], path: "Sources/App",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // Pure: the bar as data, identity, inferred layout, plans and themes. No AppKit.
+        .target(name: "BarModel", path: "Sources/BarModel"),
+        // Touches the system: Accessibility scans, the window list, actions, battery.
+        .target(
+            name: "Engine", dependencies: ["BarModel", "FluidAX"], path: "Sources/Engine",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(name: "BarModelTests", dependencies: ["BarModel"], path: "Tests/BarModelTests"),
+
+        // Accessibility helpers shared by the app and the tools.
         .target(name: "FluidAX", path: "Sources/FluidAX", swiftSettings: [.swiftLanguageMode(.v5)]),
         // Read-only: lists what the menu bar shows. Changes nothing.
         .executableTarget(

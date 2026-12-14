@@ -5,7 +5,10 @@ engine. A successor to [menubar](../menubar), which is a fork of Thaw. The
 current Menubar stays the daily driver until this one is ready; test builds of
 this one go on the live bar only when a step needs it.
 
-Status: just started, nothing built yet.
+Status: stage 1 of [the engine design](docs/ENGINE.md#6-stages) is written. That's a
+themed backdrop behind the real items, and one status pill over Battery, Control Center
+and Clock that opens a calendar, a battery curve and Notification Center. It first ran on
+the live bar on 2026-12-14; the stage list says what worked and what's still untried.
 
 ## Goals
 
@@ -35,6 +38,10 @@ So in this repo:
 ## Try it
 
 ```sh
+swift run menubar-fluid --plan  # read the bar once and print what would be drawn where
+swift run menubar-fluid         # stage 1 on the live bar; quit with Ctrl-C or the pill's
+                                #   right-click menu, which also picks the theme
+swift test                      # the pure model's tests
 swift run observe           # displays, top windows, status items, front app's menus
 swift run observe --attrs   # plus every Accessibility attribute of each item
 swift run watch 60 --frames # log Accessibility events and item frame changes
