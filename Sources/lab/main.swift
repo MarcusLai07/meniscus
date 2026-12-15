@@ -16,6 +16,9 @@
 //                   signals, and the bar window's slide frame by frame
 //   lab statusitem SECONDS   hold a status item (run from a test app bundle)
 //   lab overflow    expand and collapse the system overflow on the notched display
+//   lab appmenus    E12: the "⋯" button's questions, on the menus of our own test app
+//                   (lab menutarget, started by appmenus): read, open, keys, close, Help
+//                   search, shortcuts under the cover, a menu of our own
 //
 // Every mode removes what it made and puts the pointer and focus back.
 
@@ -660,8 +663,507 @@ case "mission":
     }
     after(3.5) { shotBars("mission-after"); log("done"); exit(0) }
 
+case "menutarget":
+    // lab menutarget: a plain app with menus of its own, so E12 can open menus, move through
+    // them with the keyboard and choose entries without touching a real app. Every entry
+    // prints "ACTION <title>". Quits by itself after 3 minutes.
+    final class Target: NSObject {
+        @objc func act(_ sender: NSMenuItem) { print("ACTION \(sender.title)") }
+    }
+    let target = Target()
+    keep.append(target)
+    func menu(_ title: String, _ entries: [(String, String, NSEvent.ModifierFlags)]) -> NSMenuItem {
+        let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let sub = NSMenu(title: title)
+        for (name, key, modifiers) in entries {
+            let item = NSMenuItem(title: name, action: #selector(Target.act(_:)), keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = target
+            sub.addItem(item)
+        }
+        top.submenu = sub
+        return top
+    }
+    let mainMenu = NSMenu()
+    mainMenu.addItem(menu("lab", [("About lab target", "", [])]))
+    mainMenu.addItem(menu("File", [("Ping A", "k", [.command, .shift]), ("Ping B", "", []), ("Ping C", "", [])]))
+    mainMenu.addItem(menu("Edit", [("Edit One", "", []), ("Edit Two", "", [])]))
+    mainMenu.addItem(menu("View", [("View One", "", [])]))
+    let helpItem = menu("Help", [("lab target Help", "", [])])
+    mainMenu.addItem(helpItem)
+    application.mainMenu = mainMenu
+    application.helpMenu = helpItem.submenu
+    application.setActivationPolicy(.regular)
+    let screen = NSScreen.screens[0]
+    let window = NSWindow(contentRect: NSRect(x: screen.frame.maxX - 420, y: screen.frame.minY + 80, width: 360, height: 100),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.title = "lab menu target (E12)"
+    window.isReleasedWhenClosed = false
+    window.makeKeyAndOrderFront(nil)
+    keep.append(window)
+    application.activate(ignoringOtherApps: true)
+    after(0.3) { print("READY \(getpid())") }
+    after(180) { exit(0) }
+
+case "appmenus":
+    // lab appmenus: E12. This process is background-only and covers the app menus with a
+    // tile, as the "⋯" button would, while our own test app (lab menutarget) is in front.
+    // It reads the menu tree, opens menus by press, moves through them with arrow keys,
+    // chooses entries, tries ways to close a menu, types into the Help search field, sends
+    // a shortcut under the cover, and opens a menu of our own that mirrors the tree. Keys
+    // are posted only while the test app is in front. Escape is never posted.
+    application.setActivationPolicy(.prohibited)
+    let previous = NSWorkspace.shared.frontmostApplication
+    let homePointer = pointer()
+    // lab appmenus [STEP]: start at STEP (reading and the cover always run)
+    // lab appmenus STEP only: run just that step
+    let fromStep = Int(CommandLine.arguments.dropFirst(2).first ?? "") ?? 1
+    let onlyStep = CommandLine.arguments.dropFirst(3).first == "only"
+    func runs(_ step: Int) -> Bool { onlyStep ? step == fromStep : step >= fromStep }
+    // Read from the experiment's thread while our own menu holds the main thread.
+    final class Actions { let lock = NSLock(); var list: [String] = [] }
+    let actions = Actions()
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    child.arguments = ["menutarget"]
+    let pipe = Pipe()
+    child.standardOutput = pipe
+    pipe.fileHandleForReading.readabilityHandler = { handle in
+        let text = String(data: handle.availableData, encoding: .utf8) ?? ""
+        for line in text.split(separator: "\n").map(String.init) {
+            if line.hasPrefix("ACTION ") { actions.lock.lock(); actions.list.append(String(line.dropFirst(7))); actions.lock.unlock() }
+            log("  [test app] \(line)")
+        }
+    }
+    do { try child.run() } catch { log("could not start the test app: \(error)"); exit(1) }
+    let tpid = child.processIdentifier
+
+    func onMain<T>(_ body: () -> T) -> T { DispatchQueue.main.sync(execute: body) }
+    func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+    // Not through the main thread: our own menu holds it while it is open (step 9).
+    func frontPid() -> pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
+    func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+        precondition(code != 53, "never post Escape")
+        let source = CGEventSource(stateID: .hidSystemState)
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+            event?.flags = flags
+            event?.post(tap: .cghidEventTap)
+            usleep(30000)
+        }
+    }
+    /// Letters as real key presses (US layout), for fields that ignore text-only events.
+    func typeKeys(_ text: String) {
+        let codes: [Character: CGKeyCode] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+            "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32, "i": 34, "p": 35,
+            "l": 37, "j": 38, "k": 40, "n": 45, "m": 46]
+        for ch in text {
+            guard let code = codes[Character(ch.lowercased())] else { continue }
+            key(code, ch.isUppercase ? [.maskShift] : [])
+        }
+    }
+    func type(_ text: String) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        for ch in text.utf16 {
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+                var unit = ch
+                event?.keyboardSetUnicodeString(stringLength: 1, unicodeString: &unit)
+                event?.post(tap: .cghidEventTap)
+                usleep(30000)
+            }
+        }
+    }
+    func click(_ p: CGPoint) {
+        mouse(.mouseMoved, p)
+        usleep(60000)
+        mouse(.leftMouseDown, p)
+        usleep(50000)
+        mouse(.leftMouseUp, p)
+        usleep(60000)
+    }
+    /// Keys go to the front app; post them only while that is our test app.
+    func safeToType(_ what: String) -> Bool {
+        let ok = frontPid() == tpid
+        if !ok { log("  SKIP \(what): the test app is not in front") }
+        return ok
+    }
+    /// On-screen menu windows (layer 101) of one process, or of every process.
+    func menuWindows(pid: pid_t? = nil) -> [(owner: String, frame: CGRect)] {
+        let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
+        return list.compactMap { w in
+            guard w[kCGWindowLayer as String] as? Int == 101 else { return nil }
+            if let pid, w[kCGWindowOwnerPID as String] as? pid_t != pid { return nil }
+            let b = (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } ?? .zero
+            return (w[kCGWindowOwnerName as String] as? String ?? "?", b)
+        }
+    }
+    func waitMenus(open: Bool, pid: pid_t, within seconds: Double) -> (ok: Bool, ms: Int, frames: [CGRect]) {
+        let t0 = Date()
+        while Date().timeIntervalSince(t0) < seconds {
+            let frames = menuWindows(pid: pid).map(\.frame)
+            if frames.isEmpty != open { return (true, ms(t0), frames) }
+            pause(0.02)
+        }
+        return (false, ms(t0), menuWindows(pid: pid).map(\.frame))
+    }
+    func waitAction(_ title: String, within seconds: Double) -> Bool {
+        let t0 = Date()
+        while Date().timeIntervalSince(t0) < seconds {
+            actions.lock.lock()
+            let seen = actions.list.contains(title)
+            actions.lock.unlock()
+            if seen { return true }
+            pause(0.05)
+        }
+        return false
+    }
+    /// A press from its own queue: a press on a menu title may not return until the menu
+    /// closes, so it gets a short timeout and the experiment goes on without waiting.
+    func press(_ element: AXUIElement, _ label: String) {
+        let t0 = Date()
+        DispatchQueue.global().async {
+            AXUIElementSetMessagingTimeout(element, 0.3)
+            let r = AXUIElementPerformAction(element, kAXPressAction as CFString)
+            log("  press \(label) returned \(r.rawValue) after \(ms(t0)) ms")
+        }
+    }
+    func number(_ element: AXUIElement, _ attribute: String) -> Int? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+        return (value as? NSNumber)?.intValue
+    }
+    final class Node {
+        let element: AXUIElement
+        let role: String
+        let title: String
+        let shortcut: String
+        var children: [Node] = []
+        init(_ element: AXUIElement, depth: Int, limit: Int) {
+            self.element = element
+            role = axString(element, kAXRoleAttribute as String) ?? "?"
+            title = axString(element, kAXTitleAttribute as String) ?? ""
+            shortcut = axString(element, "AXMenuItemCmdChar") ?? ""
+            if depth < limit { children = axChildren(element).map { Node($0, depth: depth + 1, limit: limit) } }
+        }
+        var count: Int { 1 + children.map(\.count).reduce(0, +) }
+        /// The entries of a menu title: title → AXMenu → items.
+        var entries: [Node] { children.first { $0.role == "AXMenu" }?.children ?? [] }
+        func find(_ test: (Node) -> Bool) -> Node? {
+            if test(self) { return self }
+            for c in children { if let hit = c.find(test) { return hit } }
+            return nil
+        }
+    }
+    func menuTree(pid: pid_t, limit: Int = 8) -> (root: Node?, ms: Int) {
+        let t0 = Date()
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 1.0)
+        guard let bar = axElement(app, kAXMenuBarAttribute as String) else { return (nil, ms(t0)) }
+        let root = Node(bar, depth: 0, limit: limit)
+        return (root, ms(t0))
+    }
+
+    final class Catcher: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { log("  our cover got mouseDown") }
+    }
+    final class Mirror: NSObject {
+        @objc func choose(_ sender: NSMenuItem) {
+            guard let element = sender.representedObject as AnyObject? else { return }
+            log("  our menu chose \"\(sender.title)\"; pressing the real entry")
+            let target = element as! AXUIElement
+            DispatchQueue.global().async {
+                AXUIElementSetMessagingTimeout(target, 0.5)
+                let r = AXUIElementPerformAction(target, kAXPressAction as CFString)
+                log("  press of the real entry returned \(r.rawValue)")
+            }
+        }
+    }
+    let mirror = Mirror()
+    keep.append(mirror)
+
+    func finish(_ cover: Tile?) {
+        onMain {
+            cover?.orderOut(nil)
+            child.terminate()
+            previous?.activate()
+            CGWarpMouseCursorPosition(homePointer)
+        }
+        pause(0.6)
+        log("done; front \(onMain { frontName() })")
+        exit(0)
+    }
+
+    Thread.detachNewThread {
+        // 0. The test app in front.
+        var waited = 0.0
+        while frontPid() != tpid, waited < 5 { pause(0.1); waited += 0.1 }
+        guard frontPid() == tpid else { log("the test app never came to the front; stopping"); finish(nil); return }
+        pause(0.4)
+        log("test app pid \(tpid) in front after \(Int(waited * 1000)) ms")
+
+        // 1. Reading the tree.
+        let read = menuTree(pid: tpid)
+        guard let root = read.root else { log("no menu bar for the test app"); finish(nil); return }
+        let titles = root.children
+        log("1. test app: \(titles.count) menu titles, \(root.count) elements, read in \(read.ms) ms")
+        for t in titles {
+            let entries = t.entries.map { $0.title + ($0.shortcut.isEmpty ? "" : " [\($0.shortcut) mods \(number($0.element, "AXMenuItemCmdModifiers") ?? -1)]") }
+            log("   \"\(t.title)\" \(axFrame(t.element).map(short) ?? "?") → \(entries)")
+        }
+        if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
+            let r = menuTree(pid: finder.processIdentifier)
+            log("   Finder (not in front): \(r.root?.children.count ?? 0) titles, \(r.root?.count ?? 0) elements, \(r.ms) ms")
+        }
+        if let previous, previous.processIdentifier != tpid {
+            let r = menuTree(pid: previous.processIdentifier)
+            log("   the app in front before the test: \(r.root?.children.count ?? 0) titles, \(r.root?.count ?? 0) elements, \(r.ms) ms")
+        }
+
+        // 2. The cover, as the "⋯" button: over every title but the Apple menu.
+        let frames = titles.dropFirst().compactMap { axFrame($0.element) }
+        guard let first = frames.first, let last = frames.last else { finish(nil); return }
+        let coverRect = CGRect(x: first.minX, y: first.minY, width: last.maxX - first.minX, height: first.height)
+        let cover: Tile = onMain {
+            let t = tile(coverRect, NSColor(red: 0.9, green: 0.2, blue: 0.3, alpha: 1), clickThrough: false)
+            t.contentView = Catcher(frame: t.contentView?.bounds ?? .zero)
+            return t
+        }
+        let coverPoint = CGPoint(x: coverRect.midX, y: coverRect.midY)
+        log("2. cover over the menus \(short(coverRect))")
+        pause(0.4)
+
+        func title(_ name: String) -> Node? { titles.first { $0.title == name } }
+        guard let file = title("File"), let edit = title("Edit"), let help = title("Help") else { finish(cover); return }
+
+        var w: (ok: Bool, ms: Int, frames: [CGRect]) = (false, 0, [])
+        // 3. Open a menu by press, under the cover.
+        if runs(3) {
+            press(file.element, "File")
+            w = waitMenus(open: true, pid: tpid, within: 2)
+            log("3. File menu \(w.ok ? "opened after \(w.ms) ms at \(w.frames.map(short))" : "did not open"); File title at \(axFrame(file.element).map(short) ?? "?")")
+            shot("e12-file-open", CGRect(x: coverRect.minX - 60, y: 0, width: 700, height: 220))
+        }
+
+        // 4. Keyboard: Right to the next menu, Down, Return.
+        if runs(4), w.ok, safeToType("arrow keys") {
+            key(124)
+            pause(0.4)
+            let moved = menuWindows(pid: tpid).map(\.frame)
+            log("4. after Right: menus at \(moved.map(short)); Edit title at \(axFrame(edit.element).map(short) ?? "?")")
+            key(125)
+            pause(0.2)
+            if safeToType("Return") { key(36) }
+            log("   Down, Return: chose \"Edit One\": \(waitAction("Edit One", within: 1.5))")
+            w = waitMenus(open: false, pid: tpid, within: 1)
+            log("   menus closed after choosing: \(w.ok)")
+        }
+
+        // 5. Ways to close an open menu.
+        func closeWith(_ label: String, _ act: () -> Void) {
+            press(file.element, "File")
+            guard waitMenus(open: true, pid: tpid, within: 2).ok else { log("5. \(label): File did not open"); return }
+            pause(0.3)
+            act()
+            let r = waitMenus(open: false, pid: tpid, within: 1.2)
+            log("5. close by \(label): \(r.ok ? "closed after \(r.ms) ms" : "still open")")
+            if !r.ok {
+                click(coverPoint)
+                log("   cleaned up with a click on our cover: closed \(waitMenus(open: false, pid: tpid, within: 1.2).ok)")
+            }
+            pause(0.3)
+        }
+        if runs(5) {
+            closeWith("AXCancel on the title") {
+                AXUIElementSetMessagingTimeout(file.element, 0.3)
+                log("   AXCancel returned \(AXUIElementPerformAction(file.element, kAXCancelAction as CFString).rawValue)")
+            }
+            closeWith("a second press on the title") { press(file.element, "File again") }
+            closeWith("a click on our cover") { click(coverPoint) }
+        }
+
+        // 6. Press an entry without opening its menu.
+        if runs(6), let pingB = file.entries.first(where: { $0.title == "Ping B" }) {
+            press(pingB.element, "File › Ping B")
+            var flashed = false
+            let t0 = Date()
+            while Date().timeIntervalSince(t0) < 1.0 {
+                if !menuWindows(pid: tpid).isEmpty { flashed = true }
+                pause(0.02)
+            }
+            log("6. press on a closed entry chose \"Ping B\": \(waitAction("Ping B", within: 0.5)); a menu showed meanwhile: \(flashed)")
+        }
+
+        // 7. A shortcut while the cover is up.
+        if runs(7), safeToType("the shortcut") {
+            key(40, [.maskCommand, .maskShift])
+            log("7. shortcut ⇧⌘K under the cover chose \"Ping A\": \(waitAction("Ping A", within: 1.5))")
+            pause(0.3)
+            log("   menus open after the shortcut: \(menuWindows(pid: tpid).map { short($0.frame) })")
+            pause(1.0)
+        }
+
+        // 8. The Help menu's search field.
+        let leftArea = CGRect(x: 0, y: 0, width: 760, height: 360)
+        if runs(8) {
+            log("8. before: menus open \(menuWindows(pid: tpid).map { short($0.frame) }); Help title at \(axFrame(help.element).map(short) ?? "?")")
+            press(help.element, "Help")
+            w = waitMenus(open: true, pid: tpid, within: 2)
+            log("   Help menu \(w.ok ? "opened after \(w.ms) ms at \(w.frames.map(short))" : "did not open")")
+            pause(0.4)
+            shot("e12-help-open", leftArea)
+            if w.ok {
+                let live = Node(help.element, depth: 0, limit: 5)
+                let field = live.find { $0.role.contains("Field") }
+                let focused = field.flatMap { number($0.element, kAXFocusedAttribute as String) }
+                log("   search field: \(field.map { "\($0.role) \"\(axString($0.element, kAXValueAttribute as String) ?? "")\" focused \(focused ?? -1)" } ?? "none"); entries \(live.entries.map { "\($0.role):\($0.title)" })")
+                if safeToType("text into Help search") {
+                    type("Ping")
+                    pause(1.2)
+                    let after = Node(help.element, depth: 0, limit: 6)
+                    let value = after.find { $0.role.contains("Field") }.flatMap { axString($0.element, kAXValueAttribute as String) }
+                    log("   typed \"Ping\": field holds \"\(value ?? "?")\"; entries now \(after.entries.map(\.title)); menu windows \(menuWindows().map { "\($0.owner) \(short($0.frame))" })")
+                    shot("e12-help-typed", leftArea)
+                    if (value ?? "").isEmpty, safeToType("key presses into Help search") {
+                        typeKeys("Ping")
+                        pause(1.2)
+                        let again = Node(help.element, depth: 0, limit: 6)
+                        let held = again.find { $0.role.contains("Field") }.flatMap { axString($0.element, kAXValueAttribute as String) }
+                        log("   pressed P-i-n-g as keys: field holds \"\(held ?? "?")\"")
+                        shot("e12-help-keys", leftArea)
+                    }
+                }
+                if let field, (axString(field.element, kAXValueAttribute as String) ?? "").isEmpty {
+                    let r = AXUIElementSetAttributeValue(field.element, kAXValueAttribute as CFString, "Ping" as CFString)
+                    pause(1.2)
+                    let after = Node(help.element, depth: 0, limit: 6)
+                    log("   set the field's value through Accessibility: \(r.rawValue); holds \"\(axString(field.element, kAXValueAttribute as String) ?? "?")\"; entries now \(after.entries.map(\.title))")
+                    shot("e12-help-set", leftArea)
+                }
+                click(coverPoint)
+                log("   closed by a click on our cover: \(waitMenus(open: false, pid: tpid, within: 1.5).ok)")
+            }
+            pause(0.4)
+        }
+
+        // 9. A menu of our own, mirroring the tree, popped up from the cover. While it is
+        // open, AppKit tracks it on the main thread, which then runs nothing else we queue
+        // (the first run of this step hung waiting for it), so this thread checks the window
+        // list and our action log directly, and closes the menu through the run loop.
+        let mirrorTitles = titles.dropFirst()
+        final class Holder { var menu: NSMenu? }
+        let holder = Holder()
+        func cancelOurMenu() {
+            guard let menu = holder.menu else { return }
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { menu.cancelTracking() }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
+        }
+        if runs(9) {
+        onMain {
+            let menu = NSMenu(title: "mirror")
+            holder.menu = menu
+            for t in mirrorTitles {
+                let top = NSMenuItem(title: t.title, action: nil, keyEquivalent: "")
+                let sub = NSMenu(title: t.title)
+                for e in t.entries {
+                    let item = NSMenuItem(title: e.title, action: #selector(Mirror.choose(_:)), keyEquivalent: "")
+                    item.target = mirror
+                    item.representedObject = e.element
+                    sub.addItem(item)
+                }
+                top.submenu = sub
+                menu.addItem(top)
+            }
+            DispatchQueue.main.async {
+                guard let view = cover.contentView else { return }
+                log("   our menu pops up")
+                menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: view)
+                log("   our menu closed")
+            }
+        }
+        pause(0.8)
+        let ours = menuWindows(pid: getpid())
+        log("9. our menu: \(ours.isEmpty ? "not shown" : "shown at \(ours.map { short($0.frame) })"); \(mirrorTitles.count) titles")
+        shot("e12-mirror", CGRect(x: coverRect.minX - 20, y: 0, width: 600, height: 260))
+        var chose = false
+        if !ours.isEmpty, safeToType("keys into our menu") {
+            key(125); pause(0.15)
+            key(125); pause(0.15)
+            key(124); pause(0.3)
+            key(125); pause(0.15)
+            if safeToType("Return into our menu") { key(36) }
+            chose = waitAction("Ping B", within: 1.5)
+            log("   keys Down Down Right Down Return chose \"Ping B\": \(chose); our menu still open: \(!menuWindows(pid: getpid()).isEmpty)")
+        }
+        if !chose, let main = menuWindows(pid: getpid()).first?.frame {
+            // The pointer instead: rows are evenly spaced inside the menu's padding.
+            let row = (main.height - 10) / CGFloat(mirrorTitles.count)
+            let fileRow = CGPoint(x: main.midX, y: main.minY + 5 + row * 1.5)
+            mouse(.mouseMoved, fileRow)
+            pause(0.5)
+            let subs = menuWindows(pid: getpid()).map(\.frame).filter { $0 != main }
+            if let sub = subs.first {
+                let subRow = (sub.height - 10) / 3
+                let target = CGPoint(x: sub.midX, y: sub.minY + 5 + subRow * 1.5)
+                mouse(.mouseMoved, CGPoint(x: sub.minX + 10, y: fileRow.y))
+                pause(0.1)
+                click(target)
+                chose = waitAction("Ping B", within: 1.5)
+                log("   by pointer: File row, then the second entry, chose \"Ping B\": \(chose)")
+            } else {
+                log("   by pointer: no submenu appeared")
+            }
+        }
+        if !menuWindows(pid: getpid()).isEmpty {
+            click(coverPoint)
+            pause(0.4)
+            log("   our menu closed by a click on our cover: \(menuWindows(pid: getpid()).isEmpty)")
+        }
+        if !menuWindows(pid: getpid()).isEmpty {
+            cancelOurMenu()
+            pause(0.4)
+            log("   our menu closed by cancelTracking: \(menuWindows(pid: getpid()).isEmpty)")
+        }
+        }
+
+        // 10. The Apple menu, pressed from here: whose window opens.
+        if runs(10), let apple = titles.first {
+            let before = Set(menuWindows().map { "\($0.owner) \(short($0.frame))" })
+            press(apple.element, "Apple menu")
+            pause(0.8)
+            let opened = menuWindows().filter { !before.contains("\($0.owner) \(short($0.frame))") }
+            log("10. Apple menu: \(opened.isEmpty ? "nothing opened" : opened.map { "\($0.owner) \(short($0.frame))" }.joined(separator: ", "))")
+            if !opened.isEmpty {
+                click(coverPoint)
+                pause(0.5)
+                log("   after a click on our cover, still open: \(menuWindows().filter { !before.contains("\($0.owner) \(short($0.frame))") }.count)")
+            }
+        }
+
+        // 11. Keyboard access to the bar (Control-F2), with the cover up.
+        // Function keys from a real keyboard carry the fn flag, so try without and with it.
+        for (label, flags) in [("Control-F2", CGEventFlags.maskControl), ("Control-F2 with fn", [.maskControl, .maskSecondaryFn])]
+        where runs(11) && safeToType(label) {
+            key(120, flags)
+            pause(0.5)
+            let selected = Node(root.element, depth: 0, limit: 1).children.filter { number($0.element, kAXSelectedAttribute as String) == 1 }.map(\.title)
+            if safeToType("Down after \(label)") { key(125) }
+            pause(0.6)
+            let open = menuWindows(pid: tpid)
+            log("11. \(label): selected titles \(selected); then Down: menus open \(open.map { short($0.frame) })")
+            if !open.isEmpty { shot("e12-ctrl-f2", leftArea) }
+            click(coverPoint)
+            pause(0.5)
+            log("   after a click on our cover: menus open \(menuWindows(pid: tpid).count)")
+        }
+
+        log("12. the cover beside expanded overflow needs the notched display: \(NSScreen.screens.contains { $0.safeAreaInsets.top > 0 } ? "present, not run in this mode" : "not connected, not run")")
+        finish(cover)
+    }
+
 default:
-    print("usage: lab displays | clicktile [key|prohibited] | menus NAME | menucover NAME | relocate N | cost | slowapps | notch | mission | autohide | autohidetiming | statusitem SECONDS | overflow")
+    print("usage: lab displays | clicktile [key|prohibited] | menus NAME | menucover NAME | relocate N | cost | slowapps | notch | mission | autohide | autohidetiming | statusitem SECONDS | overflow | appmenus")
     exit(2)
 }
 
