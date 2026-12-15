@@ -38,5 +38,8 @@ official means were used: no calls into the private parts of the window server.
 **Cost.** One reading takes about 4 ms. Following the desktops for a minute, with a check every 3 s for what nothing
 announces, took 0.07 to 0.08 s of CPU with the windows left alone.
 
-**Not tried:** full-screen apps (the rules for them are only tested in the model), Stage Manager off or with its strip hidden,
-switching on a second display that has several desktops, and one set of desktops for all displays.
+A full-screen app's desktop is in the file some seconds after it enters and leaves, at the end of its display's row, without
+a number (seen on the real bar the same day).
+
+**Not tried:** Stage Manager off or with its strip hidden, switching on a second display that has several desktops, and one set
+of desktops for all displays.

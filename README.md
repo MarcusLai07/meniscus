@@ -19,7 +19,7 @@ with macOS's own ⌘-drag, and go back to their place when shown again.
 The widgets have begun with [YouTube Music](docs/MUSIC.md), as a desktop card or a pill in the bar: its
 first round is written and was tried signed out, beside Menubar and on the live bar. The second is
 [Workspaces](docs/WORKSPACES.md): each desktop is a tile with the icons of its apps, and a click goes there.
-It was tried beside Menubar, not yet on the live bar.
+It ran on the live bar on 2026-12-16.
 
 ## Goals
 

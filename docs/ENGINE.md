@@ -218,6 +218,10 @@ and the right-side items), choose the nearest free gap and animate to it. Inputs
 live from the observer, with the 150 ms re-read after switches, instead of a fixed
 distance and a 400 ms wait. On a display without focus the blockers are inferred (4.1).
 
+A widget that has a place keeps it until something needs the room. Placed anew each time, right
+after the menus, the desktops' tiles jumped by up to 540 pt at every change of app, away from
+under the pointer that had just clicked one (live, 2026-12-16).
+
 ### 4.5 Motion
 
 One shared spring for every change of position, size, opacity and theme. Tiles
@@ -448,7 +452,7 @@ pictures still have them.
      they show), windows other apps float over the bar, the notch, every item on the bar
      (the overflow indicator and what expanded overflow shows included, so overflow is a
      blocker like any item), the pill and the recording dot's 28 pt. The widget takes the first gap after the menus that holds it
-     and animates there when that changes; with no such gap it hides rather than cover
+     and animates to another when that one is taken; with no such gap it hides rather than cover
      anything. Where a bar's menus were never read, it stays hidden. The first widget is
      the microphone and camera lights (SPEC 3.2), shown only while one is in use
      (`FLUID_LIGHTS=always` to see where it goes).

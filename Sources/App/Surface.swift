@@ -67,6 +67,7 @@ final class Surface {
     var collapseMenus = true {
         didSet {
             guard collapseMenus != oldValue else { return }
+            for bar in bars.values { bar.kept = [] }
             layout(animated: true)
         }
     }
@@ -75,6 +76,7 @@ final class Surface {
         didSet {
             guard theme != oldValue else { return }
             panel.close()
+            for bar in bars.values { bar.kept = [] }
             layout(animated: true)
         }
     }
@@ -98,6 +100,8 @@ final class Surface {
         let desktopsModel = WorkspacesModel()
         let music = Tile(level: 26, clickThrough: false)
         var musicFrame: CGRect?
+        /// Where each widget last was, to stay there while it can.
+        var kept: [CGRect?] = []
         var snapshot: BarSnapshot?
         var pillFrame: CGRect?
         var coverPlan: MenusCover?
@@ -370,6 +374,7 @@ final class Surface {
     /// The widgets, side by side in the first gaps after the menus that hold them (4.4): the
     /// lights (2e), then this display's desktops, then the music pill, with its title where that
     /// fits. Where the menus are covered by plain bar, the first gap starts right after "⋯".
+    /// Once placed, each stays until something needs its room.
     private func placeWidgets(on bar: Bar, snapshot: BarSnapshot, cover: MenusCover?, pill: CGRect?, dy: CGFloat, animated: Bool) {
         var state = LightsState(theme: theme, microphone: lights.microphone, camera: lights.camera)
         if alwaysShowLights, !state.microphone, !state.camera { (state.microphone, state.camera) = (true, true) }
@@ -378,10 +383,11 @@ final class Surface {
         if let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: theme) {
             let free = Arrange.freeSpans(snapshot, theme: theme, menusEnd: menusEnd, pill: pill, others: windows.others)
             let shown = music?.look == .pill ? music : nil
-            rects = Arrange.place(widgets: [state.microphone || state.camera ? [LightsView.width(state)] : [],
-                                            DesktopStrip.widths(tiles),
-                                            shown.map { MusicPillView.widths($0.playback.song) } ?? []],
-                                  in: free, snapshot: snapshot, theme: theme)
+            let widgets = [state.microphone || state.camera ? [LightsView.width(state)] : [], DesktopStrip.widths(tiles),
+                           shown.map { MusicPillView.widths($0.playback.song) } ?? []]
+            rects = Arrange.place(widgets: widgets, keeping: bar.kept, in: free, snapshot: snapshot, theme: theme)
+            // One that only waits for room comes back where it was; one that is off doesn't.
+            bar.kept = widgets.indices.map { widgets[$0].isEmpty ? nil : rects[$0] ?? ($0 < bar.kept.count ? bar.kept[$0] : nil) }
         }
         if let rect = rects[0] {
             bar.lightsModel.apply(state)

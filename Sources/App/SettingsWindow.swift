@@ -160,7 +160,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         if front != .current { previous = front }
         // A background-only process can't own a usable window (3).
         NSApp.setActivationPolicy(.accessory)
-        NSApp.activate()
+        // The plain `activate()` waits for the front app to give way, which it never does: the
+        // window opened behind it (seen live 2026-12-16).
+        NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
 

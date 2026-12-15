@@ -120,15 +120,22 @@ public enum Arrange {
     }
 
     /// Places several widgets, most wanted first. Each gives the widths it can take, widest
-    /// first; one that fits nowhere gets nil and leaves its room to the rest.
-    public static func place(widgets: [[CGFloat]], in spans: [ClosedRange<CGFloat>], snapshot: BarSnapshot, theme: Theme) -> [CGRect?] {
+    /// first; one that fits nowhere gets nil and leaves its room to the rest. `kept` is where
+    /// each was: it stays there while nothing is in the way, so that it doesn't jump with the
+    /// length of every app's menus (seen live 2026-12-16).
+    public static func place(widgets: [[CGFloat]], keeping kept: [CGRect?] = [], in spans: [ClosedRange<CGFloat>],
+                             snapshot: BarSnapshot, theme: Theme) -> [CGRect?] {
         var spans = spans
-        return widgets.map { widths in
+        return widgets.enumerated().map { number, widths in
+            let old = number < kept.count ? kept[number]?.minX : nil
             for width in widths {
-                guard let rect = place(width: width, in: spans, snapshot: snapshot, theme: theme),
-                      let index = spans.firstIndex(where: { $0.contains(rect.minX) }) else { continue }
-                let next = rect.maxX + theme.gap
-                if next < spans[index].upperBound { spans[index] = next...spans[index].upperBound } else { spans.remove(at: index) }
+                let same = old.flatMap { x in spans.contains { $0.lowerBound <= x && x + width <= $0.upperBound } ? x : nil }
+                guard var rect = place(width: width, in: same.map { [$0...($0 + width)] } ?? spans, snapshot: snapshot, theme: theme) else { continue }
+                if let same { rect.origin.x = same }
+                guard let index = spans.firstIndex(where: { $0.contains(rect.minX) }) else { continue }
+                let span = spans[index], before = rect.minX - theme.gap, after = rect.maxX + theme.gap
+                spans.replaceSubrange(index...index, with: (before > span.lowerBound ? [span.lowerBound...before] : [])
+                    + (after < span.upperBound ? [after...span.upperBound] : []))
                 return rect
             }
             return nil

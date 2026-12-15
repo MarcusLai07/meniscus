@@ -1,6 +1,6 @@
 # Workspaces: design
 
-Status: written, and tried beside Menubar on two displays. Not yet run on the real bar.
+Status: written, and run on the real bar with two displays on 2026-12-16 (§3).
 
 Chosen 2026-12-16: every desktop shows the icons of its apps, all the time, without numbers. New code and a new look;
 Menubar's Workspaces was only a reference for what it does.
@@ -14,6 +14,7 @@ Menubar's Workspaces was only a reference for what it does.
 - The one that shows is lit in the theme's accent. The light slides to a tile as soon as it is clicked.
 - On a crowded bar tiles show fewer icons, then only dots, and then the widget waits for room (ENGINE 4.4). It goes after
   the microphone and camera lights and before the music pill.
+- The strip keeps its place while that is free, so a tile stays under the pointer whatever app a desktop has in front.
 
 ## 2. Switching
 
@@ -24,7 +25,24 @@ shortcuts are read each time and never changed. If both kinds are off, a click b
 A right-click has Mission Control, Hide Workspaces, Settings and Quit. Settings › Workspaces turns it on again
 (`workspaces` in the preferences; on by default).
 
-## 3. Parts
+## 3. On the real bar
+
+Run with real clicks on 2026-12-16, with Menubar quit.
+
+- **The strip jumped.** Placed right after the menus each time, it went from x 643 to 406 and back with the app in front on
+  each desktop. Widgets now keep their place (ENGINE 4.4), and it rested at 643 on every desktop.
+- **Settings opened behind the front app.** macOS passes over the plain request for the front; the window now asks in the way
+  that is granted.
+- **Full screen:** a full-screen app gets a tile some seconds after it enters, lit, with its icon. Going from it to desktop 1
+  and back worked; the way back was three steps and took about 3 s. After it quits, its tile stays as a dot until macOS
+  writes its file, again some seconds.
+- **The second display** has its tile beside the menus while it is in use. While its bar shows an app whose menus were never
+  read, there is none, as with every widget (ENGINE 4.4).
+- **Cost:** 1.0% of one core at rest with the widget, 0.8% without.
+
+Not tried: Stage Manager off, a second display with several desktops, the music pill beside it, and a bar that hides itself.
+
+## 4. Parts
 
 | Part | Where | Does |
 | --- | --- | --- |

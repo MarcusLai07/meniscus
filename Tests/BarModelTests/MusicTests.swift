@@ -120,4 +120,27 @@ private let song = Song(title: "Song", artist: "Artist", length: 200)
         // The first gap can be too small for one and right for the other.
         #expect(xs([[30], [200, 60]], [100...140, 300...600]) == [100, 300])
     }
+
+    @Test func widgetsStayWhereTheyWere() throws {
+        let snapshot = try #require(snapshots(externalBar).first { $0.display.id == external.id })
+        func rects(_ widgets: [[CGFloat]], _ spans: [ClosedRange<CGFloat>], _ kept: [CGFloat?]) -> [CGRect?] {
+            let kept = kept.map { x in x.map { CGRect(x: $0, y: 3, width: 1, height: 24) } }
+            return Arrange.place(widgets: widgets, keeping: kept, in: spans, snapshot: snapshot, theme: .classic)
+        }
+        func xs(_ widgets: [[CGFloat]], _ spans: [ClosedRange<CGFloat>], _ kept: [CGFloat?]) -> [CGFloat?] { rects(widgets, spans, kept).map { $0?.minX } }
+        // Shorter menus don't pull it back; longer ones push it.
+        #expect(xs([[], [76]], [102...900], [nil, 643]) == [nil, 643])
+        #expect(xs([[], [76]], [700...900], [nil, 643]) == [nil, 700])
+        // Something now sits in its place: the first gap that holds it.
+        #expect(xs([[], [76]], [102...650, 690...900], [nil, 643]) == [nil, 102])
+        // The room left of it goes to whoever comes next.
+        #expect(xs([[], [76], [200, 48]], [102...900], [nil, 643, nil]) == [nil, 643, 102])
+        // One more wanted comes in before it, and it makes way.
+        #expect(xs([[35], [76]], [643...900], [nil, 643]) == [643, 682])
+        // Wider somewhere else is better than narrower here.
+        #expect(rects([[200, 48]], [102...400, 600...700], [610]).first??.width == 200)
+        #expect(xs([[200, 48]], [102...250, 600...700], [610]) == [610])
+        // Nor may it keep a place past the end of the bar's room.
+        #expect(xs([[76]], [102...700], [650]) == [102])
+    }
 }
