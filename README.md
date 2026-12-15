@@ -59,6 +59,8 @@ swift run menubar-fluid --music [card|pill]  # only the YouTube Music player (do
                                 #   another menu bar manager: draws nothing on the bar
 swift run menubar-fluid --music check-sign-in 45  # copy the browser's YouTube sign-in into a
                                 #   throwaway session, watch it for 45 minutes, sign out there
+swift run menubar-fluid --music check-keys 5 12 play  # for 5 minutes, say who answers the media
+                                #   keys: plays, pauses, and sleeps after 12 quiet seconds
 scripts/app.sh                  # pack it as a signed app, .build/app/menubar-fluid.app. macOS
                                 #   then counts its sound as its own, and the equalizer needs it:
                                 #   open .build/app/menubar-fluid.app --args --music card

@@ -92,6 +92,7 @@ final class Music {
     let window: MusicWindow
     let account: MusicSignIn
     let sound: MusicSound
+    let keys = MusicKeys()
     private var covering: AnyCancellable?
     /// Opened for the sound alone: smaller, and without loading the site.
     private var soundOnly = false
@@ -130,6 +131,10 @@ final class Music {
             self?.model.trouble = text
             if text != nil { self?.stopLoading() }
         }
+        keys.onPlay = { [weak self] in
+            guard let self, !self.model.playback.playing, !self.model.loading else { return }
+            self.toggle()
+        }
         page.onCrash = { [weak self] in
             guard let self else { return }
             self.rest()
@@ -165,6 +170,7 @@ final class Music {
                 window.orderOut(nil)
             }
             onPill()
+            lendKeys()
         }
     }
 
@@ -187,6 +193,7 @@ final class Music {
         sleepTimer?.invalidate()
         account.stop()
         sound.stop()
+        keys.stop()
         if let outside { NSEvent.removeMonitor(outside) }
         page.unload()
     }
@@ -220,6 +227,7 @@ final class Music {
             remember()
             page.unload()
             model.awake = false
+            lendKeys()
             page.openHome()
         case .sound: model.soundShown ? closeSound() : openSound()
         case .soundClose: closeSound()
@@ -288,7 +296,15 @@ final class Music {
         if next.song?.title != before.song?.title || !before.playing, report.playing { sound.songChanged() }
         sound.follow()
         if !report.ad, next.song?.title != last?.song.title || before.playing != report.playing { remember() }
+        lendKeys()
         noteIdle()
+    }
+
+    /// WebKit answers the media keys for a page with a song in it. Without one, we do.
+    private func lendKeys() {
+        if page.hasMedia { return keys.step(aside: model.playback.playing) }
+        guard look != .off, let last else { return keys.stop() }
+        keys.show(Playback(song: last.song, position: last.start), cover: model.cover)
     }
 
     /// Keeps what plays and where, to come back to it.
@@ -315,6 +331,7 @@ final class Music {
             let image = await Self.cover(url, pixels: Int(MusicSize.cover) * 2)
             guard !Task.isCancelled else { return }
             model.cover = image
+            lendKeys()
         }
     }
 
@@ -355,6 +372,7 @@ final class Music {
         stopLoading()
         model.playback = now
         model.awake = false
+        lendKeys()
         noteIdle()
     }
 

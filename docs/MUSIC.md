@@ -38,6 +38,7 @@ the site changes.
 | `Equalizer`, `Biquad` | `BarModel` | Ten bands, the presets, and the filters they make, turned down so nothing gets louder than it was. Pure, tested. |
 | `SoundShaper` | `Engine` | Takes the sound of our own WebKit helper, filters it and plays it. |
 | `MusicSound`, `SoundView` | `App/MusicSound.swift` | The volume, the equalizer, and their panel. |
+| `MusicKeys` | `App` | Now Playing and the Play key while the page is unloaded. |
 | `MusicAlone` | `App` | `--music`, and the self-checks. |
 
 How it behaves:
@@ -92,6 +93,11 @@ opens a panel; by itself it doesn't load the site.
   count as the terminal's, which is why a sound controller didn't list it. It lists the packed app (Marcus, 2026-12-16). The packed app has a web
   store of its own, so it needs signing in once.
 
+**Media keys and Now Playing.** With a song loaded WebKit does both, and the keys work through the site. Unloaded, the player
+shows its last song there itself, paused, and Play brings it back ([research/014](../research/014-media-keys.md)).
+macOS gives the keys to whoever played last, so a video paused after the music keeps them, and right after launch
+they may still be another app's.
+
 ## 3. Where it lives
 
 Decided 2026-12-15: both, and the person picks one in Settings or from a right-click.
@@ -112,7 +118,8 @@ A strip along the bottom edge was the third idea; it would compete with the Dock
 
 1. The page, both looks, the choice, unloading, and `--music`. **Written.**
 2. Signing in (§2). **Written.** A place per set of displays.
-3. Volume and the equalizer (§2). **Written.** What daily use shows is missing: media keys, lyrics of our own.
+3. Volume and the equalizer (§2). **Written.**
+4. Media keys (§2). **Written.** What daily use shows is missing: lyrics of our own.
 
 Tried 2026-12-15 with `--music check` and with real clicks, silent and signed out: browsing, themes,
 search, a song from its address with an ad first, resuming at 1:00, pause, play, seek, next, unloading and
@@ -126,4 +133,4 @@ menu, the choice in Settings, and a full-screen app. Fixed there, for the lights
 - Menus long enough to carry on past the notch got the pill on top of them.
 - A display kept the menu width of an app that had quit.
 
-Not tried: signing in, display changes, media keys, hours of playing.
+Not tried then: signing in, display changes, media keys, hours of playing.

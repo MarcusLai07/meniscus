@@ -10,6 +10,10 @@
 // loudness until the equalizer takes over, which then plays nothing, and compares what goes in
 // with what would come out. Then the volume.
 //
+// `--music check-keys [minutes] [sleep] [play]`: starts with a remembered song, sleeps after that many quiet seconds
+// (12) and prints what changes, while something else presses the media keys. Plays too quietly to hear; with `play` it
+// starts by itself after 10 seconds, and pauses a little into the song.
+//
 // FLUID_MUSIC_TRIAL=1 gives the other modes the same silent, throwaway session to click around in.
 
 import AppKit
@@ -26,11 +30,17 @@ enum MusicAlone {
 
     static func start(_ arguments: [String], defaults: UserDefaults) {
         let checking = arguments.first == "check", signingIn = arguments.first == "check-sign-in", sounding = arguments.first == "check-sound"
+        let keying = arguments.first == "check-keys"
         let name = "com.marcuslai.menubar-fluid.check"
-        let trial = checking || signingIn || sounding || ProcessInfo.processInfo.environment["FLUID_MUSIC_TRIAL"] == "1"
+        let trial = checking || signingIn || sounding || keying || ProcessInfo.processInfo.environment["FLUID_MUSIC_TRIAL"] == "1"
         let store = trial ? UserDefaults(suiteName: name) ?? defaults : defaults
         if trial { store.removePersistentDomain(forName: name) }
-        let music = Music(defaults: store, trial: trial, trialLevel: sounding ? 0.02 : 0, sleepAfter: checking ? 6 : signingIn ? 1e6 : 600)
+        if keying {
+            let song = Song(title: "Never Gonna Give You Up", artist: "Rick Astley", length: 213)
+            store.set(try? JSONEncoder().encode(Resume(song: song, video: "dQw4w9WgXcQ", list: "RDAMVMdQw4w9WgXcQ", position: 60)), forKey: "musicLast")
+        }
+        let music = Music(defaults: store, trial: trial, trialLevel: sounding ? 0.02 : keying ? 0.0001 : 0,
+                          sleepAfter: checking ? 6 : keying ? arguments.dropFirst(2).first.flatMap(Double.init) ?? 12 : signingIn ? 1e6 : 600)
         self.music = music
         preferences = defaults
         music.model.hasSettings = false
@@ -56,6 +66,13 @@ enum MusicAlone {
         if sounding {
             Task {
                 await checkSound(music, folder: URL(fileURLWithPath: arguments.dropFirst().first ?? "."))
+                NSApp.terminate(nil)
+            }
+            return
+        }
+        if keying {
+            Task {
+                await checkKeys(music, minutes: arguments.dropFirst().first.flatMap(Double.init) ?? 3, play: arguments.last == "play")
                 NSApp.terminate(nil)
             }
             return
@@ -167,6 +184,25 @@ enum MusicAlone {
         await wait(2)
         log("another song \(music.model.playback.song?.title != title): the site's is \(await music.page.volume() ?? -1)")
         log("done")
+    }
+
+    private static func checkKeys(_ music: Music, minutes: Double, play: Bool) async {
+        let begin = Date()
+        let clock = Date.FormatStyle(date: .omitted, time: .standard)
+        music.look = .card
+        music.window.orderOut(nil)
+        var songs: [String] = [], before = "", play = play, pauseAt = play ? 68.0 : .infinity
+        while Date().timeIntervalSince(begin) < minutes * 60 {
+            if play, Date().timeIntervalSince(begin) > 10 { play = false; music.model.act(.toggle) }
+            let playback = music.model.playback
+            if playback.playing, !playback.ad, playback.position(now: Date()) > pauseAt { pauseAt = .infinity; music.model.act(.toggle) }
+            if let title = playback.song?.title, !songs.contains(title) { songs.append(title) }
+            let song = playback.song.flatMap { songs.firstIndex(of: $0.title) }.map { "song \($0 + 1)" } ?? "no song"
+            let now = "\(song), \(playback.playing ? "playing" : "paused"), ad \(playback.ad), page \(music.page.hasMedia ? "there" : "gone"), keys with \(music.keys.isShown ? "us" : "WebKit")"
+            if now != before { print("\(Date().formatted(clock))  \(now), at \(Int(playback.position(now: Date())))") }
+            before = now
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
     }
 
     private static func checkSignIn(_ music: Music, minutes: Double) async {
