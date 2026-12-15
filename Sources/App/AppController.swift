@@ -28,6 +28,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private lazy var gatherer = Gatherer(observer: observer, actuator: actuator)
     private let settings = SettingsWindow()
     private var music: Music?
+    private let desktops = DesktopsWatch()
     /// Pictures of items for the settings window, from its last capture.
     private var settingsPictures: [ItemID: CGImage] = [:]
     /// A hidden item shown while its menu is open (D4): back under its cover once a menu has
@@ -54,12 +55,17 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// app menus again.
     private var collapseMenus: Bool { defaults.object(forKey: "collapseMenus") as? Bool ?? true }
 
+    private var showWorkspaces: Bool { defaults.object(forKey: "workspaces") as? Bool ?? true }
+
     private var musicLook: MusicLook { defaults.string(forKey: "musicLook").flatMap(MusicLook.init) ?? .off }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needs nothing of the bar, so it can run beside another menu bar manager.
         if let index = CommandLine.arguments.firstIndex(of: "--music") {
             return MusicAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--workspaces") {
+            return WorkspacesAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
         }
         guard AXIsProcessTrusted() else {
             print("""
@@ -97,6 +103,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         music.onOpen = { [weak self] in self?.openMusicAtPointer() }
         surface.onMusicMoved = { [weak self] snapshot, pill in self?.music?.follow(pill, on: snapshot.display) }
         music.look = musicLook
+        desktops.onChange = { [weak self] tiles in self?.surface.update(desktops: tiles) }
+        desktops.onStuck = { NSSound.beep() }
+        surface.onWorkspaces = { [weak self] in self?.handle($0) }
+        followDesktops()
         privacy.onChange = { [weak self] state in self?.surface.update(lights: state) }
         selection.onChange = { [weak self] pid, index in self?.selectionChanged(pid: pid, index: index) }
         // Control-F2 moves the keyboard into the bar and ⇧⌘/ opens Help's search; either way
@@ -160,8 +170,32 @@ final class AppController: NSObject, NSApplicationDelegate {
         music?.look = musicLook
         surface.collapseMenus = collapseMenus
         surface.wishes = wishes
+        followDesktops()
         gatherer.enabled = gatherHidden
         gatherer.update(wishes: wishes)
+    }
+
+    /// Reads the desktops only while the widget is on.
+    private func followDesktops() {
+        if showWorkspaces { return desktops.start() }
+        desktops.stop()
+        surface.update(desktops: [])
+    }
+
+    private func handle(_ action: WorkspacesAction) {
+        switch action {
+        case let .go(id):
+            surface.closePanel()
+            foldMusic()
+            desktops.go(to: id)
+        case .missionControl: DesktopsWatch.openMissionControl()
+        case .hide:
+            defaults.set(false, forKey: "workspaces")
+            followDesktops()
+            if settings.isOpen { refreshSettings() }
+        case .settings: openSettings()
+        case .quit: NSApp.terminate(nil)
+        }
     }
 
     /// `--plan`: read the bar once, print what would be drawn where, and quit. Draws nothing.
@@ -172,6 +206,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         func short(_ r: CGRect) -> String { "x \(Int(r.minX))–\(Int(r.maxX)) y \(Int(r.minY)) h \(Int(r.height))" }
         print("theme \(theme.name); bar windows \(state.bars.map(short)); Mission Control \(state.missionControl); others' windows on a bar \(state.others.map(short))")
         if let sample = BatteryRecorder.read() { print("battery \(sample.percent)% \(String(format: "%.1f", sample.watts)) W charging \(sample.charging)") }
+        let desktops = self.desktops.readOnce()
         observer.onChange = { snapshots in
             for snapshot in snapshots {
                 let d = snapshot.display
@@ -203,6 +238,9 @@ final class AppController: NSObject, NSApplicationDelegate {
                     let slot = Arrange.place(width: LightsView.width(LightsState(microphone: true, camera: true)),
                                              in: free, snapshot: snapshot, theme: theme)
                     print("  lights widget (both on) \(slot.map(short) ?? "nowhere: waits")")
+                    let tiles = DesktopsWatch.tiles(desktops, on: d.id)
+                    let strip = Arrange.place(widgets: [DesktopStrip.widths(tiles)], in: free, snapshot: snapshot, theme: theme)[0]
+                    print("  workspaces (\(tiles.count) desktops, \(DesktopStrip.widths(tiles).map { Int($0) }) pt) \(strip.map(short) ?? "nowhere: waits")")
                     let sizes = MusicPillView.widths(Song(title: String(repeating: "Title ", count: 10), artist: ""))
                     let music = Arrange.place(widgets: [sizes], in: free, snapshot: snapshot, theme: theme)[0]
                     print("  music pill (long title, \(sizes.map { Int($0) }) pt) \(music.map(short) ?? "nowhere: waits")")
@@ -517,6 +555,12 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.music?.model.act(.look(look))
             self?.refreshSettings()
         }
+        model.setWorkspaces = { [weak self] on in
+            guard let self else { return }
+            self.defaults.set(on, forKey: "workspaces")
+            self.followDesktops()
+            self.refreshSettings()
+        }
         model.allowCapture = { [weak self] in
             Capture.requestAccess()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.refreshSettings(capture: true) }
@@ -552,7 +596,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                      picture: nil, pictureWidth: 22, hidden: true, onBar: false))
         }
         settings.model.state = SettingsState(items: rows, collapseMenus: collapseMenus, gatherHidden: gatherHidden,
-                                             captureAllowed: Capture.allowed, music: musicLook)
+                                             captureAllowed: Capture.allowed, music: musicLook, workspaces: showWorkspaces)
 
         // Pictures from the focused bar, where positions are read.
         guard capture, let focused = ordered.first(where: \.focused) else { return }

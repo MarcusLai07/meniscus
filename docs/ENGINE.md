@@ -84,7 +84,8 @@ Stage 1 keeps the parts as files in three targets rather than a target each:
 
 Stage 2 added `Arrange` (the planner for hiding and widgets) and `Capture` (pulled forward
 from stage 3 for the reveal bar's pictures). Stage 3 added
-`Order`, `Mover` and `Gatherer`; later stages add the other widgets.
+`Order`, `Mover` and `Gatherer`; the widgets have their own notes ([MUSIC.md](MUSIC.md),
+[WORKSPACES.md](WORKSPACES.md)).
 
 Rules, taken from what Thaw's own docs admit went wrong: pure planners never call
 adapters or read global state; managers take their dependencies, not a god object;

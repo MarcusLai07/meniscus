@@ -108,7 +108,7 @@ proposals to confirm.
 | YouTube Music player (Encore) | 5.9k | **Keep, designed fresh, first** ([design](docs/MUSIC.md)) |
 | Visualizer and Aurora (Metal) | 0.6k+ | **Keep** |
 | Live wallpaper | 1.5k | **Keep** |
-| Workspaces (Spaces strip) and Mic & Camera lights | 1.1k | **Keep, via LeftBar** |
+| Workspaces (Spaces strip) and Mic & Camera lights | 1.1k | **Keep, via LeftBar**; Workspaces designed fresh ([design](docs/WORKSPACES.md)) |
 | LeftBar (widgets on the left of the bar) | 0.5k | **Rework**: follow what blocks it |
 | Make Room (shift items to fit) | 0.3k | **? Replace** by engine behaviour |
 | Themes (colour schemes only) | 0.6k | **Replace** by drawn themes, §2b |

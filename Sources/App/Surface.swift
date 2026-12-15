@@ -49,6 +49,17 @@ final class Surface {
         return bar.musicFrame ?? bar.pillFrame
     }
 
+    /// Something was chosen in the Workspaces widget (docs/WORKSPACES.md).
+    var onWorkspaces: (WorkspacesAction) -> Void = { _ in }
+    private var desktops: [DesktopTile] = []
+
+    /// The desktops to show, or none while the widget is off.
+    func update(desktops: [DesktopTile]) {
+        guard desktops != self.desktops else { return }
+        self.desktops = desktops
+        layout(animated: true)
+    }
+
     /// Shows the lights widget even while no microphone or camera is in use, to try it.
     var alwaysShowLights = false
 
@@ -83,6 +94,8 @@ final class Surface {
         /// The lights widget, above the covers: it may sit on the plain-bar menus cover.
         let widget = Tile(level: 26, clickThrough: true)
         let lightsModel = LightsModel()
+        let desktops = Tile(level: 26, clickThrough: false)
+        let desktopsModel = WorkspacesModel()
         let music = Tile(level: 26, clickThrough: false)
         var musicFrame: CGRect?
         var snapshot: BarSnapshot?
@@ -94,9 +107,10 @@ final class Surface {
             pill.contentView = HostingView(rootView: PillView(model: pillModel))
             cover.contentView = HostingView(rootView: CoverView(model: coverModel))
             widget.contentView = HostingView(rootView: LightsView(model: lightsModel))
+            desktops.contentView = HostingView(rootView: WorkspacesView(model: desktopsModel))
         }
 
-        var windows: [NSWindow] { [backdrop, pill, cover, widget, music] + hidden.map(\.tile) }
+        var windows: [NSWindow] { [backdrop, pill, cover, widget, desktops, music] + hidden.map(\.tile) }
 
         func hide() {
             for window in windows { (window as? Tile)?.hide() }
@@ -354,16 +368,18 @@ final class Surface {
     }
 
     /// The widgets, side by side in the first gaps after the menus that hold them (4.4): the
-    /// lights (2e), then the music pill, with its title where that fits. Where the menus are
-    /// covered by plain bar, the first gap starts right after "⋯".
+    /// lights (2e), then this display's desktops, then the music pill, with its title where that
+    /// fits. Where the menus are covered by plain bar, the first gap starts right after "⋯".
     private func placeWidgets(on bar: Bar, snapshot: BarSnapshot, cover: MenusCover?, pill: CGRect?, dy: CGFloat, animated: Bool) {
         var state = LightsState(theme: theme, microphone: lights.microphone, camera: lights.camera)
         if alwaysShowLights, !state.microphone, !state.camera { (state.microphone, state.camera) = (true, true) }
-        var rects: [CGRect?] = [nil, nil]
+        let tiles = desktops.isEmpty ? [] : DesktopsWatch.tiles(desktops, on: snapshot.display.id)
+        var rects: [CGRect?] = [nil, nil, nil]
         if let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: theme) {
             let free = Arrange.freeSpans(snapshot, theme: theme, menusEnd: menusEnd, pill: pill, others: windows.others)
             let shown = music?.look == .pill ? music : nil
             rects = Arrange.place(widgets: [state.microphone || state.camera ? [LightsView.width(state)] : [],
+                                            DesktopStrip.widths(tiles),
                                             shown.map { MusicPillView.widths($0.playback.song) } ?? []],
                                   in: free, snapshot: snapshot, theme: theme)
         }
@@ -374,9 +390,16 @@ final class Surface {
         } else {
             bar.widget.hide()
         }
-        let moved = rects[1] != nil && rects[1] != bar.musicFrame
-        bar.musicFrame = rects[1]
-        if let rect = rects[1], let music {
+        if let rect = rects[1] {
+            bar.desktopsModel.apply(tiles, theme: theme, width: rect.width)
+            bar.desktops.move(to: rect.offsetBy(dx: 0, dy: dy), animated: animated && bar.desktops.isVisible)
+            bar.desktops.show()
+        } else {
+            bar.desktops.hide()
+        }
+        let moved = rects[2] != nil && rects[2] != bar.musicFrame
+        bar.musicFrame = rects[2]
+        if let rect = rects[2], let music {
             if bar.music.contentView as? HostingView<MusicPillView> == nil {
                 bar.music.contentView = HostingView(rootView: MusicPillView(model: music) { [weak self, weak bar] in
                     guard let self, let snapshot = bar?.snapshot, let frame = bar?.musicFrame else { return }
@@ -398,6 +421,7 @@ final class Surface {
             self.onAction(action, snapshot)
         }
         bar.coverModel.act = bar.pillModel.act
+        bar.desktopsModel.act = { [weak self] in self?.onWorkspaces($0) }
         bar.coverModel.open = { [weak self, weak bar] in
             guard let self, let snapshot = bar?.snapshot, let cover = bar?.coverPlan else { return }
             self.onMenus(snapshot, cover)

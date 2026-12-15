@@ -31,6 +31,7 @@ struct SettingsState: Equatable {
     var gatherHidden = true
     var captureAllowed = false
     var music = MusicLook.off
+    var workspaces = true
 }
 
 final class SettingsModel: ObservableObject {
@@ -39,6 +40,7 @@ final class SettingsModel: ObservableObject {
     var setCollapse: (Bool) -> Void = { _ in }
     var setGather: (Bool) -> Void = { _ in }
     var setMusic: (MusicLook) -> Void = { _ in }
+    var setWorkspaces: (Bool) -> Void = { _ in }
     var allowCapture: () -> Void = {}
 }
 
@@ -59,6 +61,15 @@ struct SettingsView: View {
             } footer: {
                 Text("The card sits on the desktop and unfolds to browse. The pill sits in the first free gap on the bar and "
                     + "opens below it; on a full bar it shrinks, then waits for room. Off stops the music and keeps you signed in.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Show desktops on the bar", isOn: Binding(get: { state.workspaces }, set: model.setWorkspaces))
+            } header: {
+                Text("Workspaces")
+            } footer: {
+                Text("Each desktop is a tile with the icons of its apps; click one to go there. It uses the “Switch to Desktop” "
+                    + "shortcuts in System Settings › Keyboard that are on, or else moves one desktop at a time.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {

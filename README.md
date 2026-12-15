@@ -17,7 +17,9 @@ moves out of the way (2e).
 Stage 3 ran there the same day: hidden items now gather at the left end of the bar, moved
 with macOS's own ⌘-drag, and go back to their place when shown again.
 The widgets have begun with [YouTube Music](docs/MUSIC.md), as a desktop card or a pill in the bar: its
-first round is written and was tried signed out, beside Menubar and on the live bar.
+first round is written and was tried signed out, beside Menubar and on the live bar. The second is
+[Workspaces](docs/WORKSPACES.md): each desktop is a tile with the icons of its apps, and a click goes there.
+It was tried beside Menubar, not yet on the live bar.
 
 ## Goals
 
@@ -66,6 +68,10 @@ scripts/app.sh                  # pack it as a signed app, .build/app/menubar-fl
                                 #   open .build/app/menubar-fluid.app --args --music card
 swift run menubar-fluid --music check DIR    # it walks through both looks by itself, silent and signed
                                 #   out, and saves pictures of its own window
+swift run menubar-fluid --workspaces [arrows]  # only the desktops' tiles (docs/WORKSPACES.md), below
+                                #   the bar; `arrows` goes one desktop at a time
+swift run menubar-fluid --workspaces check DIR  # read the desktops once, as counts, and save pictures
+                                #   of the tiles in every theme
 swift test                      # the pure model's tests
 swift run observe           # displays, top windows, status items, front app's menus
 swift run observe --attrs   # plus every Accessibility attribute of each item
