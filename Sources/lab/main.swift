@@ -17,6 +17,7 @@
 //   lab autohide, lab autohidetiming   with the bar set to hide automatically: tiles,
 //                   signals, and the bar window's slide frame by frame
 //   lab statusitem SECONDS   hold a status item (run from a test app bundle)
+//   lab music DIR     one YouTube Music page that plays and is browsed
 //   lab statusitems, lab order   test items, and moving one with a Command-drag
 //   lab overflow    expand and collapse the system overflow on the notched display
 //   lab appmenus    E12: the "⋯" button's questions, on the menus of our own test app
@@ -1453,8 +1454,19 @@ case "appmenus":
         finish(cover)
     }
 
+case "music":
+    // lab music DIR [VIDEO | look]: one YouTube Music page that plays and is browsed, from a
+    // background-only process; silent and signed out, in a panel at the bottom left.
+    application.setActivationPolicy(.prohibited)
+    let folder = URL(fileURLWithPath: CommandLine.arguments.dropFirst(2).first ?? ".")
+    let video = CommandLine.arguments.dropFirst(3).first ?? "dQw4w9WgXcQ"
+    Task { @MainActor in
+        musicLab = MusicLab(folder: folder)
+        if video == "look" { await musicLab?.look() } else { await musicLab?.run(video: video) }
+    }
+
 default:
-    print("usage: lab displays | clicktile [key|prohibited] | menus NAME | menucover NAME | relocate N | cost | slowapps | notch | mission | autohide | autohidetiming | statusitem SECONDS | overflow | appmenus")
+    print("usage: lab displays | clicktile [key|prohibited] | menus NAME | menucover NAME | relocate N | cost | slowapps | notch | mission | autohide | autohidetiming | statusitem SECONDS | overflow | appmenus | music DIR")
     exit(2)
 }
 

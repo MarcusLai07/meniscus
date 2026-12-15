@@ -30,6 +30,7 @@ struct SettingsState: Equatable {
     var collapseMenus = true
     var gatherHidden = true
     var captureAllowed = false
+    var music = MusicLook.off
 }
 
 final class SettingsModel: ObservableObject {
@@ -37,6 +38,7 @@ final class SettingsModel: ObservableObject {
     var setHidden: (ItemID, Bool) -> Void = { _, _ in }
     var setCollapse: (Bool) -> Void = { _ in }
     var setGather: (Bool) -> Void = { _ in }
+    var setMusic: (MusicLook) -> Void = { _ in }
     var allowCapture: () -> Void = {}
 }
 
@@ -46,6 +48,19 @@ struct SettingsView: View {
     var body: some View {
         let state = model.state
         Form {
+            Section {
+                Picker("Show the player", selection: Binding(get: { state.music }, set: model.setMusic)) {
+                    Text("Off").tag(MusicLook.off)
+                    Text("Desktop card").tag(MusicLook.card)
+                    Text("Menu bar pill").tag(MusicLook.pill)
+                }
+            } header: {
+                Text("YouTube Music")
+            } footer: {
+                Text("The card sits on the desktop and unfolds to browse. The pill sits in the first free gap on the bar and "
+                    + "opens below it; on a full bar it shrinks, then waits for room. Off stops the music and keeps you signed in.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section {
                 ForEach(state.items) { item in
                     Toggle(isOn: Binding(get: { item.hidden }, set: { model.setHidden(item.id, $0) })) {

@@ -14,6 +14,8 @@ enum PillAction {
     case battery, controlCenter, clock, notificationCenter
     case theme(String)
     case collapseMenus(Bool)
+    /// Opens YouTube Music, also when its own pill has no room on the bar.
+    case music
     case settings
     case quit
 }

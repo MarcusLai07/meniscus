@@ -4,6 +4,7 @@ import AppKit
 import BarModel
 import Engine
 
+@MainActor
 final class AppController: NSObject, NSApplicationDelegate {
     private let defaults = UserDefaults(suiteName: "com.marcuslai.menubar-fluid") ?? .standard
     private let observer = Observer()
@@ -24,6 +25,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let privacy = PrivacyWatch()
     private lazy var gatherer = Gatherer(observer: observer, actuator: actuator)
     private let settings = SettingsWindow()
+    private var music: Music?
     /// Pictures of items for the settings window, from its last capture.
     private var settingsPictures: [ItemID: CGImage] = [:]
     /// A hidden item shown while its menu is open (D4): back under its cover once a menu has
@@ -50,7 +52,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// app menus again.
     private var collapseMenus: Bool { defaults.object(forKey: "collapseMenus") as? Bool ?? true }
 
+    private var musicLook: MusicLook { defaults.string(forKey: "musicLook").flatMap(MusicLook.init) ?? .off }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Needs nothing of the bar, so it can run beside another menu bar manager.
+        if let index = CommandLine.arguments.firstIndex(of: "--music") {
+            return MusicAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
+        }
         guard AXIsProcessTrusted() else {
             print("""
             menubar-fluid needs Accessibility to read the menu bar. Allow the app you run it from \
@@ -73,6 +81,19 @@ final class AppController: NSObject, NSApplicationDelegate {
         surface.onAction = { [weak self] action, snapshot in self?.handle(action, on: snapshot) }
         surface.onMenus = { [weak self] snapshot, cover in self?.openMenus(on: snapshot, cover: cover) }
         surface.onReveal = { [weak self] snapshot, run in self?.reveal(on: snapshot, under: run) }
+        // FLUID_MUSIC_TRIAL=1: a silent page in a session that is thrown away, to try it.
+        let music = Music(defaults: defaults, trial: ProcessInfo.processInfo.environment["FLUID_MUSIC_TRIAL"] == "1")
+        self.music = music
+        surface.music = music.model
+        music.theme = surface.theme
+        music.onPill = { [weak self] in self?.surface.musicChanged() }
+        music.onSettings = { [weak self] in self?.openSettings() }
+        surface.onMusic = { [weak self] snapshot, pill in
+            self?.surface.closePanel()
+            self?.music?.toggle(under: pill, on: snapshot.display)
+        }
+        surface.onMusicMoved = { [weak self] snapshot, pill in self?.music?.follow(pill, on: snapshot.display) }
+        music.look = musicLook
         privacy.onChange = { [weak self] state in self?.surface.update(lights: state) }
         selection.onChange = { [weak self] pid, index in self?.selectionChanged(pid: pid, index: index) }
         // Control-F2 moves the keyboard into the bar and ⇧⌘/ opens Help's search; either way
@@ -95,7 +116,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         // Not while a menu, a panel, Mission Control or the settings window is open, and only
         // on a bar that is in its place.
         gatherer.isClear = { [weak self] bar in
-            guard let self, !self.settings.isOpen, !self.surface.panelOpen else { return false }
+            guard let self, !self.settings.isOpen, !self.surface.panelOpen, self.music?.model.browsing != true else { return false }
             let state = self.windows.state
             guard state.menuOwners.isEmpty, !state.missionControl else { return false }
             return Layout.barPlace(of: bar.display.frame, bars: state.bars, displays: self.displays.map(\.frame)) == .home(dy: 0)
@@ -122,17 +143,22 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.reloadDisplays() }
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.reloadDisplays() } }
         // The theme can also be set from outside: defaults write com.marcuslai.menubar-fluid theme nord
         themeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            self.surface.theme = Theme.named(self.defaults.string(forKey: "theme"))
-            self.surface.collapseMenus = self.collapseMenus
-            self.surface.wishes = self.wishes
-            self.gatherer.enabled = self.gatherHidden
-            self.gatherer.update(wishes: self.wishes)
+            MainActor.assumeIsolated { self?.readPreferences() }
         }
         print("menubar-fluid running: theme \(surface.theme.name), \(displays.count) display(s), battery \(battery.available ? "yes" : "no")")
+    }
+
+    private func readPreferences() {
+        surface.theme = Theme.named(defaults.string(forKey: "theme"))
+        music?.theme = surface.theme
+        music?.look = musicLook
+        surface.collapseMenus = collapseMenus
+        surface.wishes = wishes
+        gatherer.enabled = gatherHidden
+        gatherer.update(wishes: wishes)
     }
 
     /// `--plan`: read the bar once, print what would be drawn where, and quit. Draws nothing.
@@ -174,6 +200,9 @@ final class AppController: NSObject, NSApplicationDelegate {
                     let slot = Arrange.place(width: LightsView.width(LightsState(microphone: true, camera: true)),
                                              in: free, snapshot: snapshot, theme: theme)
                     print("  lights widget (both on) \(slot.map(short) ?? "nowhere: waits")")
+                    let sizes = MusicPillView.widths(Song(title: String(repeating: "Title ", count: 10), artist: ""))
+                    let music = Arrange.place(widgets: [sizes], in: free, snapshot: snapshot, theme: theme)[0]
+                    print("  music pill (long title, \(sizes.map { Int($0) }) pt) \(music.map(short) ?? "nowhere: waits")")
                 } else {
                     print("  free after the menus: unknown, menus not read")
                 }
@@ -258,6 +287,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        music?.stop()
         selection.stop()
         gatherer.stop()
         privacy.stop()
@@ -299,8 +329,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func handle(_ action: PillAction, on snapshot: BarSnapshot) {
         switch action {
         case .battery:
+            foldMusic()
             surface.toggle(.battery, on: snapshot)
         case .clock:
+            foldMusic()
             surface.toggle(.calendar, on: snapshot)
         case .controlCenter:
             open(.controlCenter, on: snapshot)
@@ -312,15 +344,34 @@ final class AppController: NSObject, NSApplicationDelegate {
         case let .theme(id):
             defaults.set(id, forKey: "theme")
             surface.theme = Theme.named(id)
+            music?.theme = surface.theme
         case let .collapseMenus(on):
             defaults.set(on, forKey: "collapseMenus")
             surface.collapseMenus = on
             if settings.isOpen { refreshSettings() }
+        case .music:
+            openMusic(on: snapshot)
         case .settings:
             openSettings()
         case .quit:
             NSApp.terminate(nil)
         }
+    }
+
+    /// The panel under the music pill goes when another of our panels opens.
+    private func foldMusic() {
+        if music?.look == .pill { music?.fold() }
+    }
+
+    /// From a right-click menu on the bar. While the player is off this turns the pill on,
+    /// since the bar is where it was asked for.
+    private func openMusic(on snapshot: BarSnapshot) {
+        guard let music else { return }
+        if music.look == .off { music.model.act(.look(.pill)) }
+        if music.look == .card { return music.model.act(.browse) }
+        guard let anchor = surface.musicAnchor(on: snapshot.display.id), !music.model.browsing else { return }
+        surface.closePanel()
+        music.toggle(under: anchor, on: snapshot.display)
     }
 
     /// Opens our menu of the app's menus under the "⋯" button (4.7). A bar without focus shows
@@ -452,6 +503,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.surface.collapseMenus = on
             self.refreshSettings()
         }
+        model.setMusic = { [weak self] look in
+            self?.music?.model.act(.look(look))
+            self?.refreshSettings()
+        }
         model.allowCapture = { [weak self] in
             Capture.requestAccess()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.refreshSettings(capture: true) }
@@ -487,7 +542,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                      picture: nil, pictureWidth: 22, hidden: true, onBar: false))
         }
         settings.model.state = SettingsState(items: rows, collapseMenus: collapseMenus, gatherHidden: gatherHidden,
-                                             captureAllowed: Capture.allowed)
+                                             captureAllowed: Capture.allowed, music: musicLook)
 
         // Pictures from the focused bar, where positions are read.
         guard capture, let focused = ordered.first(where: \.focused) else { return }

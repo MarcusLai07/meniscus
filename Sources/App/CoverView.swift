@@ -103,6 +103,7 @@ struct BarMenu: View {
             if collapsed { Label("Collapse App Menus", systemImage: "checkmark") } else { Text("Collapse App Menus") }
         }
         Divider()
+        Button("YouTube Music") { act(.music) }
         Button("Settings…") { act(.settings) }
         Button("Quit menubar-fluid") { act(.quit) }
     }

@@ -28,6 +28,9 @@ Menubar's settings and saved layouts.
 - **All the current widgets carry over**: YouTube Music (Encore), Visualizer and
   Aurora, Service Status, Connection, Timeline, Workspaces, Mic & Camera and the
   live wallpaper. They arrive after the engine, one at a time.
+- **Widgets are designed fresh** (2026-12-15): new code and new looks, with Menubar's as a
+  reference only. No code is copied, so this repo's licence stays open. **YouTube Music is
+  first** ([docs/MUSIC.md](docs/MUSIC.md)).
 
 ## 2b. New: a bar of our own (from the StableBar reference)
 
@@ -102,7 +105,7 @@ proposals to confirm.
 | --- | --- | --- |
 | Desktop widgets framework (Desk): placement, edit mode, layouts per display set | 5.0k | **Keep, rework** |
 | Service Status, Connection, Timeline widgets | in Desk | **Keep** |
-| YouTube Music player (Encore) | 5.9k | **Keep** |
+| YouTube Music player (Encore) | 5.9k | **Keep, designed fresh, first** ([design](docs/MUSIC.md)) |
 | Visualizer and Aurora (Metal) | 0.6k+ | **Keep** |
 | Live wallpaper | 1.5k | **Keep** |
 | Workspaces (Spaces strip) and Mic & Camera lights | 1.1k | **Keep, via LeftBar** |

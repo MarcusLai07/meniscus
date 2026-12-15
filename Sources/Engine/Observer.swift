@@ -248,6 +248,11 @@ public final class Observer {
         var needFull = full || known.isEmpty || settling > 0
         settling = max(settling - 1, 0)
         let alive = Set(apps.map(\.pid))
+        // A display whose last app has quit shows some other app's menus now, not yet read.
+        for (display, last) in lastBars where !alive.contains(last.pid) {
+            lastBars[display] = nil
+            lastMenus[display] = nil
+        }
         if !needFull {
             for entry in known {
                 guard alive.contains(entry.found.raw.pid), let frame = axFrame(entry.found.element) else {

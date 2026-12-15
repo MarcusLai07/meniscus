@@ -16,6 +16,8 @@ widget, microphone and camera lights, that sits in the first free gap after the 
 moves out of the way (2e).
 Stage 3 ran there the same day: hidden items now gather at the left end of the bar, moved
 with macOS's own ⌘-drag, and go back to their place when shown again.
+The widgets have begun with [YouTube Music](docs/MUSIC.md), as a desktop card or a pill in the bar: its
+first round is written and was tried signed out, beside Menubar and on the live bar.
 
 ## Goals
 
@@ -53,6 +55,10 @@ swift run menubar-fluid         # on the live bar; quit with Ctrl-C or the right
                                 #   of the pill or a cover, which also picks the theme,
                                 #   turns the "⋯" cover off and opens Settings (hidden
                                 #   items). FLUID_LIGHTS=always shows the lights widget.
+swift run menubar-fluid --music [card|pill]  # only the YouTube Music player (docs/MUSIC.md), beside
+                                #   another menu bar manager: draws nothing on the bar
+swift run menubar-fluid --music check DIR    # it walks through both looks by itself, silent and signed
+                                #   out, and saves pictures of its own window
 swift test                      # the pure model's tests
 swift run observe           # displays, top windows, status items, front app's menus
 swift run observe --attrs   # plus every Accessibility attribute of each item
@@ -64,7 +70,8 @@ swift run probe cover       # small, reversible experiments on the live bar:
 swift run lab displays      # rounds 2 and 3: displays | clicktile | menus NAME | menucover NAME |
                             #   relocate N | cost | slowapps | notch | mission | autohide |
                             #   autohidetiming | statusitem S | overflow | appmenus |
-                            #   capture DIR | changes S | statusitems LETTER COUNT S | order
+                            #   capture DIR | changes S | statusitems LETTER COUNT S | order |
+                            #   music DIR [look]
 ```
 
 `observe`, `watch` and the `menubar-fluid` modes with `--` are read-only. The reveal bar's

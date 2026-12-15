@@ -32,6 +32,23 @@ final class Surface {
         }
     }
 
+    /// The YouTube Music pill (docs/MUSIC.md), while that is how the person wants it.
+    var music: MusicModel?
+    /// The pill was clicked on a bar: the song, or anything in its menu.
+    var onMusic: (BarSnapshot, CGRect) -> Void = { _, _ in }
+
+    /// The pill has a new place on a bar.
+    var onMusicMoved: (BarSnapshot, CGRect) -> Void = { _, _ in }
+
+    /// The music pill's song or look changed.
+    func musicChanged() { layout(animated: true) }
+
+    /// Where the music panel opens from: the music pill, or the status pill when that has no room.
+    func musicAnchor(on display: UInt32) -> CGRect? {
+        guard let bar = bars[display] else { return nil }
+        return bar.musicFrame ?? bar.pillFrame
+    }
+
     /// Shows the lights widget even while no microphone or camera is in use, to try it.
     var alwaysShowLights = false
 
@@ -66,6 +83,8 @@ final class Surface {
         /// The lights widget, above the covers: it may sit on the plain-bar menus cover.
         let widget = Tile(level: 26, clickThrough: true)
         let lightsModel = LightsModel()
+        let music = Tile(level: 26, clickThrough: false)
+        var musicFrame: CGRect?
         var snapshot: BarSnapshot?
         var pillFrame: CGRect?
         var coverPlan: MenusCover?
@@ -77,7 +96,7 @@ final class Surface {
             widget.contentView = HostingView(rootView: LightsView(model: lightsModel))
         }
 
-        var windows: [NSWindow] { [backdrop, pill, cover, widget] + hidden.map(\.tile) }
+        var windows: [NSWindow] { [backdrop, pill, cover, widget, music] + hidden.map(\.tile) }
 
         func hide() {
             for window in windows { (window as? Tile)?.hide() }
@@ -254,7 +273,7 @@ final class Surface {
             bar.backdrop.show()
             place(cover, on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
             place(runs, on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
-            placeWidget(on: bar, snapshot: snapshot, cover: cover, pill: pill, dy: dy, animated: animated && !sliding)
+            placeWidgets(on: bar, snapshot: snapshot, cover: cover, pill: pill, dy: dy, animated: animated && !sliding)
 
             bar.pillFrame = pill
             guard let run, let pill else {
@@ -334,20 +353,42 @@ final class Surface {
         for extra in bar.hidden.dropFirst(runs.count) { extra.tile.hide() }
     }
 
-    /// The first widget (2e): the lights, in the first gap after the menus that holds them
-    /// (4.4). Where the menus are covered by plain bar, that gap starts right after "⋯".
-    private func placeWidget(on bar: Bar, snapshot: BarSnapshot, cover: MenusCover?, pill: CGRect?, dy: CGFloat, animated: Bool) {
+    /// The widgets, side by side in the first gaps after the menus that hold them (4.4): the
+    /// lights (2e), then the music pill, with its title where that fits. Where the menus are
+    /// covered by plain bar, the first gap starts right after "⋯".
+    private func placeWidgets(on bar: Bar, snapshot: BarSnapshot, cover: MenusCover?, pill: CGRect?, dy: CGFloat, animated: Bool) {
         var state = LightsState(theme: theme, microphone: lights.microphone, camera: lights.camera)
         if alwaysShowLights, !state.microphone, !state.camera { (state.microphone, state.camera) = (true, true) }
-        guard state.microphone || state.camera, let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: theme),
-              let rect = Arrange.place(width: LightsView.width(state),
-                                       in: Arrange.freeSpans(snapshot, theme: theme, menusEnd: menusEnd, pill: pill,
-                                                             others: windows.others),
-                                       snapshot: snapshot, theme: theme)
-        else { return bar.widget.hide() }
-        bar.lightsModel.apply(state)
-        bar.widget.move(to: rect.offsetBy(dx: 0, dy: dy), animated: animated && bar.widget.isVisible)
-        bar.widget.show()
+        var rects: [CGRect?] = [nil, nil]
+        if let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: theme) {
+            let free = Arrange.freeSpans(snapshot, theme: theme, menusEnd: menusEnd, pill: pill, others: windows.others)
+            let shown = music?.look == .pill ? music : nil
+            rects = Arrange.place(widgets: [state.microphone || state.camera ? [LightsView.width(state)] : [],
+                                            shown.map { MusicPillView.widths($0.playback.song) } ?? []],
+                                  in: free, snapshot: snapshot, theme: theme)
+        }
+        if let rect = rects[0] {
+            bar.lightsModel.apply(state)
+            bar.widget.move(to: rect.offsetBy(dx: 0, dy: dy), animated: animated && bar.widget.isVisible)
+            bar.widget.show()
+        } else {
+            bar.widget.hide()
+        }
+        let moved = rects[1] != nil && rects[1] != bar.musicFrame
+        bar.musicFrame = rects[1]
+        if let rect = rects[1], let music {
+            if bar.music.contentView as? HostingView<MusicPillView> == nil {
+                bar.music.contentView = HostingView(rootView: MusicPillView(model: music) { [weak self, weak bar] in
+                    guard let self, let snapshot = bar?.snapshot, let frame = bar?.musicFrame else { return }
+                    self.onMusic(snapshot, frame)
+                })
+            }
+            bar.music.move(to: rect.offsetBy(dx: 0, dy: dy), animated: animated && bar.music.isVisible)
+            bar.music.show()
+            if moved { onMusicMoved(snapshot, rect) }
+        } else {
+            bar.music.hide()
+        }
     }
 
     private func makeBar(_ id: UInt32) -> Bar {

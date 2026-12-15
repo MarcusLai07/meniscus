@@ -87,7 +87,13 @@ public enum Arrange {
                                  others: [CGRect] = []) -> [ClosedRange<CGFloat>] {
         let bar = snapshot.display.barRect
         var blocked: [ClosedRange<CGFloat>] = [bar.minX...menusEnd, (bar.maxX - recordingDot)...bar.maxX]
-        if let notch = snapshot.display.notch { blocked.append(notch) }
+        if let notch = snapshot.display.notch {
+            blocked.append(notch)
+            // Long menus carry on past the notch, where no cover reaches (seen live 2026-12-15).
+            if let menus = snapshot.menus, menus.upperBound > notch.upperBound {
+                blocked.append(notch.upperBound...(menus.upperBound + theme.padding))
+            }
+        }
         if let pill { blocked.append(pill.minX...pill.maxX) }
         blocked += snapshot.items.filter { onBar($0, bar) }.map { $0.frame.minX...$0.frame.maxX }
         blocked += others.map { $0.intersection(bar) }.filter { !$0.isEmpty }.map { $0.minX...$0.maxX }
@@ -113,13 +119,30 @@ public enum Arrange {
         return CGRect(x: span.lowerBound.rounded(.up), y: bar.minY + theme.inset, width: width, height: bar.height - 2 * theme.inset)
     }
 
+    /// Places several widgets, most wanted first. Each gives the widths it can take, widest
+    /// first; one that fits nowhere gets nil and leaves its room to the rest.
+    public static func place(widgets: [[CGFloat]], in spans: [ClosedRange<CGFloat>], snapshot: BarSnapshot, theme: Theme) -> [CGRect?] {
+        var spans = spans
+        return widgets.map { widths in
+            for width in widths {
+                guard let rect = place(width: width, in: spans, snapshot: snapshot, theme: theme),
+                      let index = spans.firstIndex(where: { $0.contains(rect.minX) }) else { continue }
+                let next = rect.maxX + theme.gap
+                if next < spans[index].upperBound { spans[index] = next...spans[index].upperBound } else { spans.remove(at: index) }
+                return rect
+            }
+            return nil
+        }
+    }
+
     /// Where the menus end for widgets: after the "⋯" button when the menus are covered by
     /// plain bar (widgets may sit on it), after the cover when it is a pill, after the titles
-    /// when they show. Nil when this bar's menus or items aren't all known: a widget there
-    /// could sit on them.
+    /// when they show. Nil when this bar's menus or items aren't all known, or the menus are only
+    /// guessed from another display's bar: a widget there could sit on them.
     public static func menusEnd(_ snapshot: BarSnapshot, cover: MenusCover?, theme: Theme) -> CGFloat? {
         guard snapshot.itemsComplete else { return nil }
         if let cover { return theme.opaqueBar ? cover.button.maxX : cover.rect.maxX }
+        guard snapshot.menusSource == .read else { return nil }
         return snapshot.menus.map { $0.upperBound + theme.padding }
     }
 

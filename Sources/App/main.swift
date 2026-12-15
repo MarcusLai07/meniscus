@@ -13,7 +13,7 @@ import AppKit
 setbuf(stdout, nil)
 let application = NSApplication.shared
 application.setActivationPolicy(.prohibited)
-let controller = AppController()
+let controller = MainActor.assumeIsolated { AppController() }
 application.delegate = controller
 
 // Quit cleanly on Ctrl-C or kill, so the battery history is saved.

@@ -329,6 +329,12 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(free.prefix(2) == [304...888, 1032...1873])
     }
 
+    @Test func freeSpansSkipMenusThatCarryOnPastTheNotch() {
+        let built = BarSnapshot(display: builtIn, focused: true, items: [], menus: -1460 ... -500)
+        let free = Arrange.freeSpans(built, theme: .classic, menusEnd: -1400, pill: nil)
+        #expect(free.map { $0.lowerBound } == [-1396, -500 + Theme.classic.padding + Theme.classic.gap])
+    }
+
     @Test func freeSpansSkipTheNotchAndTheRecordingDot() {
         let built = snapshots([]).first { $0.display.id == builtIn.id }!
         let free = Arrange.freeSpans(built, theme: .classic, menusEnd: -1400, pill: nil)
@@ -357,6 +363,17 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Arrange.menusEnd(menus, cover: pill, theme: .classic) == pill.rect.maxX)
         #expect(Arrange.menusEnd(menus, cover: nil, theme: .classic) == 265 + Theme.classic.padding)
         #expect(Arrange.menusEnd(bar, cover: nil, theme: .classic) == nil)
+    }
+
+    @Test func guessedMenusDontPlaceWidgets() throws {
+        // The other display's bar was never read: its menus are the focused bar's, moved over,
+        // and its own may be longer (seen live 2026-12-15: a pill over "Window" and "Help").
+        let other = try #require(snapshots(externalBar, menus: testAppMenus).first { $0.display.id == builtIn.id })
+        #expect(other.menusSource == .inferred)
+        #expect(Arrange.menusEnd(other, cover: Plan.menusCover(other, theme: .classic), theme: .classic) == nil)
+        // A plain bar over all the room up to the items covers whatever is there.
+        let cover = try #require(Plan.menusCover(other, theme: .nord))
+        #expect(Arrange.menusEnd(other, cover: cover, theme: .nord) == cover.button.maxX)
     }
 }
 

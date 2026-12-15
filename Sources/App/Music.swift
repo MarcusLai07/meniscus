@@ -1,0 +1,493 @@
+// Runs the YouTube Music widget (docs/MUSIC.md): one page, one window, and two looks. The card
+// sits on the desktop and unfolds in place; from the pill in the menu bar the same window opens
+// below the bar.
+
+import AppKit
+import BarModel
+import Engine
+import SwiftUI
+
+/// The card, and the panel under the pill. It takes the keyboard only when something in it
+/// that needs typing is clicked, and never makes us the front app.
+final class MusicWindow: NSPanel {
+    private let box = FlippedView()
+    private let header: HostingView<MusicView>
+    private let site = FlippedView()
+
+    init(model: MusicModel) {
+        header = HostingView(rootView: MusicView(model: model))
+        super.init(contentRect: CGRect(origin: .zero, size: MusicSize.card), styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: true)
+        isOpaque = false
+        backgroundColor = .clear
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
+        animationBehavior = .none
+        box.wantsLayer = true
+        box.layer?.masksToBounds = true
+        box.layer?.cornerCurve = .continuous
+        box.layer?.borderWidth = 1
+        contentView = box
+        header.sizingOptions = []
+        header.autoresizingMask = [.width]
+        box.addSubview(header)
+        box.addSubview(site)
+        split(browsing: false)
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    /// Our controls fill the card, and are a strip above the site while browsing.
+    func split(browsing: Bool) {
+        let height = browsing ? MusicSize.strip : MusicSize.card.height
+        header.frame = CGRect(x: 0, y: 0, width: box.bounds.width, height: height)
+        site.frame = CGRect(x: 0, y: height, width: MusicSize.open.width, height: MusicSize.open.height)
+    }
+
+    func take(_ page: NSView) { site.addSubview(page) }
+
+    func apply(_ theme: Theme) {
+        box.layer?.cornerRadius = theme.radius
+        box.layer?.backgroundColor = NSColor(theme.panelFill).cgColor
+        box.layer?.borderColor = NSColor(theme.pillStroke ?? RGBA(0xFFFFFF, alpha: 0.1)).cgColor
+    }
+}
+
+final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+@MainActor
+final class Music {
+    let model = MusicModel()
+    var onSettings: () -> Void = {}
+    /// The song, its cover or the look changed: the bar lays the pill out again.
+    var onPill: () -> Void = {}
+
+    private let defaults: UserDefaults
+    let page: MusicPage
+    let window: MusicWindow
+    /// Holds the page while nobody browses: on screen, so it isn't slowed down, but 1×1 and clear.
+    private let parking = Tile(level: Int(CGWindowLevelForKey(.desktopWindow)), clickThrough: true)
+    private var last: Resume? { didSet { save() } }
+    private var place: CardPlace? { didSet { defaults.set(try? JSONEncoder().encode(place), forKey: "musicPlace") } }
+    private var sleep: MusicSleep
+    private var sleepTimer: Timer?
+    private var loadingTimeout: DispatchWorkItem?
+    private var coverTask: Task<Void, Never>?
+    private var outside: Any?
+    private var grabbed: (pointer: NSPoint, origin: NSPoint)?
+    /// Where the pill is, while its panel is open.
+    private var anchor: (pill: CGRect, display: DisplayInfo)?
+    private var observers: [NSObjectProtocol] = []
+
+    init(defaults: UserDefaults, trial: Bool = false, sleepAfter: TimeInterval = 600) {
+        self.defaults = defaults
+        page = MusicPage(trial: trial)
+        window = MusicWindow(model: model)
+        sleep = MusicSleep(after: sleepAfter)
+        func read<T: Decodable>(_ key: String) -> T? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+        place = read("musicPlace")
+        last = read("musicLast")
+        model.act = { [weak self] in self?.handle($0) }
+        page.holder.frame = CGRect(x: 0, y: 0, width: MusicSize.open.width, height: MusicSize.open.height - MusicSize.strip)
+        parking.contentView = NSView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        parking.alphaValue = 0
+        page.onReport = { [weak self] in self?.heard($0) }
+        page.onTrouble = { [weak self] text in
+            self?.model.trouble = text
+            if text != nil { self?.stopLoading() }
+        }
+        page.onCrash = { [weak self] in
+            guard let self else { return }
+            self.rest()
+            if self.model.browsing { self.page.openHome() }
+        }
+        if let last {
+            model.playback = Playback(song: last.song, position: last.position)
+            loadCover(last.song.cover)
+        }
+        let centre = NotificationCenter.default
+        observers.append(centre.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self.map { $0.model.visible = $0.window.occlusionState.contains(.visible) } }
+        })
+        observers.append(centre.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.settle(animated: false) }
+        })
+    }
+
+    // MARK: Look and theme
+
+    var look: MusicLook {
+        get { model.look }
+        set {
+            guard newValue != model.look else { return }
+            fold(animated: false)
+            model.look = newValue
+            if newValue == .off {
+                rest()
+                window.orderOut(nil)
+            } else if newValue == .card {
+                showCard()
+            } else {
+                window.orderOut(nil)
+            }
+            onPill()
+        }
+    }
+
+    var theme: Theme {
+        get { model.theme }
+        set {
+            guard newValue != model.theme || !themed else { return }
+            themed = true
+            model.theme = newValue
+            window.apply(newValue)
+            page.apply(newValue)
+        }
+    }
+
+    private var themed = false
+
+    /// Saves where the song is. Called when the app quits.
+    func stop() {
+        remember()
+        sleepTimer?.invalidate()
+        if let outside { NSEvent.removeMonitor(outside) }
+        page.unload()
+    }
+
+    // MARK: What was pressed
+
+    private func handle(_ action: MusicAction) {
+        switch action {
+        case .toggle: toggle()
+        case .next: page.next()
+        case .previous: page.previous()
+        case let .seek(fraction):
+            guard let length = model.playback.song?.length, length > 0 else { return }
+            model.playback.position = length * fraction
+            model.playback.at = Date()
+            page.seek(to: length * fraction)
+        case .search:
+            browse()
+            page.search()
+            // Asked for to type in, so the keyboard comes along; the app in front stays in front.
+            window.makeKey()
+            window.makeFirstResponder(page.web)
+        case .browse: model.browsing && look == .pill ? fold() : browse()
+        case .fold: fold()
+        case let .drag(moved): drag(moved)
+        case .drop: drop()
+        case let .look(look):
+            defaults.set(look.rawValue, forKey: "musicLook")
+            self.look = look
+        case .reload:
+            remember()
+            page.unload()
+            model.awake = false
+            page.openHome()
+        case .settings: onSettings()
+        case .quit: NSApp.terminate(nil)
+        }
+    }
+
+    private func toggle() {
+        model.trouble = nil
+        if model.playback.playing {
+            page.pause()
+            model.playback = model.playback.switched(playing: false, now: Date())
+        } else if page.hasMedia {
+            page.play()
+            model.playback = model.playback.switched(playing: true, now: Date())
+        } else if let last {
+            park()
+            model.loading = true
+            let timeout = DispatchWorkItem { [weak self] in
+                self?.stopLoading()
+                self?.model.trouble = "The song didn’t start"
+            }
+            loadingTimeout?.cancel()
+            loadingTimeout = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: timeout)
+            page.open(last)
+        } else {
+            browse()
+        }
+        noteIdle()
+    }
+
+    private func stopLoading() {
+        loadingTimeout?.cancel()
+        loadingTimeout = nil
+        model.loading = false
+    }
+
+    // MARK: What the page said
+
+    private func heard(_ report: Playback) {
+        let before = model.playback
+        var next = report
+        // A page opened to browse has nothing loaded yet; the last song stays shown.
+        if next.song == nil { next.song = before.song }
+        if !page.hasMedia, !report.playing { return }
+        model.playback = next
+        model.awake = page.hasMedia
+        if report.playing { stopLoading(); model.trouble = nil }
+        if next.song?.cover != before.song?.cover { loadCover(next.song?.cover) }
+        if next.song?.title != before.song?.title { onPill() }
+        if !report.ad, next.song?.title != last?.song.title || before.playing != report.playing { remember() }
+        noteIdle()
+    }
+
+    /// Keeps what plays and where, to come back to it.
+    private func remember() {
+        guard page.hasMedia, let song = model.playback.song, !model.playback.ad else { return }
+        let position = model.playback.position(now: Date())
+        if var kept = last, kept.song.title == song.title, kept.song.artist == song.artist {
+            kept.song = song
+            kept.position = position
+            last = kept
+        }
+        Task {
+            guard let found = await page.identity(), model.playback.song?.title == song.title else { return }
+            last = Resume(song: song, video: found.video, list: found.list, position: model.playback.position(now: Date()))
+        }
+    }
+
+    private func save() { defaults.set(try? JSONEncoder().encode(last), forKey: "musicLast") }
+
+    private func loadCover(_ url: URL?) {
+        coverTask?.cancel()
+        guard let url else { return model.cover = nil }
+        coverTask = Task {
+            let image = await Self.cover(url, pixels: Int(MusicSize.cover) * 2)
+            guard !Task.isCancelled else { return }
+            model.cover = image
+        }
+    }
+
+    private static let covers = URLSession(configuration: .ephemeral)
+
+    /// Decoded at the size it is drawn, so a large cover doesn't stay in memory.
+    private nonisolated static func cover(_ url: URL, pixels: Int) async -> CGImage? {
+        guard let (data, _) = try? await covers.data(from: url), let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixels, kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary)
+    }
+
+    // MARK: Sleep
+
+    private func noteIdle() {
+        sleep.note(busy: !page.isLoaded || model.playback.playing || model.browsing || model.loading, now: Date())
+        guard sleepTimer?.fireDate != sleep.due else { return }
+        sleepTimer?.invalidate()
+        sleepTimer = sleep.due.map { due in
+            let timer = Timer(fire: due, interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.rest() } }
+            RunLoop.main.add(timer, forMode: .common)
+            return timer
+        }
+    }
+
+    /// Drops the page; the song and its place stay.
+    private func rest() {
+        let now = model.playback.switched(playing: false, now: Date())
+        if var kept = last, page.hasMedia, kept.song.title == now.song?.title {
+            kept.position = now.position
+            last = kept
+        }
+        page.unload()
+        parking.hide()
+        stopLoading()
+        model.playback = now
+        model.awake = false
+        noteIdle()
+    }
+
+    // MARK: Browsing
+
+    /// Opens the panel under the pill, or closes it.
+    func toggle(under pill: CGRect, on display: DisplayInfo) {
+        if model.browsing { return fold() }
+        anchor = (pill, display)
+        browse()
+    }
+
+    /// The pill made way for something while its panel is open: the panel goes along.
+    func follow(_ pill: CGRect, on display: DisplayInfo) {
+        guard look == .pill, model.browsing, let old = anchor, old.display.id == display.id, old.pill.minX != pill.minX else { return }
+        anchor = (pill, display)
+        let frame = Geometry.appKit(panelFrame())
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Motion.duration
+            context.timingFunction = Motion.curve
+            window.animator().setFrame(frame, display: true)
+        }
+    }
+
+    private func browse() {
+        guard !model.browsing, look != .off else { return }
+        if look == .pill, anchor == nil { return }
+        if !page.isLoaded { page.openHome() }
+        model.browsing = true
+        window.split(browsing: true)
+        window.take(page.holder)
+        window.hasShadow = true
+        // An ordinary window while it is open, so others can be put in front of it.
+        window.level = look == .card ? .normal : NSWindow.Level(rawValue: 26)
+        if look == .pill {
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+            let frame = panelFrame()
+            fit(frame.height)
+            window.setFrame(Geometry.appKit(frame), display: true)
+            window.split(browsing: true)
+            window.alphaValue = 0
+            window.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                window.animator().alphaValue = 1
+            }
+            // Global monitors only see clicks that go to other apps, never ours.
+            outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                MainActor.assumeIsolated { self?.fold() }
+            }
+        } else {
+            window.orderFrontRegardless()
+            settle(animated: true)
+        }
+        noteIdle()
+    }
+
+    func fold(animated: Bool = true) {
+        guard model.browsing else { return }
+        model.browsing = false
+        if let outside { NSEvent.removeMonitor(outside) }
+        outside = nil
+        window.hasShadow = false
+        let wasKey = window.isKeyWindow
+        if look == .card {
+            window.split(browsing: false)
+            settle(animated: animated) { [weak self] in
+                guard let self, !self.model.browsing else { return }
+                self.park()
+                self.lower()
+                // Ordering out is what gives the keyboard back to the app in front.
+                if wasKey { self.window.orderOut(nil); self.window.orderFrontRegardless() }
+            }
+        } else {
+            anchor = nil
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = animated ? 0.14 : 0
+                window.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.model.browsing else { return }
+                    self.park()
+                    if self.look != .card { self.window.orderOut(nil) }
+                    self.window.alphaValue = 1
+                }
+            })
+        }
+        noteIdle()
+    }
+
+    private func park() {
+        parking.contentView?.addSubview(page.holder)
+        page.holder.setFrameOrigin(.zero)
+        let corner = NSScreen.screens.first.map { Geometry.global($0.frame) } ?? .zero
+        parking.move(to: CGRect(x: corner.minX, y: corner.maxY - 1, width: 1, height: 1), animated: false)
+        parking.show()
+    }
+
+    // MARK: Where the window goes
+
+    private func showCard() {
+        window.alphaValue = 1
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        window.split(browsing: false)
+        settle(animated: false)
+        lower()
+        window.orderFrontRegardless()
+    }
+
+    /// On the desktop: above its icons, below every window.
+    private func lower() {
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+    }
+
+    private func settle(animated: Bool, done: @escaping () -> Void = {}) {
+        guard look == .card, let (screen, place) = home() else { return done() }
+        let usable = Geometry.global(screen.visibleFrame)
+        var size = model.browsing ? MusicSize.open : MusicSize.card
+        size.height = min(size.height, usable.height - 16)
+        if model.browsing { fit(size.height) }
+        let frame = Geometry.appKit(CardPlace.frame(x: place.x, y: place.y, size: size, display: Geometry.global(screen.frame), usable: usable))
+        guard animated else {
+            window.setFrame(frame, display: true)
+            return done()
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Motion.duration
+            context.timingFunction = Motion.curve
+            window.animator().setFrame(frame, display: true)
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                self?.window.invalidateShadow()
+                done()
+            }
+        })
+    }
+
+    /// The page fills the window under our strip, so its own bar at the bottom stays in view.
+    private func fit(_ height: CGFloat) {
+        page.holder.frame = CGRect(x: 0, y: 0, width: MusicSize.open.width, height: height - MusicSize.strip)
+    }
+
+    /// The display the card belongs to, or the main one while that isn't connected.
+    private func home() -> (NSScreen, CardPlace)? {
+        if let place, let screen = NSScreen.screens.first(where: { Self.name(of: $0) == place.display }) { return (screen, place) }
+        guard let main = NSScreen.screens.first else { return nil }
+        let top = Geometry.global(main.visibleFrame).minY - Geometry.global(main.frame).minY
+        return (main, CardPlace(display: Self.name(of: main), x: place?.x ?? 24, y: place?.y ?? top + 24))
+    }
+
+    private static func name(of screen: NSScreen) -> String {
+        guard let id = CGDisplayCreateUUIDFromDisplayID(Geometry.id(of: screen))?.takeRetainedValue() else { return "" }
+        return CFUUIDCreateString(nil, id) as String
+    }
+
+    private func panelFrame() -> CGRect {
+        guard let anchor else { return .zero }
+        let display = anchor.display.frame
+        let top = anchor.display.barRect.maxY + 6
+        let size = CGSize(width: MusicSize.open.width, height: min(MusicSize.open.height, display.maxY - top - 16))
+        let x = min(max(anchor.pill.minX, display.minX + 6), display.maxX - size.width - 6)
+        return CGRect(x: x.rounded(), y: max(top, anchor.pill.maxY + 4), width: size.width, height: size.height)
+    }
+
+    /// `moved` counts only at the first call: after that the window, and with it the gesture's
+    /// own measure, moves too.
+    private func drag(_ moved: CGSize) {
+        guard look == .card else { return }
+        let pointer = NSEvent.mouseLocation
+        if grabbed == nil { grabbed = (NSPoint(x: pointer.x - moved.width, y: pointer.y + moved.height), window.frame.origin) }
+        guard let grabbed else { return }
+        window.setFrameOrigin(NSPoint(x: grabbed.origin.x + pointer.x - grabbed.pointer.x, y: grabbed.origin.y + pointer.y - grabbed.pointer.y))
+    }
+
+    private func drop() {
+        guard grabbed != nil else { return }
+        grabbed = nil
+        let frame = Geometry.global(window.frame)
+        guard let screen = NSScreen.screens.first(where: { Geometry.global($0.frame).contains(CGPoint(x: frame.midX, y: frame.minY + 10)) })
+            ?? window.screen ?? NSScreen.screens.first else { return }
+        let display = Geometry.global(screen.frame)
+        place = CardPlace(display: Self.name(of: screen), x: frame.minX - display.minX, y: frame.minY - display.minY)
+        settle(animated: true)
+    }
+}
