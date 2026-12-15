@@ -1,0 +1,130 @@
+// Stage 2b (docs/ENGINE.md §6): a small settings window for which items are hidden, saved as
+// wishes by `ItemID`. The process is `accessory` only while it is open (3), so the window can
+// be used like any other; it goes back to background-only when it closes.
+
+import AppKit
+import BarModel
+import Engine
+import SwiftUI
+
+/// One row: an item on the bar now, or one hidden earlier that isn't there now, so a hidden
+/// item is never lost.
+struct SettingsItem: Identifiable, Equatable {
+    var id: ItemID
+    var name: String
+    var detail: String
+    var icon: NSImage?
+    var picture: CGImage?
+    var pictureWidth: CGFloat
+    var hidden: Bool
+    var onBar: Bool
+
+    static func == (lhs: SettingsItem, rhs: SettingsItem) -> Bool {
+        lhs.id == rhs.id && lhs.name == rhs.name && lhs.detail == rhs.detail && lhs.hidden == rhs.hidden
+            && lhs.onBar == rhs.onBar && (lhs.picture == nil) == (rhs.picture == nil)
+    }
+}
+
+struct SettingsState: Equatable {
+    var items: [SettingsItem] = []
+    var collapseMenus = true
+    var captureAllowed = false
+}
+
+final class SettingsModel: ObservableObject {
+    @Published var state = SettingsState()
+    var setHidden: (ItemID, Bool) -> Void = { _, _ in }
+    var setCollapse: (Bool) -> Void = { _ in }
+    var allowCapture: () -> Void = {}
+}
+
+struct SettingsView: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let state = model.state
+        Form {
+            Section {
+                ForEach(state.items) { item in
+                    Toggle(isOn: Binding(get: { item.hidden }, set: { model.setHidden(item.id, $0) })) {
+                        HStack(spacing: 10) {
+                            picture(item).frame(width: max(item.pictureWidth, 22), height: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(item.name)
+                                Text(item.onBar ? item.detail : "Not on the bar now")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if state.items.isEmpty {
+                    Text("No items read yet.").foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Hidden items")
+            } footer: {
+                Text("A hidden item is covered on the bar and listed in the bar that opens below it. "
+                    + "Battery, Control Center and Clock are always under the status pill.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Pictures") {
+                if state.captureAllowed {
+                    Label("The reveal bar shows pictures of hidden items.", systemImage: "checkmark.circle")
+                } else {
+                    HStack {
+                        Text("Without Screen Recording, the reveal bar shows app icons.")
+                        Spacer()
+                        Button("Allow…", action: model.allowCapture)
+                    }
+                }
+            }
+            Section("App menus") {
+                Toggle("Collapse app menus behind “⋯”", isOn: Binding(get: { state.collapseMenus }, set: model.setCollapse))
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 440, height: 560)
+    }
+
+    @ViewBuilder private func picture(_ item: SettingsItem) -> some View {
+        if let picture = item.picture {
+            Image(decorative: picture, scale: CGFloat(picture.width) / max(item.pictureWidth, 1))
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.75)))
+        } else if let icon = item.icon {
+            Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+        } else {
+            Image(systemName: "menubar.rectangle")
+        }
+    }
+}
+
+final class SettingsWindow: NSObject, NSWindowDelegate {
+    let model = SettingsModel()
+    private var window: NSWindow?
+    var onClose: () -> Void = {}
+
+    var isOpen: Bool { window != nil }
+
+    func show() {
+        if window == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 560),
+                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.title = "menubar-fluid"
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: SettingsView(model: model))
+            window.delegate = self
+            window.center()
+            self.window = window
+        }
+        // A background-only process can't own a usable window (3).
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window = nil
+        NSApp.setActivationPolicy(.prohibited)
+        onClose()
+    }
+}

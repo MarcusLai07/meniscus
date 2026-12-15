@@ -3,7 +3,7 @@
 // Items send no move events (research 002), so the observer re-reads: known frames every
 // 2 s and on signals (app switches, Space changes, clicks), and a full scan every 10 s and
 // after apps launch or quit. One read describes the display with focus; Layout infers the
-// others.
+// others. Each read also takes the front app's menu titles (MenuReader), one call a title.
 
 import AppKit
 import ApplicationServices
@@ -16,6 +16,11 @@ public final class Observer {
     public private(set) var snapshots: [BarSnapshot] = []
     /// The elements behind the items in `snapshots`, for pressing them.
     public private(set) var elements: [ItemID: AXUIElement] = [:]
+    /// The front app's menu bar, as last read.
+    public private(set) var frontBar: MenuBarRead?
+    /// The menu bar each display last showed with focus, by display id (4.1: menus are per
+    /// display).
+    public private(set) var menuBars: [UInt32: MenuBarRead] = [:]
 
     /// An item as Accessibility gives it: `element` for its frame, `press` for opening it.
     /// They differ for Apple's items, which open only when their inner child is pressed.
@@ -38,7 +43,8 @@ public final class Observer {
     private var displays: [DisplayInfo] = []
     /// The menus last read on each display: each bar keeps showing the menus of the app last
     /// active on it (Layout).
-    private var lastMenus: [UInt32: ClosedRange<CGFloat>] = [:]
+    private var lastMenus: [UInt32: MenuSpans] = [:]
+    private var lastBars: [UInt32: MenuBarRead] = [:]
 
     // Owned by the main thread.
     private var inFlight = 0
@@ -94,6 +100,7 @@ public final class Observer {
         queue.async {
             self.displays = displays
             self.lastMenus = [:]
+            self.lastBars = [:]
         }
         refresh(full: true)
     }
@@ -130,12 +137,16 @@ public final class Observer {
         let apps = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy != .prohibited || $0.bundleIdentifier == Self.menuBarAgent }
             .map { (pid: $0.processIdentifier, owner: $0.bundleIdentifier ?? $0.localizedName ?? "pid \($0.processIdentifier)") }
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        // Our own settings window makes us the front app; the bars keep the menus last read.
+        let front = NSWorkspace.shared.frontmostApplication.map(\.processIdentifier)
+            .flatMap { $0 == ProcessInfo.processInfo.processIdentifier ? nil : $0 }
         queue.async {
             let result = self.scan(full: full, apps: apps, front: front)
             DispatchQueue.main.async {
                 self.inFlight -= 1
                 self.elements = result.elements
+                self.frontBar = result.front
+                self.menuBars = result.bars
                 if result.snapshots != self.snapshots {
                     self.snapshots = result.snapshots
                     self.onChange?(result.snapshots)
@@ -147,7 +158,7 @@ public final class Observer {
     // MARK: On the queue
 
     private func scan(full: Bool, apps: [(pid: pid_t, owner: String)], front: pid_t?)
-        -> (snapshots: [BarSnapshot], elements: [ItemID: AXUIElement])
+        -> (snapshots: [BarSnapshot], elements: [ItemID: AXUIElement], front: MenuBarRead?, bars: [UInt32: MenuBarRead])
     {
         var entries: [Found] = []
         var needFull = full || known.isEmpty
@@ -167,14 +178,20 @@ public final class Observer {
 
         let ids = Identity.assign(entries.map(\.raw), displays: displays)
         known = zip(ids, entries).map { Known(id: $0, found: $1) }
-        let menus = front.map(menuFrames) ?? []
-        if let read = Layout.readMenus(menus, displays: displays) { lastMenus[read.display] = read.span }
+        let bar = front.map { MenuBarRead(pid: $0, titles: MenuReader.titles(pid: $0)) }
+        // Titles the bar has no room for are zero wide; they stay in our menu but not in spans.
+        let menus = bar?.titles.map(\.frame).filter { $0.width > 0 } ?? []
+        if let read = Layout.readMenus(menus, displays: displays) {
+            lastMenus[read.display] = read.spans
+            lastBars[read.display] = bar
+        }
         let snapshots = Layout.snapshots(items: known.map { (id: $0.id, raw: $0.found.raw) }, menus: menus,
                                          displays: displays, remembered: lastMenus)
         var elements: [ItemID: AXUIElement] = [:]
         for entry in known { elements[entry.id] = entry.found.press }
-        return (snapshots, elements)
+        return (snapshots, elements, bar, lastBars)
     }
+
 
     private func fullScan(_ apps: [(pid: pid_t, owner: String)]) -> [Found] {
         fullScans += 1
@@ -205,12 +222,5 @@ public final class Observer {
             }
         }
         return out
-    }
-
-    private func menuFrames(_ pid: pid_t) -> [CGRect] {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.25)
-        guard let bar = axElement(app, kAXMenuBarAttribute as String) else { return [] }
-        return axChildren(bar).compactMap(axFrame).filter { $0.width > 0 }
     }
 }

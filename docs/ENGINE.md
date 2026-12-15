@@ -3,7 +3,8 @@
 Status: draft for Marcus to react to. Everything here is built on what the
 research notes in [research/](../research/) showed on macOS 27.2.1, or is marked
 **proposal**. Stage 1 is written (`Sources/BarModel`, `Engine`, `App`) and was first run
-on the live bar on 2026-12-14 (section 6 says what that showed).
+on the live bar on 2026-12-14 (section 6 says what that showed). Stage 2 (2a–2e) is
+written, checked with tests and read-only runs, and not yet run live.
 
 Clean-room rule: this design uses only Accessibility, public AppKit and
 ScreenCaptureKit behaviour, and what the experiments observed. It does not use
@@ -48,6 +49,10 @@ It is not a hider in the Thaw sense. How "hide" works is decision D1 below.
 | Close a third-party menu | 005 C: press and `AXCancel` don't; a click on our own tile does | Works |
 | Picture of a covered item | 003 P, 005 E: ScreenCaptureKit excluding our windows; ~30 ms a capture, a stream ~0.3% CPU | Works |
 | Open Notification Center | 003 C: forwarded real click; Accessibility press does not | Works |
+| Read the app menus | 007 A: the whole tree with shortcuts while closed; 40–300 ms an app. 007 J: one menu at a time, one call per entry, 0–5 ms a menu. Closed menus report stale enabled states, and Help's search field only appears once it opens | Titles with every scan; a menu's entries when ours opens it |
+| Open, move through and close app menus | 007 B–D: press opens at the real title under our cover in ~0.1 s; arrow keys work; `AXCancel`, a second press or a click on our cover closes | Works |
+| Choose an app menu entry | 007 E: a press on the entry, menu closed, runs it with nothing showing | Works |
+| A menu of our own | 007 G: pops up from a background-only process and takes the keyboard; holds our main thread while open | Works; nothing may wait on the main thread meanwhile |
 | Open Battery and Control Center | 005 C: Accessibility press, 110–185 ms; a second press closes. The press goes to the item's inner child (the stage 1 run showed the outer element does nothing) | Works |
 | Battery draw | 003 E, L: IORegistry/IOPS, refreshes about once a minute | History is ours to record |
 | Hide an Apple item | 003 H: `VisibleCC` flag did nothing live | Open (cover instead) |
@@ -71,13 +76,14 @@ Stage 1 keeps the parts as files in three targets rather than a target each:
 
 | Target | Pure? | Holds |
 | --- | --- | --- |
-| `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill and backdrop shapes go), `Theme`, `BatteryHistory`. No AppKit; tested in `Tests/BarModelTests` |
-| `Engine` | no | `Observer` (scans and signals → snapshots), `WindowWatch` (bar windows, Mission Control), `Actuator` (presses and forwarded clicks), `BatteryRecorder`, `Geometry` |
-| `App` | no | `Surface` (tiles per display: backdrop, pill, re-placing, hiding), the pill and its panels, settings |
+| `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill, the menus cover and the backdrop shapes go), `Arrange` (wishes, covers over hidden items, the free gaps and the widget slot, 4.4), `AppMenu` (menu entries, shortcuts, alternates), `Theme`, `BatteryHistory`. No AppKit; tested in `Tests/BarModelTests` |
+| `Engine` | no | `Observer` (scans and signals → snapshots and the front app's menu titles), `MenuReader` (titles and entries), `MenuSelection` (the highlighted title), `WindowWatch` (bar windows, Mission Control, open menus), `Actuator` (presses and forwarded clicks), `Capture` (pictures of items, 2d), `PrivacyWatch` (microphone and camera in use, 2e), `BatteryRecorder`, `Geometry` |
+| `App` | no | `Surface` (tiles per display: backdrop, pill, menus cover, covers over hidden items, the widget, re-placing, hiding), the pill and its panels, the cover and its "⋯" menu (`AppMenusMenu`), the reveal bar (`HiddenViews`), `SettingsWindow` |
 | `FluidAX` | no | Accessibility helpers shared with the tools |
 
-Later stages add `Arrangement` (wishes and the planner for sections, order and the reveal
-bar), `Capture` (stage 3, ScreenCaptureKit pictures for drawn copies) and widget providers.
+Stage 2 added `Arrange` (the planner for hiding and widgets) and `Capture` (pulled forward
+from stage 3 for the reveal bar's pictures). Stage 3 adds drawn copies and order; later
+stages add the other widgets.
 
 Rules, taken from what Thaw's own docs admit went wrong: pure planners never call
 adapters or read global state; managers take their dependencies, not a god object;
@@ -222,9 +228,50 @@ the chosen entry. Keyboard shortcuts keep working, because the real menus are st
 only covered. The space the cover frees becomes room for widgets (4.4), with the button as
 the blocker instead of `menusEnd`. Whether the Apple menu stays visible is open.
 
-Not tested yet (E12): reading and opening the menus from our button, keyboard navigation
-and the Help search field (spec research item 13), and how the cover meets expanded
-overflow, which draws over the same area (006 D).
+E12 (007) answered most of this:
+
+- The whole tree reads while closed, with shortcuts, in 40–300 ms an app.
+- Pressing a title opens its menu at the real place, under our cover, and it closes with
+  `AXCancel`, a second press, or a click on the cover.
+- A press on an entry runs it with no menu showing.
+- Shortcuts pass untouched. Control-F2 keyboard access still works, and `AXSelected` says
+  which title is highlighted under the cover.
+- The real Help menu's search works when opened by press.
+- A menu of our own, popped up from the background-only process, takes the keyboard.
+
+Proposal, from those results:
+
+- The "⋯" button opens **our own menu**, built from the tree that was read: one submenu per
+  title, with the real shortcuts shown. Choosing an entry presses the real one.
+- The menu's last entry opens the real Help menu by press, for its search.
+- The tree is read when an app comes to the front and kept per app.
+- While Control-F2 focus is in the bar, the cover shows the highlighted title, read from
+  `AXSelected`.
+- No code may wait on the main thread while our menu is open: AppKit's menu tracking holds
+  it (007 G).
+
+Still untested: how the cover meets expanded overflow, which draws hidden items in the same
+area (006 D). Until that is tried, the cover steps back left of anything the expanded
+overflow reveals.
+
+As built in 2a (not yet run live):
+
+- **The cover** starts at the app's own name and leaves the Apple menu. On a theme with an
+  opaque bar it is plain bar up to the first item or the notch, so a longer menu never
+  shows while the new app's titles are being read. On a theme without (Classic) it is a
+  pill like the status pill, sized to the titles, drawn only on a bar where they were read,
+  and it grows without animating. It always stops short of the first item to its right,
+  which is how it steps back from expanded overflow. The right-click menu turns it off
+  (`collapseMenus`).
+- **Our menu** lists the titles from the last read, and reads each title's entries when its
+  submenu opens (007 J: 0–5 ms), with a time limit. Shortcuts and checkmarks are shown;
+  alternates are paired when they add Option or repeat the title (007 J). Every entry is
+  choosable, because closed menus report stale enabled states. Choosing presses the real
+  entry; "Search Menus…" presses the last title, which is Help by convention.
+- **A bar without focus** offers the menus of the app last active on it.
+- **The highlight** is read from `AXSelected` ten times a second, only after Control-F2, ⇧⌘/,
+  "Search Menus…" or a menu of the front app opening, until nothing has been highlighted
+  for a second, and drawn on the cover where the real title sits.
 
 ## 5. Decisions and open questions
 
@@ -256,6 +303,8 @@ appears at the item's real position, even under our cover. A drawn copy somewher
 its menu away from it. Options for stage 3, to choose then: keep copies at the real items'
 positions (restyle, don't reorder); or, when opening a hidden item's menu, slide the cover
 aside around the real item for the menu's lifetime (open and close are both detectable, C).
+Stage 2's reveal bar already does the second for hidden items: the chosen item comes out
+from under its cover while its menu is open.
 
 **D5. Displays without focus (new, 005 A).** Positions there are inferred. Proposal: draw
 backdrops on every display, but draw covers and copies only where positions were read, or
@@ -281,6 +330,58 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
    covering (a) with the system overflow (d) for what doesn't fit, the "⋯" button that
    collapses the app menus (4.7, after E12), widgets with the blocker solver (LeftBar
    done right).
+   Proposed build order, each part tried live before the next:
+   - 2a. The "⋯" button (4.7): a cover over the app menus with our own menu from the
+     tree. Its live run also covers E12's last question, the cover beside expanded
+     overflow. Written 2026-12-15, with `--menus` checked read-only against two apps; not
+     yet run on the live bar.
+   - 2b. Wishes: which items are hidden, per `ItemID`, saved, with a small settings
+     window. The process is `accessory` while that window is open.
+   - 2c. Hiding by covering: covers over hidden items, drawn as part of the theme so the
+     gap they leave reads as intended. The backdrop groups re-form around them.
+   - 2d. The reveal bar below: open question. It can show pictures of the hidden items
+     (Capture, pulled forward from stage 3, which needs Screen Recording) or uncover them
+     in place.
+   - 2e. Overflow as a blocker, and the blocker solver with a first widget slot.
+
+   As built (2b–2e written 2026-12-15, not yet run live):
+   - **Wishes** are a set of hidden `ItemID`s, saved as JSON under `wishes`. Battery,
+     Control Center, Clock (under the pill) and the overflow indicator can't be hidden.
+     Settings (from the right-click menu of the pill or any cover) lists the items on the
+     bar left to right, then hidden items not on the bar now, so none is lost; it also
+     offers Screen Recording and the "⋯" switch. Items keyed by ordinal (`#n`) move to
+     another item if their app adds or removes one before them (4.1).
+   - **Covers** go over each run of hidden neighbours (split at a shown item or a gap
+     wider than 24 pt, so never across the notch) and meet a shown neighbour halfway
+     through the 1–2 pt overlap of their frames. They are plain bar on a theme with an
+     opaque bar and a pill on Classic, with a small chevron; backdrop shapes keep a gap
+     clear of them, as of the pill. A cover that grows or moves to another run jumps, so
+     what it hides never shows while it moves.
+   - **The reveal bar** (answering 2d both ways): a click on a cover opens a bar under it
+     with every item hidden on that bar, as pictures when Screen Recording is allowed
+     (one capture of the bar without our windows, cut into items, 005 E) and as app icons
+     otherwise. It closes on a click elsewhere, on a second click on a cover, or after a
+     choice. Choosing an item uncovers it in place and presses it (a forwarded click on a
+     display without focus), so its menu hangs from the real item (D4); it goes back under
+     its cover when a menu has opened and closed, or after 4 s if none opened.
+   - **The widget slot** (4.4): `Arrange.freeSpans` takes the menus' end (after "⋯" when
+     the menus are under plain bar, after the cover pill on Classic, after the titles when
+     they show), the notch, every item on the bar (the overflow indicator and what expanded
+     overflow shows included, so overflow is a blocker like any item), the pill and the
+     recording dot's 28 pt. The widget takes the first gap after the menus that holds it
+     and animates there when that changes; with no such gap it hides rather than cover
+     anything. Where a bar's menus were never read, it stays hidden. The first widget is
+     the microphone and camera lights (SPEC 3.2), shown only while one is in use
+     (`FLUID_LIGHTS=always` to see where it goes).
+   - Not done in stage 2: order (needs drawn copies, stage 3); expanding the system's
+     overflow ourselves to list what it holds (D3: the system's own indicator stays);
+     covers on a display without focus are drawn from inferred positions, which matched
+     so far (D5).
+   - Checked without the live bar: `swift test` (40 tests); `--plan` with two items
+     wished hidden drew one cover over both, halfway into each neighbour's overlap, with
+     the neighbours' shapes re-formed; `--pictures` cut 6 items from one capture in
+     140 ms (the 6 others were in Menubar's own reveal bar, off our bar), each picture the
+     right item; `--lights` read both devices idle.
 3. **Drawn copies.** Capture (one bar stream, cut into items), copies tile by tile with
    the real item as fallback, with the D4 choice.
 
@@ -299,4 +400,4 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
 | E9 | Mission Control, notch | 005 F, G |
 | E10 | Overflow with a full bar | Indicator readable, expand and collapse by press (006 D) |
 | E11 | Auto-hidden menu bar, Stage Manager | Hide and follow the slide (006 A); Stage Manager was on throughout (006 B) |
-| E12 | The "⋯" button: read and open the front app's menus from our tile, keyboard navigation, Help search, the cover beside expanded overflow (4.7) | Not run yet; needed before stage 2 |
+| E12 | The "⋯" button: read and open the front app's menus from our tile, keyboard navigation, Help search, the cover beside expanded overflow (4.7) | All but the last answered (007). The cover beside expanded overflow needs Menubar quit |

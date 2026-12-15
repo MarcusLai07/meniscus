@@ -105,6 +105,19 @@ public enum OverflowState: Hashable, Sendable {
     case none, collapsed, expanded
 }
 
+/// Where a bar's app menus are, as spans of global x.
+public struct MenuSpans: Hashable, Sendable {
+    /// Every title, the Apple menu included.
+    public var all: ClosedRange<CGFloat>
+    /// The app's own titles, from its name to the last one; nil when it has none.
+    public var app: ClosedRange<CGFloat>?
+
+    public init(all: ClosedRange<CGFloat>, app: ClosedRange<CGFloat>?) {
+        self.all = all
+        self.app = app
+    }
+}
+
 /// What one display's bar holds at one moment.
 public struct BarSnapshot: Hashable, Sendable {
     public var display: DisplayInfo
@@ -112,14 +125,22 @@ public struct BarSnapshot: Hashable, Sendable {
     public var focused: Bool
     /// Sorted by `frame.minX`.
     public var items: [Item]
-    /// The front app's menus, Apple menu included, as a span of global x.
+    /// The menus this bar shows, Apple menu included, as a span of global x.
     public var menus: ClosedRange<CGFloat>?
+    /// The app's own titles, after the Apple menu.
+    public var appMenus: ClosedRange<CGFloat>?
+    /// `.read` when the menus were read on this bar (now, or when it last had focus);
+    /// `.inferred` when they are the focused bar's, carried over.
+    public var menusSource: Source?
 
-    public init(display: DisplayInfo, focused: Bool, items: [Item], menus: ClosedRange<CGFloat>?) {
+    public init(display: DisplayInfo, focused: Bool, items: [Item], menus: ClosedRange<CGFloat>?,
+                appMenus: ClosedRange<CGFloat>? = nil, menusSource: Source? = nil) {
         self.display = display
         self.focused = focused
         self.items = items.sorted { $0.frame.minX < $1.frame.minX }
         self.menus = menus
+        self.appMenus = appMenus
+        self.menusSource = menusSource ?? (menus == nil ? nil : .read)
     }
 
     public func item(_ kind: Kind) -> Item? { items.first { $0.kind == kind } }

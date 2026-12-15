@@ -10,10 +10,13 @@ public struct WindowState: Equatable {
     /// out, its `minY` is above the display's top.
     public var bars: [CGRect] = []
     public var missionControl = false
+    /// The processes with a menu open (a window at the pop-up menu layer, 101).
+    public var menuOwners: Set<pid_t> = []
 
-    public init(bars: [CGRect] = [], missionControl: Bool = false) {
+    public init(bars: [CGRect] = [], missionControl: Bool = false, menuOwners: Set<pid_t> = []) {
         self.bars = bars
         self.missionControl = missionControl
+        self.menuOwners = menuOwners
     }
 }
 
@@ -87,6 +90,8 @@ public final class WindowWatch {
             } else if owner == "WindowManager", layer == 19 || name == "ExposeShieldWindow",
                       bounds.width >= 300, bounds.height >= 300 {
                 state.missionControl = true
+            } else if layer == 101, let pid = window[kCGWindowOwnerPID as String] as? pid_t {
+                state.menuOwners.insert(pid)
             }
         }
         state.bars.sort { $0.minX < $1.minX }

@@ -31,6 +31,20 @@ public final class Actuator {
         return true
     }
 
+    /// Presses a title or an entry of an app's menus (research 007). A title opens its menu
+    /// at the real place, under our cover; an entry runs without its menu showing. Unlike a
+    /// status item's press, these return at once.
+    public func press(_ element: AXUIElement, label: String) {
+        if dryRun {
+            print("dry run: press menu \(label)")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            AXUIElementSetMessagingTimeout(element, 0.3)
+            _ = AXUIElementPerformAction(element, kAXPressAction as CFString)
+        }
+    }
+
     /// A real click at a point on the bar (top-left coordinates), through our own windows,
     /// with the pointer put back afterwards. Opens Notification Center from the Clock, which
     /// a press doesn't (research 003 C), and reaches items on a display without focus.

@@ -40,7 +40,7 @@ extension Item {
 }
 
 func snapshots(_ raw: [RawItem], menus: [CGRect] = [],
-               remembered: [UInt32: ClosedRange<CGFloat>] = [:]) -> [BarSnapshot] {
+               remembered: [UInt32: MenuSpans] = [:]) -> [BarSnapshot] {
     let ids = Identity.assign(raw, displays: displays)
     return Layout.snapshots(items: Array(zip(ids, raw)).map { (id: $0.0, raw: $0.1) }, menus: menus,
                             displays: displays, remembered: remembered)
@@ -127,11 +127,26 @@ func snapshots(_ raw: [RawItem], menus: [CGRect] = [],
         // Each bar shows the app last active on its own display: the built-in keeps the menus
         // read there, while the external's read menus win on the external.
         let bars = snapshots(externalBar, menus: [CGRect(x: 10, y: 0, width: 623, height: 30)],
-                             remembered: [builtIn.id: -1460 ... -1100, external.id: 10...300])
-        #expect(bars.first { $0.display.id == builtIn.id }?.menus == -1460 ... -1100)
+                             remembered: [builtIn.id: MenuSpans(all: -1460 ... -1100, app: -1427 ... -1100),
+                                          external.id: MenuSpans(all: 10...300, app: nil)])
+        let built = try #require(bars.first { $0.display.id == builtIn.id })
+        #expect(built.menus == -1460 ... -1100 && built.appMenus == -1427 ... -1100 && built.menusSource == .read)
         #expect(bars.first { $0.display.id == external.id }?.menus == 10...633)
     }
+
+    @Test func splitsTheAppleMenuFromTheAppsOwnTitles() throws {
+        let bars = snapshots(externalBar, menus: testAppMenus)
+        let ext = try #require(bars.first { $0.display.id == external.id })
+        #expect(ext.menus == 10...265 && ext.appMenus == 43...265 && ext.menusSource == .read)
+        // Carried to the built-in, which was never read there.
+        let built = try #require(bars.first { $0.display.id == builtIn.id })
+        #expect(built.appMenus == -1427 ... -1205 && built.menusSource == .inferred)
+    }
 }
+
+/// The test app's titles from 007 A on the external: Apple, lab, File, Edit, View, Help.
+let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (216, 265)]
+    .map { CGRect(x: $0.0, y: 0, width: $0.1 - $0.0, height: 30) }
 
 @Suite struct PlanTests {
     func ext(_ raw: [RawItem]) -> BarSnapshot { snapshots(raw).first { $0.display.id == external.id }! }
@@ -184,11 +199,219 @@ func snapshots(_ raw: [RawItem], menus: [CGRect] = [],
         #expect(Plan.groups(Array(items.prefix(2)) + [items[2].moved(by: 10)]) == [100...138, 170...190])
     }
 
+    @Test func theCoverIsPlainBarUpToTheFirstItem() throws {
+        let bar = try #require(snapshots(externalBar, menus: testAppMenus).first { $0.display.id == external.id })
+        let theme = Theme.nord
+        let cover = try #require(Plan.menusCover(bar, theme: theme))
+        // From the app's name to the first item's shape, the bar's whole height.
+        #expect(cover.rect == CGRect(x: 43, y: 0, width: 1877 - theme.padding - theme.gap - 43, height: 30))
+        #expect(cover.button == CGRect(x: 43, y: theme.inset, width: Plan.menusButtonWidth, height: 30 - 2 * theme.inset))
+        // The menus' shape keeps only the Apple menu.
+        let menus = try #require(Plan.backdrop(bar, theme: theme, pill: nil, cover: cover.rect).first { $0.role == .menus })
+        #expect(menus.rect.minX == 10 - theme.padding && menus.rect.maxX == 43 - theme.gap)
+    }
+
+    @Test func withoutABarFillTheCoverIsAPillOverTheTitles() throws {
+        let bars = snapshots(externalBar, menus: testAppMenus)
+        let theme = Theme.classic
+        let ext = try #require(bars.first { $0.display.id == external.id })
+        let cover = try #require(Plan.menusCover(ext, theme: theme))
+        #expect(cover.rect == CGRect(x: 43, y: theme.inset, width: 265 + theme.padding - 43, height: 30 - 2 * theme.inset))
+        // Not where the titles were only carried over from another bar.
+        let built = try #require(bars.first { $0.display.id == builtIn.id })
+        #expect(Plan.menusCover(built, theme: theme) == nil)
+        #expect(Plan.menusCover(built, theme: .nord) != nil)
+    }
+
+    @Test func theCoverStopsAtTheNotchAndBeforeExpandedOverflow() throws {
+        let titles = [(-1460.0, -1426.0), (-1427, -1300), (-1301, -900)]
+            .map { CGRect(x: $0.0, y: builtIn.frame.minY, width: $0.1 - $0.0, height: 33) }
+        func built(_ raw: [RawItem]) -> BarSnapshot {
+            snapshots(raw, menus: titles).first { $0.display.id == builtIn.id }!
+        }
+        let rightOfNotch = [apple("battery", -150, 26, on: builtIn), apple("clock", -100, 90, on: builtIn)]
+        let plain = try #require(Plan.menusCover(built(rightOfNotch), theme: .nord))
+        #expect(plain.rect.minX == -1427 && plain.rect.maxX == -825)
+        // Expanded overflow draws hidden items left of the notch (006 D): the cover steps back.
+        let revealed = rightOfNotch + [other("com.example.hidden", -1000, 30, on: builtIn)]
+        let theme = Theme.nord
+        #expect(Plan.menusCover(built(revealed), theme: theme)?.rect.maxX == -1000 - theme.padding - theme.gap)
+        #expect(Plan.menusCover(built(revealed), theme: .classic)?.rect.maxX == -1000 - Theme.classic.padding - Theme.classic.gap)
+    }
+
+    @Test func noCoverWithoutTheAppsOwnTitles() throws {
+        let bar = try #require(snapshots(externalBar, menus: Array(testAppMenus.prefix(1))).first { $0.display.id == external.id })
+        #expect(bar.appMenus == nil)
+        #expect(Plan.menusCover(bar, theme: .nord) == nil)
+    }
+
     @Test func theMenusShapeStopsBeforeTheNotch() throws {
         let built = snapshots(externalBar, menus: [CGRect(x: 10, y: 0, width: 890, height: 30)])
             .first { $0.display.id == builtIn.id }!
         let menus = try #require(Plan.backdrop(built, theme: .nord, pill: nil).first { $0.role == .menus })
         #expect(menus.rect.maxX == -824.5 - Theme.nord.gap)
+    }
+}
+
+@Suite struct ArrangeTests {
+    let bar = snapshots(externalBar).first { $0.display.id == external.id }!
+    func id(_ owner: String) -> ItemID { bar.items.first { $0.id.owner == owner }!.id }
+    var battery: ItemID { bar.item(.battery)!.id }
+
+    @Test func everythingButThePillAndTheOverflowIndicatorCanBeHidden() {
+        let overflow = Item(id: ItemID(owner: agent, key: "menu-bar-overflow-indicator"), pid: 1, title: "",
+                            frame: .zero, source: .read, kind: .overflow(expanded: false))
+        #expect(Wishes.canHide(bar.items.first { $0.id.owner == "com.example.vpn" }!))
+        #expect(!Wishes.canHide(bar.item(.battery)!))
+        #expect(!Wishes.canHide(overflow))
+        let wifi = Item(id: ItemID(owner: agent, key: "com.apple.menuextra.wifi"), pid: 1, title: "Wi-Fi",
+                        frame: .zero, source: .read, kind: .apple("wifi"))
+        #expect(Wishes.canHide(wifi))
+    }
+
+    @Test func wishesSurviveASaveAndLoad() throws {
+        let wishes = Wishes(hidden: [id("com.example.vpn"), id("com.example.tool")])
+        let data = try JSONEncoder().encode(wishes)
+        #expect(try JSONDecoder().decode(Wishes.self, from: data) == wishes)
+    }
+
+    @Test func neighboursShareOneCoverAndThePillsItemsAreIgnored() throws {
+        let wishes = Wishes(hidden: [id("com.example.vpn"), id("com.example.tool"), battery])
+        let runs = Arrange.hiddenRuns(bar, wishes: wishes, theme: .nord)
+        let run = try #require(runs.first)
+        #expect(runs.count == 1)
+        #expect(run.items.map(\.id.owner) == ["com.example.vpn", "com.example.tool"])
+        // Plain bar, the bar's full height, on a theme with an opaque bar.
+        #expect(run.rect == CGRect(x: 2267, y: 0, width: 2335 - 2267, height: 30))
+        // A pill otherwise.
+        let classic = try #require(Arrange.hiddenRuns(bar, wishes: wishes, theme: .classic).first)
+        #expect(classic.rect.minY == Theme.classic.inset && classic.rect.height == 30 - 2 * Theme.classic.inset)
+    }
+
+    @Test func aCoverMeetsAShownNeighbourHalfwayThroughTheirOverlap() throws {
+        // The VPN item ends at 2303 and the tool starts at 2301.
+        let run = try #require(Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.tool")]), theme: .nord).first)
+        #expect(run.rect.minX == 2302 && run.rect.maxX == 2335)
+    }
+
+    @Test func aShownItemOrAWideGapSplitsTheCovers() {
+        let between = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.far"), id("com.example.tool")]), theme: .nord)
+        #expect(between.map(\.items.count) == [1, 1])
+        // Nothing between the far item and the VPN item, but 354 pt of bar.
+        let apart = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.far"), id("com.example.vpn")]), theme: .nord)
+        #expect(apart.count == 2)
+    }
+
+    @Test func hiddenItemsLeaveTheirBackdropShapeWhichKeepsClearOfTheCover() throws {
+        let theme = Theme.nord
+        let pill = Plan.pillFrame(bar, run: Plan.statusRun(bar)!, theme: theme)
+        let runs = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.vpn")]), theme: theme)
+        let cover = try #require(runs.first).rect
+        #expect(cover.minX == 2267 && cover.maxX == 2302)
+        let shapes = Plan.backdrop(bar, theme: theme, pill: pill, hidden: runs)
+        // The tool's shape would start at 2301 - 6; it starts a gap after the cover instead.
+        let near = try #require(shapes.first { $0.id == "items-0" })
+        #expect(near.rect.minX == cover.maxX + theme.gap)
+        #expect(near.rect.maxX <= pill.minX - theme.gap)
+    }
+
+    @Test func freeSpansStepAroundTheMenusItemsAndThePill() {
+        let theme = Theme.classic
+        let pill = Plan.pillFrame(bar, run: Plan.statusRun(bar)!, theme: theme)
+        let free = Arrange.freeSpans(bar, theme: theme, menusEnd: 300, pill: pill)
+        #expect(free == [304...1873, 1917...2263])
+    }
+
+    @Test func freeSpansSkipTheNotchAndTheRecordingDot() {
+        let built = snapshots([]).first { $0.display.id == builtIn.id }!
+        let free = Arrange.freeSpans(built, theme: .classic, menusEnd: -1400, pill: nil)
+        #expect(free == [-1396 ... -828.5, -641.5 ... -32])
+    }
+
+    @Test func aWidgetTakesTheFirstGapThatHoldsItAndMovesWhenTheMenusGrow() throws {
+        let theme = Theme.classic
+        let pill = Plan.pillFrame(bar, run: Plan.statusRun(bar)!, theme: theme)
+        func slot(_ width: CGFloat, menusEnd: CGFloat) -> CGRect? {
+            Arrange.place(width: width, in: Arrange.freeSpans(bar, theme: theme, menusEnd: menusEnd, pill: pill),
+                          snapshot: bar, theme: theme)
+        }
+        #expect(slot(35, menusEnd: 300) == CGRect(x: 304, y: theme.inset, width: 35, height: 30 - 2 * theme.inset))
+        // Longer menus reach the far item: the widget goes to the next gap, never on top.
+        #expect(slot(35, menusEnd: 1880)?.minX == 1917)
+        // No gap holds it: it waits instead of covering something.
+        #expect(slot(1600, menusEnd: 300) == nil)
+    }
+
+    @Test func theMenusEndWhereTheCoverOrTheTitlesDo() throws {
+        let menus = try #require(snapshots(externalBar, menus: testAppMenus).first { $0.display.id == external.id })
+        let plain = try #require(Plan.menusCover(menus, theme: .nord))
+        #expect(Arrange.menusEnd(menus, cover: plain, theme: .nord) == plain.button.maxX)
+        let pill = try #require(Plan.menusCover(menus, theme: .classic))
+        #expect(Arrange.menusEnd(menus, cover: pill, theme: .classic) == pill.rect.maxX)
+        #expect(Arrange.menusEnd(menus, cover: nil, theme: .classic) == 265 + Theme.classic.padding)
+        #expect(Arrange.menusEnd(bar, cover: nil, theme: .classic) == nil)
+    }
+}
+
+@Suite struct AppMenuTests {
+    @Test func readsShortcutsTheWayAccessibilityGivesThem() {
+        // 007 A: Ping A is ⇧⌘K, reported as "K" with shift.
+        #expect(MenuShortcut(char: "K", glyph: nil, modifiers: 1) == MenuShortcut(key: "k", modifiers: [.command, .shift]))
+        // Lock Screen ⌃⌘Q: letters come in upper case without shift too.
+        #expect(MenuShortcut(char: "Q", glyph: nil, modifiers: 4) == MenuShortcut(key: "q", modifiers: [.command, .control]))
+        // Force Quit ⌥⌘⎋, Escape given as its symbol.
+        #expect(MenuShortcut(char: "⎋", glyph: nil, modifiers: 2) == MenuShortcut(key: "\u{1B}", modifiers: [.command, .option]))
+        // Emoji & Symbols, fn-E: no command (8) and fn (16).
+        #expect(MenuShortcut(char: "E", glyph: nil, modifiers: 24) == MenuShortcut(key: "e", modifiers: [.function]))
+        #expect(MenuShortcut(char: "?", glyph: nil, modifiers: 0)?.key == "?")
+    }
+
+    @Test func readsGlyphsAndSkipsPictures() {
+        #expect(MenuShortcut(char: "", glyph: 0x17, modifiers: 0) == MenuShortcut(key: "\u{8}", modifiers: [.command]))
+        #expect(MenuShortcut(char: nil, glyph: 0x6F, modifiers: 8)?.key == "\u{F704}") // F1
+        #expect(MenuShortcut(char: nil, glyph: 0x89, modifiers: 8)?.key == "\u{F712}") // F15
+        #expect(MenuShortcut(char: nil, glyph: 0x92, modifiers: 8)?.key == "\u{F716}") // F19
+        // Start Dictation's microphone isn't a key.
+        #expect(MenuShortcut(char: "🎤", glyph: nil, modifiers: 8) == nil)
+        #expect(MenuShortcut(char: "", glyph: nil, modifiers: 0) == nil)
+    }
+
+    func tidy(_ entries: [MenuEntry]) -> [MenuEntry] {
+        MenuEntries.tidy(entries.map { (entry: $0, payload: 0) }).map(\.entry)
+    }
+
+    @Test func tidiesSeparatorsAndDropsWhatItCantShow() {
+        let field = MenuEntry(kind: .other, title: "")
+        let one = MenuEntry(title: "One")
+        let two = MenuEntry(title: "Two")
+        let out = tidy([.separator, field, one, .separator, .separator, two, .separator])
+        #expect(out.map(\.title) == ["One", "", "Two"])
+        #expect(out.map(\.kind) == [.item, .separator, .item])
+    }
+
+    /// An entry as Accessibility gives it: title, `AXMenuItemCmdChar`, `AXMenuItemCmdModifiers`.
+    func read(_ title: String, _ char: String, _ bits: Int, glyph: Int? = nil) -> MenuEntry {
+        MenuEntry(title: title, shortcut: MenuShortcut(char: char, glyph: glyph, modifiers: bits),
+                  modifiers: MenuShortcut.modifiers(bits))
+    }
+
+    @Test func marksAlternatesThatAddOptionOrRepeatTheTitle() {
+        // Part of Finder's File menu, read through Accessibility on 2026-12-15.
+        let file = [
+            read("New Finder Window", "N", 0), read("New Folder", "N", 1), read("New Folder with Selection", "N", 4),
+            read("Open With", "", 8), read("Always Open With", "", 10),
+            read("Close Window", "W", 0), read("Close All", "W", 2), .separator,
+            read("Get Info", "I", 0), read("Show Inspector", "I", 2),
+            read("Rename", "", 8), read("Compress", "", 8), read("Compress", "", 10),
+            read("Duplicate", "D", 0), read("Duplicate Exactly", "D", 3),
+            read("Move to Trash", "", 0, glyph: 0x17), read("Delete Immediately…", "", 2, glyph: 0x17),
+            read("Eject", "E", 0), read("Eject", "E", 4), read("Eject", "E", 2),
+        ]
+        let alternates = tidy(file).filter(\.alternate).map(\.title)
+        #expect(alternates == ["Always Open With", "Close All", "Show Inspector", "Compress", "Duplicate Exactly",
+                               "Delete Immediately…", "Eject", "Eject"])
+        // A separator between them ends the pairing.
+        #expect(tidy([read("Close Window", "W", 0), .separator, read("Close All", "W", 2)]).map(\.alternate) == [false, false, false])
     }
 }
 
@@ -226,6 +449,12 @@ func snapshots(_ raw: [RawItem], menus: [CGRect] = [],
     @Test func everyPillIsOpaqueAndEveryIDUnique() {
         #expect(Theme.all.allSatisfy { $0.pillFill.alpha == 1 })
         #expect(Set(Theme.all.map(\.id)).count == Theme.all.count)
+    }
+
+    @Test func textOnTheAccentReads() {
+        #expect(Theme.classic.onAccent == RGBA(0xFFFFFF))
+        #expect(Theme.nord.onAccent == RGBA(0x000000))
+        #expect(Theme.all.filter(\.opaqueBar).map(\.id) == ["nord", "catppuccin", "gruvbox", "phosphor", "notch"])
     }
 
     @Test func unknownNamesFallBackToClassic() {

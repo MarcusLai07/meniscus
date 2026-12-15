@@ -9,18 +9,27 @@
 import CoreGraphics
 
 public enum Layout {
+    /// - Parameter menus: the front app's titles as read, the Apple menu first.
     /// - Parameter remembered: menus last read on each display, by display id.
     public static func snapshots(
         items: [(id: ItemID, raw: RawItem)], menus: [CGRect], displays: [DisplayInfo],
-        remembered: [UInt32: ClosedRange<CGFloat>] = [:]
+        remembered: [UInt32: MenuSpans] = [:]
     ) -> [BarSnapshot] {
         guard !displays.isEmpty else { return [] }
         let focused = focusedDisplay(items: items.map(\.raw.frame), menus: menus, displays: displays)
         let read = readMenus(menus, displays: displays)
-        // The read menus as distances from their own bar's left edge, for bars never read.
-        var menuSpan: (from: CGFloat, to: CGFloat)?
-        if let read, let home = displays.first(where: { $0.id == read.display }) {
-            menuSpan = (read.span.lowerBound - home.frame.minX, read.span.upperBound - home.frame.minX)
+        // The read menus moved to another bar at the same distance from its left edge, for
+        // bars never read.
+        func carried(to display: DisplayInfo) -> MenuSpans? {
+            guard let read, let home = displays.first(where: { $0.id == read.display }) else { return nil }
+            func move(_ span: ClosedRange<CGFloat>) -> ClosedRange<CGFloat>? {
+                let lower = span.lowerBound - home.frame.minX + display.frame.minX
+                var upper = span.upperBound - home.frame.minX + display.frame.minX
+                if let notch = display.notch { upper = min(upper, notch.lowerBound) }
+                return upper > lower ? lower...upper : nil
+            }
+            guard let all = move(read.spans.all) else { return nil }
+            return MenuSpans(all: all, app: read.spans.app.flatMap(move))
         }
 
         return displays.map { display in
@@ -35,29 +44,35 @@ public enum Layout {
                 placed.append(Item(id: id, pid: raw.pid, title: raw.title, frame: frame,
                                    source: source, kind: Identity.kind(of: id)))
             }
-            var span: ClosedRange<CGFloat>?
+            var spans: MenuSpans?
+            var source: Source?
             if let read, read.display == display.id {
-                span = read.span
+                (spans, source) = (read.spans, .read)
             } else if let last = remembered[display.id] {
-                span = last
-            } else if let menuSpan {
-                let lower = display.frame.minX + menuSpan.from
-                var upper = display.frame.minX + menuSpan.to
-                if let notch = display.notch { upper = min(upper, notch.lowerBound) }
-                if upper > lower { span = lower...upper }
+                (spans, source) = (last, .read)
+            } else if let moved = carried(to: display) {
+                (spans, source) = (moved, .inferred)
             }
-            return BarSnapshot(display: display, focused: display.id == focused?.id, items: placed, menus: span)
+            return BarSnapshot(display: display, focused: display.id == focused?.id, items: placed,
+                               menus: spans?.all, appMenus: spans?.app, menusSource: source)
         }
     }
 
-    /// The front app's menus as read, and the display they are on.
+    /// The front app's menus as read, and the display they are on. The first title is the
+    /// Apple menu (007 A); the rest are the app's own.
     public static func readMenus(_ menus: [CGRect], displays: [DisplayInfo])
-        -> (display: UInt32, span: ClosedRange<CGFloat>)?
+        -> (display: UInt32, spans: MenuSpans)?
     {
         guard let first = menus.first, let home = home(of: first, in: displays),
-              let lower = menus.map(\.minX).min(), let upper = menus.map(\.maxX).max(), upper > lower
+              let all = span(menus)
         else { return nil }
-        return (home.id, lower...upper)
+        return (home.id, MenuSpans(all: all, app: span(Array(menus.dropFirst()))))
+    }
+
+    private static func span(_ frames: [CGRect]) -> ClosedRange<CGFloat>? {
+        guard let lower = frames.map(\.minX).min(), let upper = frames.map(\.maxX).max(), upper > lower
+        else { return nil }
+        return lower...upper
     }
 
     /// The display a rectangle belongs to: the one holding its centre, else the nearest.

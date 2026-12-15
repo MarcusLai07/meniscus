@@ -8,8 +8,8 @@ let package = Package(
         .executable(name: "menubar-fluid", targets: ["App"]),
     ],
     targets: [
-        // The app (docs/ENGINE.md stage 1): a background-only process that draws the
-        // themed backdrop and the status pill.
+        // The app (docs/ENGINE.md stages 1 and 2): a background-only process that draws the
+        // themed backdrop, the status pill, the covers and the first widget.
         .executableTarget(
             name: "App", dependencies: ["Engine", "BarModel"], path: "Sources/App",
             swiftSettings: [.swiftLanguageMode(.v5)]

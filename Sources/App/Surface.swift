@@ -1,15 +1,47 @@
-// Our windows on each display's bar (docs/ENGINE.md 4.2): a backdrop behind the real items
-// and the status pill over Battery, Control Center and Clock. Hidden while the bar is away
-// (auto-hide, research 006 A) or Mission Control is open (005 G), and moved with the bar
-// while it slides.
+// Our windows on each display's bar (docs/ENGINE.md 4.2): a backdrop behind the real items,
+// the status pill over Battery, Control Center and Clock, the cover over the app menus with
+// its "⋯" button (4.7), covers over hidden items with the reveal bar below (stage 2c, 2d),
+// and the first widget where nothing blocks it (2e). Hidden while the bar is away (auto-hide,
+// research 006 A) or Mission Control is open (005 G), and moved with the bar while it slides.
 
 import AppKit
 import BarModel
 import Engine
 import SwiftUI
 
+/// A title of the front app's menus that is highlighted under the cover (007 H).
+struct MenuHighlight: Equatable {
+    var title: String
+    /// Global, top-left origin.
+    var frame: CGRect
+    var bold: Bool
+}
+
 final class Surface {
     var onAction: (PillAction, BarSnapshot) -> Void = { _, _ in }
+    /// The "⋯" button was clicked on a bar.
+    var onMenus: (BarSnapshot, MenusCover) -> Void = { _, _ in }
+    /// A cover over hidden items was clicked while the reveal bar was closed there.
+    var onReveal: (BarSnapshot, HiddenRun) -> Void = { _, _ in }
+
+    /// What the person wants hidden (2b).
+    var wishes = Wishes() {
+        didSet {
+            guard wishes != oldValue else { return }
+            layout(animated: true)
+        }
+    }
+
+    /// Shows the lights widget even while no microphone or camera is in use, to try it.
+    var alwaysShowLights = false
+
+    /// Cover the app menus with the "⋯" button, or leave them showing.
+    var collapseMenus = true {
+        didSet {
+            guard collapseMenus != oldValue else { return }
+            layout(animated: true)
+        }
+    }
 
     var theme: Theme {
         didSet {
@@ -24,17 +56,29 @@ final class Surface {
         let backdropModel = BackdropModel()
         let pill = Tile(level: 26, clickThrough: false)
         let pillModel = PillModel()
+        let cover = Tile(level: 26, clickThrough: false)
+        let coverModel = CoverModel()
+        /// One cover per run of hidden items, reused in order.
+        var hidden: [(tile: Tile, model: HiddenCoverModel)] = []
+        var runs: [HiddenRun] = []
+        /// The lights widget, above the covers: it may sit on the plain-bar menus cover.
+        let widget = Tile(level: 27, clickThrough: true)
+        let lightsModel = LightsModel()
         var snapshot: BarSnapshot?
         var pillFrame: CGRect?
+        var coverPlan: MenusCover?
 
         init() {
             backdrop.contentView = HostingView(rootView: BackdropView(model: backdropModel))
             pill.contentView = HostingView(rootView: PillView(model: pillModel))
+            cover.contentView = HostingView(rootView: CoverView(model: coverModel))
+            widget.contentView = HostingView(rootView: LightsView(model: lightsModel))
         }
 
+        var windows: [NSWindow] { [backdrop, pill, cover, widget] + hidden.map(\.tile) }
+
         func hide() {
-            backdrop.hide()
-            pill.hide()
+            for window in windows { (window as? Tile)?.hide() }
         }
     }
 
@@ -45,6 +89,12 @@ final class Surface {
     private var battery: BatterySample?
     private var history: [BatterySample] = []
     private let panel = DropPanel()
+    private var highlight: MenuHighlight?
+    /// The display whose "⋯" menu is open.
+    private var menusOpen: UInt32?
+    /// Hidden items shown for a moment, while their menu is open (D4).
+    private var uncovered: Set<ItemID> = []
+    private var lights = PrivacyWatch.State()
 
     init(theme: Theme) {
         self.theme = theme
@@ -53,7 +103,55 @@ final class Surface {
 
     /// Every window of ours, so a forwarded click can pass through them.
     var allWindows: [NSWindow] {
-        bars.values.flatMap { [$0.backdrop, $0.pill] } + [panel.tile]
+        bars.values.flatMap(\.windows) + [panel.tile]
+    }
+
+    func uncover(_ id: ItemID, _ on: Bool) {
+        let next = on ? uncovered.union([id]) : uncovered.subtracting([id])
+        guard next != uncovered else { return }
+        uncovered = next
+        layout(animated: false)
+    }
+
+    func update(lights: PrivacyWatch.State) {
+        guard lights != self.lights else { return }
+        self.lights = lights
+        layout(animated: true)
+    }
+
+    /// The runs of hidden items now covered on a display.
+    func hiddenRuns(on display: UInt32) -> [HiddenRun] {
+        bars[display]?.runs ?? []
+    }
+
+    /// Opens the reveal bar under `run`, or refreshes it when it is open already.
+    func showReveal(_ entries: [RevealEntry], on snapshot: BarSnapshot, under run: CGRect,
+                    press: @escaping (ItemID) -> Void)
+    {
+        let display = snapshot.display
+        let size = RevealView.size(entries, barHeight: display.barHeight)
+        let x = min(max(run.midX - size.width / 2, display.frame.minX + 6), display.frame.maxX - size.width - 6)
+        let frame = CGRect(x: x.rounded(), y: display.barRect.maxY + 6, width: size.width, height: size.height)
+        let view = RevealView(theme: theme, entries: entries, barHeight: display.barHeight, press: press)
+        panel.show(.hidden, owner: display.id, frame: frame, content: AnyView(view))
+        layout(animated: false)
+    }
+
+    var revealOpen: UInt32? { panel.kind == .hidden ? panel.owner : nil }
+
+    func update(highlight: MenuHighlight?) {
+        guard highlight != self.highlight else { return }
+        self.highlight = highlight
+        layout(animated: false)
+    }
+
+    func setMenusOpen(on display: UInt32?) {
+        menusOpen = display
+        layout(animated: false)
+    }
+
+    func closePanel() {
+        panel.close()
     }
 
     func update(snapshots: [BarSnapshot]) {
@@ -96,6 +194,8 @@ final class Surface {
                 self?.panel.close()
                 NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
             })
+        case .hidden:
+            AnyView(EmptyView())
         case .battery:
             AnyView(BatteryView(theme: theme, latest: battery,
                                 history: history.filter { $0.time > Date().addingTimeInterval(-BatteryView.span) }) { [weak self] in
@@ -132,8 +232,11 @@ final class Surface {
 
             let run = Plan.statusRun(snapshot)
             let pill = run.map { Plan.pillFrame(snapshot, run: $0, theme: theme) }
+            let cover = collapseMenus ? Plan.menusCover(snapshot, theme: theme) : nil
+            let runs = Arrange.hiddenRuns(snapshot, wishes: Wishes(hidden: wishes.hidden.subtracting(uncovered)), theme: theme)
             let barRect = display.barRect
-            let shapes = Plan.backdrop(snapshot, theme: theme, pill: pill).map { shape -> BarShape in
+            let shapes = Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover?.rect,
+                                       hidden: runs).map { shape -> BarShape in
                 var local = shape
                 local.rect = shape.rect.offsetBy(dx: -barRect.minX, dy: -barRect.minY)
                 return local
@@ -141,6 +244,9 @@ final class Surface {
             bar.backdropModel.apply(BackdropState(theme: theme, shapes: shapes))
             bar.backdrop.move(to: barRect.offsetBy(dx: 0, dy: dy), animated: false)
             bar.backdrop.show()
+            place(cover, on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
+            place(runs, on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
+            placeWidget(on: bar, snapshot: snapshot, cover: cover, pill: pill, dy: dy, animated: animated && !sliding)
 
             bar.pillFrame = pill
             guard let run, let pill else {
@@ -154,11 +260,84 @@ final class Surface {
                 showsControlCenter: run.item(.controlCenter) != nil,
                 showsClock: run.item(.clock) != nil,
                 battery: battery,
-                open: panel.owner == display.id ? panel.kind : nil
+                open: panel.owner == display.id ? panel.kind : nil,
+                collapsed: collapseMenus
             ))
             bar.pill.move(to: pill.offsetBy(dx: 0, dy: dy), animated: animated && !sliding)
             bar.pill.show()
         }
+    }
+
+    private func place(_ cover: MenusCover?, on bar: Bar, snapshot: BarSnapshot, dy: CGFloat, animated: Bool) {
+        bar.coverPlan = cover
+        guard let cover else { return bar.cover.hide() }
+        let origin = cover.rect.origin
+        func local(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: -origin.x, dy: -origin.y) }
+        var shown: CoverHighlight?
+        if let highlight, highlight.frame.intersects(cover.rect) {
+            let rect = CGRect(x: highlight.frame.minX, y: cover.button.minY,
+                              width: highlight.frame.width, height: cover.button.height)
+            shown = CoverHighlight(title: highlight.title, rect: local(rect), bold: highlight.bold)
+        }
+        bar.coverModel.apply(CoverState(
+            theme: theme,
+            dimmed: !snapshot.focused,
+            open: menusOpen == snapshot.display.id,
+            button: local(cover.button),
+            highlight: shown,
+            collapsed: collapseMenus
+        ))
+        let target = cover.rect.offsetBy(dx: 0, dy: dy)
+        // A cover that grows jumps there: while it animated, the new app's titles would show.
+        let old = bar.cover.target
+        let grows = !bar.cover.isVisible || target.minX < old.minX - 0.5 || target.maxX > old.maxX + 0.5
+        bar.cover.move(to: target, animated: animated && !grows)
+        bar.cover.show()
+    }
+
+    /// Covers over hidden items. Like the menus cover, a cover that grows or moves to another
+    /// run jumps there: while it animated, what it hides would show.
+    private func place(_ runs: [HiddenRun], on bar: Bar, snapshot: BarSnapshot, dy: CGFloat, animated: Bool) {
+        bar.runs = runs
+        let display = snapshot.display.id
+        for (index, run) in runs.enumerated() {
+            if index == bar.hidden.count {
+                let tile = Tile(level: 26, clickThrough: false)
+                let model = HiddenCoverModel()
+                tile.contentView = HostingView(rootView: HiddenCoverView(model: model))
+                model.act = bar.pillModel.act
+                model.reveal = { [weak self, weak bar] in
+                    guard let self, let bar, let snapshot = bar.snapshot, index < bar.runs.count else { return }
+                    if self.revealOpen == display { return self.panel.close() }
+                    self.onReveal(snapshot, bar.runs[index])
+                }
+                bar.hidden.append((tile, model))
+            }
+            let (tile, model) = bar.hidden[index]
+            model.apply(HiddenCoverState(theme: theme, dimmed: !snapshot.focused,
+                                         open: revealOpen == display, collapsed: collapseMenus))
+            let target = run.rect.offsetBy(dx: 0, dy: dy)
+            let old = tile.target
+            let grows = !tile.isVisible || target.minX < old.minX - 0.5 || target.maxX > old.maxX + 0.5
+            tile.move(to: target, animated: animated && !grows)
+            tile.show()
+        }
+        for extra in bar.hidden.dropFirst(runs.count) { extra.tile.hide() }
+    }
+
+    /// The first widget (2e): the lights, in the first gap after the menus that holds them
+    /// (4.4). Where the menus are covered by plain bar, that gap starts right after "⋯".
+    private func placeWidget(on bar: Bar, snapshot: BarSnapshot, cover: MenusCover?, pill: CGRect?, dy: CGFloat, animated: Bool) {
+        var state = LightsState(theme: theme, microphone: lights.microphone, camera: lights.camera)
+        if alwaysShowLights, !state.microphone, !state.camera { (state.microphone, state.camera) = (true, true) }
+        guard state.microphone || state.camera, let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: theme),
+              let rect = Arrange.place(width: LightsView.width(state),
+                                       in: Arrange.freeSpans(snapshot, theme: theme, menusEnd: menusEnd, pill: pill),
+                                       snapshot: snapshot, theme: theme)
+        else { return bar.widget.hide() }
+        bar.lightsModel.apply(state)
+        bar.widget.move(to: rect.offsetBy(dx: 0, dy: dy), animated: animated && bar.widget.isVisible)
+        bar.widget.show()
     }
 
     private func makeBar(_ id: UInt32) -> Bar {
@@ -166,6 +345,11 @@ final class Surface {
         bar.pillModel.act = { [weak self, weak bar] action in
             guard let self, let snapshot = bar?.snapshot else { return }
             self.onAction(action, snapshot)
+        }
+        bar.coverModel.act = bar.pillModel.act
+        bar.coverModel.open = { [weak self, weak bar] in
+            guard let self, let snapshot = bar?.snapshot, let cover = bar?.coverPlan else { return }
+            self.onMenus(snapshot, cover)
         }
         bars[id] = bar
         return bar

@@ -9,6 +9,11 @@ Status: stage 1 of [the engine design](docs/ENGINE.md#6-stages) is written. That
 themed backdrop behind the real items, and one status pill over Battery, Control Center
 and Clock that opens a calendar, a battery curve and Notification Center. It first ran on
 the live bar on 2026-12-14; the stage list says what worked and what's still untried.
+Stage 2 is written but hasn't run on the live bar yet: the "⋯" button that collapses the
+app menus (2a), hiding chosen items under covers with a settings window to choose them
+(2b, 2c), a reveal bar below the bar with pictures of the hidden items (2d), and a first
+widget, microphone and camera lights, that sits in the first free gap after the menus and
+moves out of the way (2e).
 
 ## Goals
 
@@ -39,8 +44,13 @@ So in this repo:
 
 ```sh
 swift run menubar-fluid --plan  # read the bar once and print what would be drawn where
-swift run menubar-fluid         # stage 1 on the live bar; quit with Ctrl-C or the pill's
-                                #   right-click menu, which also picks the theme
+swift run menubar-fluid --menus [BUNDLE-ID]  # read an app's menus as "⋯" would, as counts
+swift run menubar-fluid --pictures [DIR]  # picture the bar's items as the reveal bar would
+swift run menubar-fluid --lights  # whether a microphone or camera is in use, for 20 s
+swift run menubar-fluid         # on the live bar; quit with Ctrl-C or the right-click menu
+                                #   of the pill or a cover, which also picks the theme,
+                                #   turns the "⋯" cover off and opens Settings (hidden
+                                #   items). FLUID_LIGHTS=always shows the lights widget.
 swift test                      # the pure model's tests
 swift run observe           # displays, top windows, status items, front app's menus
 swift run observe --attrs   # plus every Accessibility attribute of each item
@@ -51,10 +61,12 @@ swift run probe cover       # small, reversible experiments on the live bar:
                             #   fsdetect | fullscreen [aux] [shield] (SCREEN=n for a display)
 swift run lab displays      # rounds 2 and 3: displays | clicktile | menus NAME | menucover NAME |
                             #   relocate N | cost | slowapps | notch | mission | autohide |
-                            #   autohidetiming | statusitem S | overflow
+                            #   autohidetiming | statusitem S | overflow | appmenus
 ```
 
-`observe` and `watch` are read-only. `probe` and `lab` draw panels, press or click
+`observe`, `watch` and the `menubar-fluid` modes with `--` are read-only. The reveal bar's
+pictures need Screen Recording for the app you run it from; without it, it shows app
+icons. `probe` and `lab` draw panels, press or click
 items, or open Mission Control, and undo it before exiting. Read a mode's comment before
 running it: some move the pointer for a moment (put back afterwards) or switch focus. Allow the app you run it from under System Settings › Privacy &
 Security › Accessibility to see the items; without it, it says so and stops

@@ -6,11 +6,15 @@ import SwiftUI
 
 enum PanelKind: Equatable {
     case calendar, battery
+    /// The reveal bar of hidden items (stage 2d).
+    case hidden
 }
 
 enum PillAction {
     case battery, controlCenter, clock, notificationCenter
     case theme(String)
+    case collapseMenus(Bool)
+    case settings
     case quit
 }
 
@@ -23,6 +27,8 @@ struct PillState: Equatable {
     var showsClock = false
     var battery: BatterySample?
     var open: PanelKind?
+    /// For the right-click menu's checkmark.
+    var collapsed = true
 }
 
 final class PillModel: ObservableObject {
@@ -69,7 +75,7 @@ struct PillView: View {
                     .strokeBorder(Color(theme.pillStroke ?? RGBA(0, alpha: 0)), lineWidth: 1)
             )
             .contentShape(Rectangle())
-            .contextMenu { menu(theme) }
+            .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: model.act) }
         }
         .animation(Motion.spring, value: state)
     }
@@ -85,16 +91,6 @@ struct PillView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    @ViewBuilder private func menu(_ current: Theme) -> some View {
-        ForEach(Theme.all) { theme in
-            Button { model.act(.theme(theme.id)) } label: {
-                if theme.id == current.id { Label(theme.name, systemImage: "checkmark") } else { Text(theme.name) }
-            }
-        }
-        Divider()
-        Button("Quit menubar-fluid") { model.act(.quit) }
     }
 }
 

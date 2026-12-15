@@ -12,6 +12,9 @@ public struct RGBA: Hashable, Sendable {
         blue = Double(hex & 0xFF) / 255
         self.alpha = alpha
     }
+
+    /// Relative brightness, 0 for black to 1 for white (Rec. 709 weights, no gamma).
+    public var luminance: Double { 0.2126 * red + 0.7152 * green + 0.0722 * blue }
 }
 
 public struct Theme: Hashable, Sendable, Identifiable {
@@ -89,4 +92,11 @@ public struct Theme: Hashable, Sendable, Identifiable {
     public static func named(_ id: String?) -> Theme {
         all.first { $0.id == id } ?? .classic
     }
+
+    /// True when the theme fills the bar with an opaque colour. The cover over the app menus
+    /// is then plain bar; otherwise it is a pill like the status pill.
+    public var opaqueBar: Bool { (barFill?.alpha ?? 0) >= 1 }
+
+    /// Text on the accent colour: black or white, whichever reads better.
+    public var onAccent: RGBA { accent.luminance > 0.55 ? RGBA(0x000000) : RGBA(0xFFFFFF) }
 }

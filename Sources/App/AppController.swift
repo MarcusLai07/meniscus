@@ -15,6 +15,36 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var surface: Surface!
     private var displays: [DisplayInfo] = []
     private var themeTimer: Timer?
+    private let selection = MenuSelection()
+    private var keyMonitor: Any?
+    private var menuOwners: Set<pid_t> = []
+    /// The "⋯" menu last opened. Menu items hold their target weakly, so it is kept here
+    /// until the next one, in case AppKit sends the chosen action after the menu closes.
+    private var appMenus: AppMenusMenu?
+    private let privacy = PrivacyWatch()
+    private let settings = SettingsWindow()
+    /// Pictures of items for the settings window, from its last capture.
+    private var settingsPictures: [ItemID: CGImage] = [:]
+    /// A hidden item shown while its menu is open (D4): back under its cover once a menu has
+    /// opened and closed again, or after `uncoverTimeout` if none opened.
+    private var uncovering: (id: ItemID, seen: Bool, fallback: DispatchWorkItem)?
+    private static let uncoverTimeout: TimeInterval = 4
+
+    /// What the person wants hidden (2b), as JSON under `wishes`.
+    private var wishes: Wishes {
+        get {
+            guard let data = defaults.data(forKey: "wishes"),
+                  let wishes = try? JSONDecoder().decode(Wishes.self, from: data) else { return Wishes() }
+            return wishes
+        }
+        set {
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "wishes")
+        }
+    }
+
+    /// `defaults write com.marcuslai.menubar-fluid collapseMenus -bool false` shows the real
+    /// app menus again.
+    private var collapseMenus: Bool { defaults.object(forKey: "collapseMenus") as? Bool ?? true }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard AXIsProcessTrusted() else {
@@ -27,10 +57,32 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         actuator.dryRun = ProcessInfo.processInfo.environment["FLUID_DRY_RUN"] == "1"
         if CommandLine.arguments.contains("--plan") { return printPlan() }
+        if let index = CommandLine.arguments.firstIndex(of: "--menus") { return printMenus(CommandLine.arguments.dropFirst(index + 1).first) }
+        if let index = CommandLine.arguments.firstIndex(of: "--pictures") { return savePictures(to: CommandLine.arguments.dropFirst(index + 1).first) }
+        if CommandLine.arguments.contains("--lights") { return printLights() }
 
         surface = Surface(theme: Theme.named(defaults.string(forKey: "theme")))
+        surface.collapseMenus = collapseMenus
+        surface.wishes = wishes
+        // FLUID_LIGHTS=always shows the lights widget with nothing in use, to see where it goes.
+        surface.alwaysShowLights = ProcessInfo.processInfo.environment["FLUID_LIGHTS"] == "always"
         surface.onAction = { [weak self] action, snapshot in self?.handle(action, on: snapshot) }
-        observer.onChange = { [weak self] snapshots in self?.surface.update(snapshots: snapshots) }
+        surface.onMenus = { [weak self] snapshot, cover in self?.openMenus(on: snapshot, cover: cover) }
+        surface.onReveal = { [weak self] snapshot, run in self?.reveal(on: snapshot, under: run) }
+        privacy.onChange = { [weak self] state in self?.surface.update(lights: state) }
+        selection.onChange = { [weak self] pid, index in self?.selectionChanged(pid: pid, index: index) }
+        // Control-F2 moves the keyboard into the bar and ⇧⌘/ opens Help's search; either way
+        // the highlight may go under our cover (007 H).
+        keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if (event.keyCode == 120 && flags.contains(.control)) || (event.keyCode == 44 && flags.contains([.command, .shift])) {
+                self?.watchSelection()
+            }
+        }
+        observer.onChange = { [weak self] snapshots in
+            self?.surface.update(snapshots: snapshots)
+            if self?.settings.isOpen == true { self?.refreshSettings() }
+        }
         windows.onChange = { [weak self] state in self?.windowsChanged(state) }
         battery.onChange = { [weak self] in
             guard let self else { return }
@@ -42,6 +94,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         windows.start()
         observer.start(displays: displays)
         battery.start()
+        privacy.start()
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -50,6 +103,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         themeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.surface.theme = Theme.named(self.defaults.string(forKey: "theme"))
+            self.surface.collapseMenus = self.collapseMenus
+            self.surface.wishes = self.wishes
         }
         print("menubar-fluid running: theme \(surface.theme.name), \(displays.count) display(s), battery \(battery.available ? "yes" : "no")")
     }
@@ -66,14 +121,33 @@ final class AppController: NSObject, NSApplicationDelegate {
             for snapshot in snapshots {
                 let d = snapshot.display
                 print("\ndisplay \(d.id) \(short(d.frame)) bar \(d.barHeight) notch \(d.notch.map { "\($0)" } ?? "none") focused \(snapshot.focused)")
-                print("  menus \(snapshot.menus.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" } ?? "none")")
+                func span(_ range: ClosedRange<CGFloat>?) -> String {
+                    range.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" } ?? "none"
+                }
+                print("  menus \(span(snapshot.menus)), app's own \(span(snapshot.appMenus)) \(snapshot.menusSource.map { "\($0)" } ?? "")")
+                if let bar = self.observer.menuBars[d.id] {
+                    print("  menu bar of pid \(bar.pid): \(bar.titles.count) titles, Help is title \(bar.help.map(String.init) ?? "none")")
+                }
+                let cover = Plan.menusCover(snapshot, theme: theme)
+                let runs = Arrange.hiddenRuns(snapshot, wishes: self.wishes, theme: theme)
                 for item in snapshot.items {
                     print("  item \(short(item.frame)) \(item.source) \(item.kind) \(item.id)")
                 }
                 let run = Plan.statusRun(snapshot)
                 let pill = run.map { Plan.pillFrame(snapshot, run: $0, theme: theme) }
                 print("  pill \(pill.map(short) ?? "none") over \(run?.items.map { "\($0.kind)" } ?? [])")
-                for shape in Plan.backdrop(snapshot, theme: theme, pill: pill) {
+                print("  menus cover \(cover.map { "\(short($0.rect)) button \(short($0.button))" } ?? "none")")
+                print("  hidden: \(self.wishes.hidden.count) wished, covers \(runs.map { "\(short($0.rect)) over \($0.items.count)" })")
+                if let end = Arrange.menusEnd(snapshot, cover: cover, theme: theme) {
+                    let free = Arrange.freeSpans(snapshot, theme: theme, menusEnd: end, pill: pill)
+                    print("  free after the menus \(free.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" })")
+                    let slot = Arrange.place(width: LightsView.width(LightsState(microphone: true, camera: true)),
+                                             in: free, snapshot: snapshot, theme: theme)
+                    print("  lights widget (both on) \(slot.map(short) ?? "nowhere: waits")")
+                } else {
+                    print("  free after the menus: unknown, menus not read")
+                }
+                for shape in Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover?.rect, hidden: runs) {
                     print("  shape \(shape.id) \(short(shape.rect))")
                 }
             }
@@ -82,7 +156,80 @@ final class AppController: NSObject, NSApplicationDelegate {
         observer.start(displays: displays)
     }
 
+    /// `--menus [BUNDLE-ID]`: read an app's menus as the "⋯" menu would (the front app's by
+    /// default), print counts and timings, and quit. Names stay out: entries can name documents.
+    private func printMenus(_ bundle: String?) {
+        let app = bundle.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+            ?? NSWorkspace.shared.frontmostApplication
+        guard let pid = app?.processIdentifier else { return NSApp.terminate(nil) }
+        var start = Date()
+        func ms() -> Int {
+            defer { start = Date() }
+            return Int(Date().timeIntervalSince(start) * 1000)
+        }
+        let titles = MenuReader.titles(pid: pid)
+        print("pid \(pid): \(titles.count) titles in \(ms()) ms, \(titles.filter { $0.frame.width == 0 }.count) without room on the bar, "
+            + "\(app?.isActive == true ? "in front" : "not in front")")
+        for (index, title) in titles.enumerated().dropFirst() {
+            let entries = MenuReader.entries(under: title.element)
+            let took = ms()
+            let shown = MenuEntries.tidy(entries.map { (entry: $0.entry, payload: 0) }).map(\.entry)
+            let other = entries.filter { $0.entry.kind == .other }.count
+            let skipped = other > 0 ? ", \(other) it can't show" : ""
+            print("  title \(index)\(index == titles.count - 1 ? " (Help)" : ""): "
+                + "\(entries.count) entries in \(took) ms; shows \(shown.count): "
+                + "\(shown.filter { $0.shortcut != nil }.count) shortcuts, \(shown.filter(\.alternate).count) alternates, "
+                + "\(shown.filter(\.hasSubmenu).count) submenus, \(shown.filter { !$0.enabled }.count) reported disabled, "
+                + "\(shown.filter(\.checked).count) checked\(skipped)")
+        }
+        NSApp.terminate(nil)
+    }
+
+    /// `--pictures [DIR]`: one capture of the focused bar, cut into items as the reveal bar
+    /// does; prints their sizes and saves them as PNGs when given a folder. Changes nothing.
+    private func savePictures(to folder: String?) {
+        guard Capture.allowed else {
+            print("Screen Recording is not allowed for this process: the reveal bar would show app icons.")
+            return NSApp.terminate(nil)
+        }
+        observer.onChange = { [weak self] snapshots in
+            guard let self, let focused = snapshots.first(where: \.focused) else { return }
+            self.observer.onChange = nil
+            let items = focused.items.filter(Wishes.canHide)
+            let frames = Dictionary(items.map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
+            let start = Date()
+            Capture.pictures(of: frames, on: focused.display) { pictures in
+                print("display \(focused.display.id): \(pictures.count) of \(items.count) items pictured in "
+                    + "\(Int(Date().timeIntervalSince(start) * 1000)) ms")
+                for (index, item) in items.enumerated() {
+                    guard let picture = pictures[item.id] else {
+                        print("  item \(index): no picture")
+                        continue
+                    }
+                    print("  item \(index): \(Int(item.frame.width)) pt wide, \(picture.width)×\(picture.height) px")
+                    if let folder {
+                        let url = URL(fileURLWithPath: folder).appendingPathComponent("item-\(index).png")
+                        let rep = NSBitmapImageRep(cgImage: picture)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+                    }
+                }
+                NSApp.terminate(nil)
+            }
+        }
+        observer.start(displays: Geometry.displays(barWindows: WindowWatch.read().bars, previous: []))
+    }
+
+    /// `--lights`: prints whether a microphone or a camera is in use, and every change for 20 s.
+    private func printLights() {
+        privacy.onChange = { state in print("microphone \(state.microphone ? "in use" : "idle"), camera \(state.camera ? "in use" : "idle")") }
+        privacy.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { NSApp.terminate(nil) }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        selection.stop()
+        privacy.stop()
         battery.stop()
         observer.stop()
         windows.stop()
@@ -90,6 +237,20 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func windowsChanged(_ state: WindowState) {
         surface.update(windows: state)
+        // A menu of the front app opened: its title is highlighted, maybe under our cover.
+        if let front = observer.frontBar?.pid, state.menuOwners.contains(front), !menuOwners.contains(front) {
+            watchSelection()
+        }
+        menuOwners = state.menuOwners
+        if var pending = uncovering {
+            if !state.menuOwners.isEmpty, !pending.seen {
+                pending.seen = true
+                pending.fallback.cancel()
+                uncovering = pending
+            } else if state.menuOwners.isEmpty, pending.seen {
+                recover()
+            }
+        }
         // A bar's height is known for sure only from its window; pick it up when it shows.
         let next = Geometry.displays(barWindows: state.bars, previous: displays)
         if next != displays { reloadDisplays(next) }
@@ -117,9 +278,178 @@ final class AppController: NSObject, NSApplicationDelegate {
         case let .theme(id):
             defaults.set(id, forKey: "theme")
             surface.theme = Theme.named(id)
+        case let .collapseMenus(on):
+            defaults.set(on, forKey: "collapseMenus")
+            surface.collapseMenus = on
+            if settings.isOpen { refreshSettings() }
+        case .settings:
+            openSettings()
         case .quit:
             NSApp.terminate(nil)
         }
+    }
+
+    /// Opens our menu of the app's menus under the "⋯" button (4.7). A bar without focus shows
+    /// the menus of the app last active on it, which are the ones offered there.
+    private func openMenus(on snapshot: BarSnapshot, cover: MenusCover) {
+        let id = snapshot.display.id
+        guard let bar = observer.menuBars[id] ?? (snapshot.focused ? observer.frontBar : nil),
+              bar.titles.count > 1
+        else { return }
+        surface.closePanel()
+        let menu = AppMenusMenu(bar: bar, actuator: actuator)
+        appMenus = menu
+        menu.onSearch = { [weak self] in
+            guard let self, let help = bar.help, help < bar.titles.count else { return }
+            // The real Help menu opens under its covered title with the search field focused
+            // (007 F); give our own menu a moment to go first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                self.actuator.press(bar.titles[help].element, label: bar.titles[help].title)
+                self.selection.watch(bar)
+            }
+        }
+        surface.setMenusOpen(on: id)
+        let anchor = CGPoint(x: cover.button.minX, y: snapshot.display.barRect.maxY + 4)
+        // Out of the button's own action: the menu holds the main thread until it closes.
+        DispatchQueue.main.async {
+            menu.popUp(at: Geometry.appKit(anchor))
+            self.surface.setMenusOpen(on: nil)
+        }
+    }
+
+    // MARK: Hidden items (2b–2d)
+
+    /// The reveal bar under a cover: every item hidden on that bar, with app icons at once and
+    /// pictures when the capture comes back.
+    private func reveal(on snapshot: BarSnapshot, under run: HiddenRun) {
+        let id = snapshot.display.id
+        let items = surface.hiddenRuns(on: id).flatMap(\.items)
+        let press: (ItemID) -> Void = { [weak self] item in self?.pressHidden(item, on: id) }
+        let entries = items.map { item in
+            RevealEntry(id: item.id, name: name(of: item).joined, picture: nil,
+                        icon: NSRunningApplication(processIdentifier: item.pid)?.icon, width: item.frame.width)
+        }
+        surface.showReveal(entries, on: snapshot, under: run.rect, press: press)
+        let frames = Dictionary(items.map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
+        Capture.pictures(of: frames, on: snapshot.display) { [weak self] pictures in
+            guard let self, !pictures.isEmpty, self.surface.revealOpen == id else { return }
+            let pictured = entries.map { entry -> RevealEntry in
+                var entry = entry
+                entry.picture = pictures[entry.id]
+                return entry
+            }
+            self.surface.showReveal(pictured, on: snapshot, under: run.rect, press: press)
+        }
+    }
+
+    /// Opens a hidden item's menu: the item comes out from under its cover while the menu is
+    /// open, since the menu opens at the item's real place (D4).
+    private func pressHidden(_ id: ItemID, on display: UInt32) {
+        surface.closePanel()
+        guard let snapshot = observer.snapshots.first(where: { $0.display.id == display }),
+              let item = snapshot.items.first(where: { $0.id == id }) else { return }
+        recover()
+        surface.uncover(id, true)
+        let fallback = DispatchWorkItem { [weak self] in self?.recover() }
+        uncovering = (id, false, fallback)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.uncoverTimeout, execute: fallback)
+        if snapshot.focused, item.source == .read {
+            actuator.press(id)
+        } else {
+            actuator.click(at: CGPoint(x: item.frame.midX, y: item.frame.midY), through: surface.allWindows)
+        }
+    }
+
+    private func recover() {
+        guard let pending = uncovering else { return }
+        pending.fallback.cancel()
+        uncovering = nil
+        surface.uncover(pending.id, false)
+    }
+
+    /// An item's app name, and its own title when that says more.
+    private func name(of item: Item) -> (app: String, detail: String, joined: String) {
+        let app = NSRunningApplication(processIdentifier: item.pid)?.localizedName ?? item.id.owner
+        if case let .apple(name) = item.kind {
+            let title = item.title.isEmpty ? name : item.title
+            return (title, "Apple", title)
+        }
+        let detail = item.title == app ? "" : item.title
+        return (app, detail, detail.isEmpty ? app : "\(app): \(detail)")
+    }
+
+    private func openSettings() {
+        let model = settings.model
+        model.setHidden = { [weak self] id, hidden in
+            guard let self else { return }
+            var wishes = self.wishes
+            if hidden { wishes.hidden.insert(id) } else { wishes.hidden.remove(id) }
+            self.wishes = wishes
+            self.surface.wishes = wishes
+            self.refreshSettings()
+        }
+        model.setCollapse = { [weak self] on in
+            guard let self else { return }
+            self.defaults.set(on, forKey: "collapseMenus")
+            self.surface.collapseMenus = on
+            self.refreshSettings()
+        }
+        model.allowCapture = { [weak self] in
+            Capture.requestAccess()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.refreshSettings(capture: true) }
+        }
+        settings.onClose = { [weak self] in self?.settingsPictures = [:] }
+        refreshSettings(capture: true)
+        settings.show()
+    }
+
+    /// The settings rows: the items on the focused bar from left to right, then any other
+    /// bar's, then hidden items not on any bar now.
+    private func refreshSettings(capture: Bool = false) {
+        let wishes = self.wishes
+        let ordered = observer.snapshots.sorted { $0.focused && !$1.focused }
+        var seen = Set<ItemID>()
+        var rows: [SettingsItem] = []
+        for snapshot in ordered {
+            for item in snapshot.items where Wishes.canHide(item) && seen.insert(item.id).inserted {
+                let name = name(of: item)
+                rows.append(SettingsItem(id: item.id, name: name.app, detail: name.detail,
+                                         icon: NSRunningApplication(processIdentifier: item.pid)?.icon,
+                                         picture: settingsPictures[item.id], pictureWidth: item.frame.width,
+                                         hidden: wishes.hidden.contains(item.id), onBar: true))
+            }
+        }
+        for id in wishes.hidden.sorted(by: { $0.description < $1.description }) where !seen.contains(id) {
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id.owner)
+            let name = url.map { FileManager.default.displayName(atPath: $0.path) } ?? id.owner
+            rows.append(SettingsItem(id: id, name: name, detail: "", icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) },
+                                     picture: nil, pictureWidth: 22, hidden: true, onBar: false))
+        }
+        settings.model.state = SettingsState(items: rows, collapseMenus: collapseMenus, captureAllowed: Capture.allowed)
+
+        // Pictures from the focused bar, where positions are read.
+        guard capture, let focused = ordered.first(where: \.focused) else { return }
+        let frames = Dictionary(focused.items.filter(Wishes.canHide).map { ($0.id, $0.frame) },
+                                uniquingKeysWith: { first, _ in first })
+        Capture.pictures(of: frames, on: focused.display) { [weak self] pictures in
+            guard let self, !pictures.isEmpty, self.settings.isOpen else { return }
+            self.settingsPictures = pictures
+            self.refreshSettings()
+        }
+    }
+
+    private func watchSelection() {
+        guard surface.collapseMenus, let bar = observer.frontBar else { return }
+        selection.watch(bar)
+    }
+
+    private func selectionChanged(pid: pid_t, index: Int?) {
+        // The Apple menu isn't covered; its own highlight shows.
+        guard let bar = observer.frontBar, bar.pid == pid, let index, index > 0, index < bar.titles.count else {
+            return surface.update(highlight: nil)
+        }
+        let title = bar.titles[index]
+        surface.update(highlight: MenuHighlight(title: title.title, frame: title.frame, bold: index == 1))
     }
 
     /// Press the real item where Accessibility describes it; on a display without focus,

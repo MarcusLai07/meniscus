@@ -1,6 +1,8 @@
-// menubar-fluid, stage 1 (docs/ENGINE.md §6): a themed backdrop behind the real menu bar
-// items and one status pill over Battery, Control Center and Clock. Other apps' items are
-// left as they are.
+// menubar-fluid, stages 1 and 2 (docs/ENGINE.md §6): a themed backdrop behind the real menu
+// bar items, one status pill over Battery, Control Center and Clock, a cover over the app
+// menus with a "⋯" button that opens them, covers over the items the person hides with a
+// reveal bar below, and microphone and camera lights where nothing blocks them. Other apps'
+// items stay real.
 //
 // Background-only: a click on our windows must not make us the front app, or the bar would
 // show our menus instead of the user's app (research 005 B). Quit with Ctrl-C, or from the

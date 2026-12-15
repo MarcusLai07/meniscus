@@ -11,6 +11,10 @@ public enum Geometry {
         NSRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
     }
 
+    public static func appKit(_ point: CGPoint) -> NSPoint {
+        NSPoint(x: point.x, y: primaryHeight - point.y)
+    }
+
     public static func global(_ rect: NSRect) -> CGRect {
         CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
     }
