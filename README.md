@@ -14,6 +14,8 @@ app menus (2a), hiding chosen items under covers with a settings window to choos
 (2b, 2c), a reveal bar below the bar with pictures of the hidden items (2d), and a first
 widget, microphone and camera lights, that sits in the first free gap after the menus and
 moves out of the way (2e).
+Stage 3 ran there the same day: hidden items now gather at the left end of the bar, moved
+with macOS's own ⌘-drag, and go back to their place when shown again.
 
 ## Goals
 
@@ -61,7 +63,8 @@ swift run probe cover       # small, reversible experiments on the live bar:
                             #   fsdetect | fullscreen [aux] [shield] (SCREEN=n for a display)
 swift run lab displays      # rounds 2 and 3: displays | clicktile | menus NAME | menucover NAME |
                             #   relocate N | cost | slowapps | notch | mission | autohide |
-                            #   autohidetiming | statusitem S | overflow | appmenus
+                            #   autohidetiming | statusitem S | overflow | appmenus |
+                            #   capture DIR | changes S | statusitems LETTER COUNT S | order
 ```
 
 `observe`, `watch` and the `menubar-fluid` modes with `--` are read-only. The reveal bar's

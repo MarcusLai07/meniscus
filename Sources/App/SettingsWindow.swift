@@ -28,6 +28,7 @@ struct SettingsItem: Identifiable, Equatable {
 struct SettingsState: Equatable {
     var items: [SettingsItem] = []
     var collapseMenus = true
+    var gatherHidden = true
     var captureAllowed = false
 }
 
@@ -35,6 +36,7 @@ final class SettingsModel: ObservableObject {
     @Published var state = SettingsState()
     var setHidden: (ItemID, Bool) -> Void = { _, _ in }
     var setCollapse: (Bool) -> Void = { _ in }
+    var setGather: (Bool) -> Void = { _ in }
     var allowCapture: () -> Void = {}
 }
 
@@ -65,6 +67,16 @@ struct SettingsView: View {
             } footer: {
                 Text("A hidden item is covered on the bar and listed in the bar that opens below it. "
                     + "Battery, Control Center and Clock are always under the status pill.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Gather hidden items at the left", isOn: Binding(get: { state.gatherHidden }, set: model.setGather))
+            } header: {
+                Text("Order")
+            } footer: {
+                Text("Hidden items move to the left end of the bar when this window closes; the pointer moves by itself "
+                    + "for a moment while they do. An item you show again goes back where it was. "
+                    + "To put shown items in another order, hold ⌘ and drag them on the bar.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Pictures") {

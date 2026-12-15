@@ -7,9 +7,20 @@ import CoreGraphics
 public struct Wishes: Codable, Hashable, Sendable {
     /// Items covered on the bar and listed in the reveal bar below it.
     public var hidden: Set<ItemID>
+    /// What each hidden item sat before, to put it back there when it is shown again
+    /// (`Order`). Kept until it is back.
+    public var homes: [ItemID: ItemID]
 
-    public init(hidden: Set<ItemID> = []) {
+    public init(hidden: Set<ItemID> = [], homes: [ItemID: ItemID] = [:]) {
         self.hidden = hidden
+        self.homes = homes
+    }
+
+    /// Wishes saved before there were homes have none.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        hidden = try values.decode(Set<ItemID>.self, forKey: .hidden)
+        homes = try values.decodeIfPresent([ItemID: ItemID].self, forKey: .homes) ?? [:]
     }
 
     public func isHidden(_ item: Item) -> Bool {

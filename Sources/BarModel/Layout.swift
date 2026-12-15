@@ -121,6 +121,92 @@ public enum Layout {
         return (placed, true)
     }
 
+    /// What a bar without focus showed when it was last read, in the order just read on the
+    /// bar with focus: every bar shares one order (research 010 C), so an item moved on one
+    /// has moved on all. `read` is everything read, in any order.
+    public static func reordered(_ last: [Item], on display: DisplayInfo, by read: [Item], on focused: DisplayInfo) -> [Item] {
+        func isIndicator(_ item: Item) -> Bool { if case .overflow = item.kind { true } else { false } }
+        let listed = read.filter { Arrange.onBar($0, focused.barRect) }.sorted { $0.frame.minX < $1.frame.minX }
+        let mine = last.filter { !isIndicator($0) }.sorted { $0.frame.minX < $1.frame.minX }
+        if let indicator = last.first(where: isIndicator) {
+            // This bar has an overflow of its own, so it shows the last items of the order, and
+            // a move can change which those are. Only a bar that shows everything says so.
+            guard !listed.contains(where: isIndicator),
+                  listed.suffix(mine.count).map(\.id) != mine.map(\.id) else { return last }
+            var shown = listed.map { item -> Item in
+                var item = item
+                (item.frame, item.source) = (place(item.frame, from: focused, on: display), .inferred)
+                return item
+            }
+            shown.removeAll { $0.frame.minX < display.itemArea.lowerBound + overflowRoom }
+            if let first = shown.first, shown.count < listed.count {
+                var mark = indicator
+                mark.frame.origin.x = first.frame.minX - indicatorStep
+                shown.insert(mark, at: 0)
+            }
+            return shown
+        }
+
+        let shared = Set(listed.map(\.id)).intersection(mine.map(\.id))
+        var inOrder = listed.map(\.id).filter(shared.contains)
+        var next = mine.map(\.id).map { shared.contains($0) ? inOrder.removeFirst() : $0 }
+        // A collapsed overflow holds the leftmost items, so one that isn't listed is left of all that are.
+        if listed.contains(where: { $0.kind == .overflow(expanded: false) }), let first = next.firstIndex(where: shared.contains) {
+            let late = next[first...].filter { !shared.contains($0) }
+            next.removeAll(where: late.contains)
+            next.insert(contentsOf: late, at: first)
+        }
+        guard next != mine.map(\.id) else { return last }
+
+        // Only what lies between the items that kept their places moves. Some apps keep room
+        // around their icon, so a gap seen on either bar is better than the rule.
+        let items = Dictionary(uniqueKeysWithValues: mine.map { ($0.id, $0) })
+        var result = next.map { items[$0]! }
+        func gap(_ left: Item, _ right: Item) -> CGFloat {
+            for bar in [listed, mine] {
+                guard let at = bar.firstIndex(where: { $0.id == left.id }), at + 1 < bar.count, bar[at + 1].id == right.id
+                else { continue }
+                let seen = bar[at + 1].frame.minX - bar[at].frame.maxX
+                // More than that is the notch.
+                if seen < 40 { return seen }
+            }
+            return margin(left) + margin(right)
+        }
+        var upper = mine.count
+        while upper > 0, next[upper - 1] == mine[upper - 1].id { upper -= 1 }
+        var lower = 0
+        while lower < upper, next[lower] == mine[lower].id { lower += 1 }
+        for index in (lower..<upper).reversed() {
+            let end = index + 1 < result.count ? result[index + 1].frame.minX - gap(result[index], result[index + 1])
+                : mine[index].frame.maxX
+            result[index].frame.origin.x = end - result[index].frame.width
+            result[index].source = .inferred
+        }
+        return result
+    }
+
+    /// The remembered items whose apps run. One that restarted has a new process and the same
+    /// items, which another bar's overflow may keep us from reading (seen live 2026-12-15).
+    public static func living(_ last: [Item], apps: [(pid: Int32, owner: String)]) -> [Item] {
+        let alive = Set(apps.map(\.pid))
+        return last.compactMap { item in
+            if alive.contains(item.pid) { return item }
+            guard let app = apps.first(where: { $0.owner == item.id.owner }) else { return nil }
+            var item = item
+            item.pid = app.pid
+            return item
+        }
+    }
+
+    /// The room an item usually keeps on each side: Apple's sit 16 pt apart, other apps'
+    /// overlap by 2 pt, and one of each is 7 pt apart.
+    private static func margin(_ item: Item) -> CGFloat {
+        if case .apple = item.kind { 8 } else { -1 }
+    }
+
+    /// How far left of the first item the overflow indicator starts.
+    private static let indicatorStep: CGFloat = 24
+
     /// Where a display's bar is now, from the system's bar windows.
     public enum BarPlace: Equatable, Sendable {
         /// On its display; `dy` is negative while an auto-hidden bar slides in or out.

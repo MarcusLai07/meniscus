@@ -22,6 +22,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// until the next one, in case AppKit sends the chosen action after the menu closes.
     private var appMenus: AppMenusMenu?
     private let privacy = PrivacyWatch()
+    private lazy var gatherer = Gatherer(observer: observer, actuator: actuator)
     private let settings = SettingsWindow()
     /// Pictures of items for the settings window, from its last capture.
     private var settingsPictures: [ItemID: CGImage] = [:]
@@ -41,6 +42,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             defaults.set(try? JSONEncoder().encode(newValue), forKey: "wishes")
         }
     }
+
+    /// Moves hidden items to the left end of the bar (4.9). Off, they are covered where they are.
+    private var gatherHidden: Bool { defaults.object(forKey: "gatherHidden") as? Bool ?? true }
 
     /// `defaults write com.marcuslai.menubar-fluid collapseMenus -bool false` shows the real
     /// app menus again.
@@ -82,9 +86,28 @@ final class AppController: NSObject, NSApplicationDelegate {
         observer.onChange = { [weak self] snapshots in
             self?.windows.readNow()
             self?.surface.update(snapshots: snapshots)
+            self?.gatherer.consider()
             if self?.settings.isOpen == true { self?.refreshSettings() }
         }
         windows.onChange = { [weak self] state in self?.windowsChanged(state) }
+        gatherer.ourWindows = { [weak self] in self?.surface.allWindows ?? [] }
+        gatherer.others = { [weak self] in self?.windows.state.others ?? [] }
+        // Not while a menu, a panel, Mission Control or the settings window is open, and only
+        // on a bar that is in its place.
+        gatherer.isClear = { [weak self] bar in
+            guard let self, !self.settings.isOpen, !self.surface.panelOpen else { return false }
+            let state = self.windows.state
+            guard state.menuOwners.isEmpty, !state.missionControl else { return false }
+            return Layout.barPlace(of: bar.display.frame, bars: state.bars, displays: self.displays.map(\.frame)) == .home(dy: 0)
+        }
+        gatherer.onSettled = { [weak self] ids in
+            guard let self else { return }
+            var wishes = self.wishes
+            for id in ids { wishes.homes[id] = nil }
+            self.wishes = wishes
+        }
+        gatherer.enabled = gatherHidden
+        gatherer.update(wishes: wishes)
         battery.onChange = { [weak self] in
             guard let self else { return }
             self.surface.update(battery: self.battery.latest, history: self.battery.history.samples)
@@ -106,6 +129,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.surface.theme = Theme.named(self.defaults.string(forKey: "theme"))
             self.surface.collapseMenus = self.collapseMenus
             self.surface.wishes = self.wishes
+            self.gatherer.enabled = self.gatherHidden
+            self.gatherer.update(wishes: self.wishes)
         }
         print("menubar-fluid running: theme \(surface.theme.name), \(displays.count) display(s), battery \(battery.available ? "yes" : "no")")
     }
@@ -133,6 +158,9 @@ final class AppController: NSObject, NSApplicationDelegate {
                 let runs = Arrange.hiddenRuns(snapshot, wishes: self.wishes, theme: theme)
                 for item in snapshot.items {
                     print("  item \(short(item.frame)) \(item.source) \(item.kind) \(item.id)")
+                }
+                if snapshot.focused {
+                    print("  next move: \(Order.next(snapshot, wishes: self.wishes).map { "\($0.item) \($0.side) \($0.anchor)" } ?? "none")")
                 }
                 let run = Plan.statusRun(snapshot)
                 let pill = run.map { Plan.pillFrame(snapshot, run: $0, theme: theme) }
@@ -231,6 +259,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         selection.stop()
+        gatherer.stop()
         privacy.stop()
         battery.stop()
         observer.stop()
@@ -394,9 +423,27 @@ final class AppController: NSObject, NSApplicationDelegate {
         model.setHidden = { [weak self] id, hidden in
             guard let self else { return }
             var wishes = self.wishes
-            if hidden { wishes.hidden.insert(id) } else { wishes.hidden.remove(id) }
+            if hidden {
+                // Where it goes back to, unless it is still on its way there.
+                let bar = self.observer.snapshots.first { $0.focused && $0.items.contains { $0.id == id } }
+                    ?? self.observer.snapshots.first { $0.items.contains { $0.id == id } }
+                if self.gatherHidden, wishes.homes[id] == nil {
+                    wishes.homes[id] = bar.flatMap { Order.neighbour(of: id, on: $0, wishes: wishes) }
+                }
+                wishes.hidden.insert(id)
+            } else {
+                wishes.hidden.remove(id)
+                if !self.gatherHidden { wishes.homes[id] = nil }
+            }
             self.wishes = wishes
             self.surface.wishes = wishes
+            self.gatherer.update(wishes: wishes)
+            self.refreshSettings()
+        }
+        model.setGather = { [weak self] on in
+            guard let self else { return }
+            self.defaults.set(on, forKey: "gatherHidden")
+            self.gatherer.enabled = on
             self.refreshSettings()
         }
         model.setCollapse = { [weak self] on in
@@ -409,7 +456,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             Capture.requestAccess()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.refreshSettings(capture: true) }
         }
-        settings.onClose = { [weak self] in self?.settingsPictures = [:] }
+        settings.onClose = { [weak self] in
+            self?.settingsPictures = [:]
+            self?.gatherer.consider()
+        }
         refreshSettings(capture: true)
         settings.show()
     }
@@ -436,7 +486,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             rows.append(SettingsItem(id: id, name: name, detail: "", icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) },
                                      picture: nil, pictureWidth: 22, hidden: true, onBar: false))
         }
-        settings.model.state = SettingsState(items: rows, collapseMenus: collapseMenus, captureAllowed: Capture.allowed)
+        settings.model.state = SettingsState(items: rows, collapseMenus: collapseMenus, gatherHidden: gatherHidden,
+                                             captureAllowed: Capture.allowed)
 
         // Pictures from the focused bar, where positions are read.
         guard capture, let focused = ordered.first(where: \.focused) else { return }

@@ -463,6 +463,84 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Layout.barPlace(of: wide, bars: [CGRect(x: 1920, y: 0, width: 1920, height: 30)], displays: [wide, twin]) == .away)
     }
 
+    /// The wide bar's items with the named ones moved to the left end, as a read there.
+    func gathered(_ owners: String...) -> [RawItem] {
+        // far, wifi, vpn, tool, battery, controlcenter, clock: repacked from the right.
+        let sorted = wide.sorted { $0.frame.minX < $1.frame.minX }
+        func matches(_ item: RawItem) -> Bool { owners.contains(item.owner) || owners.contains(where: { item.identifier?.hasSuffix($0) == true }) }
+        var cursor: CGFloat = 2548
+        return (sorted.filter(matches) + sorted.filter { !matches($0) }).reversed().map { item in
+            let room: CGFloat = item.owner == agent ? 8 : -1
+            var item = item
+            item.frame.origin.x = cursor - room - item.frame.width
+            cursor = item.frame.minX - room
+            return item
+        }
+    }
+
+    func items(_ raw: [RawItem]) -> [Item] {
+        zip(Identity.assign(raw, displays: displays), raw).map {
+            Item(id: $0, pid: $1.pid, title: "", frame: $1.frame, source: .read, kind: Identity.kind(of: $0))
+        }
+    }
+
+    @Test func anItemMovedOnOneBarHasMovedOnTheOther() throws {
+        // Packed as the bar packs them, so what moves back must land on the point.
+        let wideNow = items(gathered()).sorted { $0.frame.minX < $1.frame.minX }
+        // The narrow bar, expanded, now lists the tool first.
+        var open = narrow.filter { $0.owner != "com.example.tool" }
+        open[0].identifier = "menu-bar-overflow-indicator-expanded"
+        open += [other("com.example.tool", -1240, 34, on: builtIn), other("com.example.far", -1208, 36, on: builtIn),
+                 apple("wifi", -1165, 22, on: builtIn), other("com.example.vpn", -1136, 36, id: "vpnItem", on: builtIn)]
+        let after = Layout.reordered(wideNow, on: external, by: items(open), on: builtIn)
+        let expected = items(gathered("com.example.tool")).sorted { $0.frame.minX < $1.frame.minX }
+        #expect(after.map(\.id) == expected.map(\.id))
+        #expect(after.map(\.frame.minX) == expected.map(\.frame.minX))
+        // An app that keeps room around its icon still has it when others pass it.
+        let roomy = [wideNow[0].moved(by: -8)] + wideNow.dropFirst()
+        var apart = open
+        for index in apart.indices {
+            if apart[index].owner == "com.example.tool" { apart[index].frame.origin.x -= 16 }
+            if apart[index].owner == "com.example.far" { apart[index].frame.origin.x -= 8 }
+        }
+        let passed = Layout.reordered(roomy, on: external, by: items(apart), on: builtIn)
+        #expect(passed.map(\.id) == after.map(\.id))
+        #expect(passed[1].frame.minX == after[1].frame.minX - 8)
+        #expect(passed[0].frame.minX == after[0].frame.minX - 16)
+        // Collapsed, the tool isn't listed: it is left of everything that is.
+        let closed = narrow.filter { $0.owner != "com.example.tool" } + [other("com.example.vpn", -259, 36, id: "vpnItem", on: builtIn)]
+        let guess = Layout.reordered(wideNow, on: external, by: items(closed), on: builtIn)
+        #expect(guess.map(\.id.owner).prefix(4) == ["com.example.far", agent, "com.example.tool", "com.example.vpn"])
+        // The same order changes nothing.
+        #expect(Layout.reordered(after, on: external, by: items(open), on: builtIn) == after)
+    }
+
+    @Test func aBarWithItsOwnOverflowShowsWhatFitsInTheNewOrder() throws {
+        let before = bars(narrow, last: [:]).narrow.items
+        // The tool now sits left of an item that has no room here.
+        let moved = wide.map { item in
+            var item = item
+            if item.owner == "com.example.tool" { item.frame.origin.x = 1840 }
+            if item.owner == "com.example.vpn" { item.frame.origin.x = 2299 }
+            return item
+        }
+        let after = Layout.reordered(before, on: builtIn, by: items(moved), on: external)
+        // The tool went left, into the overflow, and the items beside it moved up.
+        #expect(!after.contains { $0.id.owner == "com.example.tool" })
+        #expect(after.contains { $0.id.owner == "com.example.vpn" })
+        let first = try #require(after.first)
+        #expect(first.kind == .overflow(expanded: false) && after[1].frame.minX - first.frame.minX == 24)
+        // The order it already has leaves it as it was read.
+        #expect(Layout.reordered(before, on: builtIn, by: items(wide), on: external) == before)
+    }
+
+    @Test func anItemStaysRememberedWhenItsAppRestarts() {
+        let tool = items(narrow).filter { $0.id.owner == "com.example.tool" }
+        #expect(Layout.living(tool, apps: [(100, "com.example.tool")]) == tool)
+        #expect(Layout.living(tool, apps: [(101, "com.example.tool")]).map(\.pid) == [101])
+        #expect(Layout.living(tool, apps: [(101, "com.example.other")]).isEmpty)
+    }
+
     @Test func anItemWhoseAppDroppedItIsForgotten() {
         let before = bars(wide, last: [:]).wide
         // The narrow bar lists everything it has (no overflow), so wifi is really gone.
@@ -471,29 +549,143 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     }
 }
 
-@Suite struct CutoutTests {
-    /// A picture 9 wide and 1 high from grey or coloured pixels.
-    func cut(_ row: [(UInt8, UInt8, UInt8)], ink: RGBA = RGBA(0x00FF00)) -> [[UInt8]] {
-        var pixels: [UInt8] = []
-        for pixel in row { pixels += [pixel.0, pixel.1, pixel.2, 255] }
-        Cutout.cut(&pixels, width: row.count, height: 1, ink: ink)
-        return stride(from: 0, to: pixels.count, by: 4).map { Array(pixels[$0..<$0 + 4]) }
+@Suite struct OrderTests {
+    /// A bar from names, left to right, 30 pt each; `clock` and `«` are Apple's.
+    func bar(_ names: String) -> BarSnapshot {
+        let items = names.split(separator: " ").enumerated().map { index, name -> Item in
+            let frame = CGRect(x: 1000 + 30 * CGFloat(index), y: 3, width: 30, height: 24)
+            if name == "clock" { return Item(id: id("clock"), pid: 1, title: "", frame: frame, source: .read, kind: .clock) }
+            if name == "«" {
+                return Item(id: ItemID(owner: agent, key: "menu-bar-overflow-indicator"), pid: 1, title: "", frame: frame,
+                            source: .read, kind: .overflow(expanded: false))
+            }
+            return Item(id: id(String(name)), pid: 2, title: "", frame: frame, source: .read, kind: .thirdParty)
+        }
+        return BarSnapshot(display: external, focused: true, items: items, menus: nil)
     }
 
-    @Test func theBarGoesAndPlainIconsTakeTheInk() {
-        let blue: (UInt8, UInt8, UInt8) = (70, 120, 200), white: (UInt8, UInt8, UInt8) = (255, 255, 255)
-        let out = cut([blue, blue, blue, white, white, blue, blue, blue, blue])
-        #expect(out[2] == [0, 0, 0, 0])
-        #expect(out[3] == [0, 255, 0, 255])
-        // Black icons, which the bar draws on a light wallpaper, take it too.
-        let light: (UInt8, UInt8, UInt8) = (230, 225, 220), black: (UInt8, UInt8, UInt8) = (0, 0, 0)
-        #expect(cut([light, light, light, black, light, light, light, light, light])[3] == [0, 255, 0, 255])
+    /// `twin1` and `twin2` belong to one app and have no identifier.
+    func id(_ name: String) -> ItemID {
+        if name == "clock" { return ItemID(owner: agent, key: "com.apple.menuextra.clock") }
+        if name.hasPrefix("twin") { return ItemID(owner: "twin", key: "#\(Int(name.dropFirst(4))! - 1)") }
+        return ItemID(owner: name, key: "#0")
+    }
+
+    /// Carries out moves until none is left, and says where everything ended and how many it took.
+    func settle(_ names: String, _ wishes: Wishes, stuck: Set<ItemID> = []) -> (order: String, moves: Int) {
+        var order = names.split(separator: " ").map(String.init)
+        for count in 0..<30 {
+            guard let move = Order.next(bar(order.joined(separator: " ")), wishes: wishes, stuck: stuck) else {
+                return (order.joined(separator: " "), count)
+            }
+            let name = order.first { id($0) == move.item }!
+            order.removeAll { $0 == name }
+            let anchor = order.firstIndex { id($0) == move.anchor }!
+            order.insert(name, at: move.side == .before ? anchor : anchor + 1)
+            #expect(move.isDone(in: order.filter { $0 != "«" }.map(id)))
+        }
+        return ("never settled", 30)
+    }
+
+    func hide(_ names: String...) -> Wishes { Wishes(hidden: Set(names.map(id))) }
+
+    @Test func hiddenItemsGatherAtTheLeftAndKeepTheirOrder() {
+        #expect(settle("a b c d clock", hide("b", "d")) == ("b d a c clock", 2))
+        #expect(settle("a b c clock", hide("a", "b")) == ("a b c clock", 0))
+        #expect(settle("a b clock", hide()) == ("a b clock", 0))
+        #expect(settle("a b clock", hide("a", "b")) == ("a b clock", 0))
+    }
+
+    @Test func oneShownItemDroppedAmongHiddenOnesMovesInstead() {
+        #expect(settle("a h1 h2 h3 b clock", hide("h1", "h2", "h3")) == ("h1 h2 h3 a b clock", 1))
+    }
+
+    @Test func theOverflowIndicatorIsNoNeighbour() {
+        #expect(settle("a « h clock", hide("h")).order == "h a « clock")
+        #expect(settle("h « a clock", hide("h")).moves == 0)
+    }
+
+    @Test func itemsKnownOnlyByTheirPlaceStayWhenTheirAppHasSeveral() {
+        #expect(settle("a twin1 twin2 b clock", hide("twin2")).moves == 0)
+        // Others still gather, past them.
+        #expect(settle("a twin1 twin2 b clock", hide("twin2", "b")) == ("b a twin1 twin2 clock", 1))
+    }
+
+    @Test func aStuckItemStaysAndHoldsNothingUp() {
+        #expect(settle("a s b h clock", hide("s", "h"), stuck: [id("s")]) == ("h a s b clock", 1))
+        #expect(settle("s h a clock", hide("s", "h"), stuck: [id("s")]).moves == 0)
+    }
+
+    @Test func anItemShownAgainGoesBackWhereItWas() {
+        // b was hidden from between a and c.
+        let wishes = Wishes(hidden: [], homes: [id("b"): id("c")])
+        #expect(settle("b a c clock", wishes) == ("a b c clock", 1))
+        #expect(Order.settledHomes(bar("b a c clock"), wishes: wishes).isEmpty)
+        #expect(Order.settledHomes(bar("a b c clock"), wishes: wishes) == [id("b")])
+        // Last before the clock.
+        #expect(settle("b a clock", Wishes(homes: [id("b"): id("clock")])) == ("a b clock", 1))
+    }
+
+    @Test func aHiddenNeighbourStandsForItsOwn() {
+        // b then c were hidden from a b c d; b comes back first, then c.
+        let homes = [id("b"): id("c"), id("c"): id("d")]
+        #expect(settle("b c a d clock", Wishes(hidden: [id("c")], homes: homes)) == ("c a b d clock", 1))
+        #expect(settle("c a b d clock", Wishes(homes: [id("c"): id("d")])) == ("a b c d clock", 1))
+    }
+
+    @Test func aHomeThatIsGoneIsForgottenUnlessTheOverflowMayHoldIt() {
+        let wishes = Wishes(homes: [id("b"): id("gone")])
+        #expect(settle("b a clock", wishes).moves == 0)
+        #expect(Order.settledHomes(bar("b a clock"), wishes: wishes) == [id("b")])
+        #expect(Order.settledHomes(bar("« b a clock"), wishes: wishes).isEmpty)
+    }
+
+    @Test func hidingRemembersTheNextShownItem() {
+        #expect(Order.neighbour(of: id("a"), on: bar("a h b clock"), wishes: hide("h")) == id("b"))
+        #expect(Order.neighbour(of: id("b"), on: bar("a b clock"), wishes: hide()) == id("clock"))
+        #expect(Order.neighbour(of: id("x"), on: bar("a b clock"), wishes: hide()) == nil)
+    }
+
+    @Test func wishesSavedBeforeHomesStillLoad() throws {
+        let old = Data(##"{"hidden":[{"owner":"a","key":"#0"}]}"##.utf8)
+        #expect(try JSONDecoder().decode(Wishes.self, from: old) == hide("a"))
+        let new = Wishes(hidden: [id("a")], homes: [id("a"): id("b")])
+        #expect(try JSONDecoder().decode(Wishes.self, from: JSONEncoder().encode(new)) == new)
+    }
+}
+
+@Suite struct InkTests {
+    let green = RGBA(0x00FF00)
+    /// Premultiplied pixels, tinted.
+    func tint(_ pixels: [[UInt8]], strength: Double = 1) -> [[UInt8]] {
+        var bytes = pixels.flatMap { $0 }
+        Ink.tint(&bytes, ink: green, strength: strength)
+        return stride(from: 0, to: bytes.count, by: 4).map { Array(bytes[$0..<$0 + 4]) }
+    }
+
+    @Test func plainIconsTakeTheInkAndKeepTheirEdges() {
+        // White, a half-clear edge and nothing: how the bar draws icons on a dark wallpaper.
+        #expect(tint([[255, 255, 255, 255], [128, 128, 128, 128], [0, 0, 0, 0]])
+            == [[0, 255, 0, 255], [0, 128, 0, 128], [0, 0, 0, 0]])
+        // Black, on a light one.
+        #expect(tint([[0, 0, 0, 255], [0, 0, 0, 128]]) == [[0, 255, 0, 255], [0, 128, 0, 128]])
+    }
+
+    @Test func darkDetailsOnALightIconStayDark() {
+        let white: [UInt8] = [255, 255, 255, 255]
+        #expect(tint([white, white, white, [0, 0, 0, 255]])[3] == [0, 0, 0, 255])
     }
 
     @Test func colouredPartsKeepTheirColour() {
-        let dark: (UInt8, UInt8, UInt8) = (40, 44, 52), red: (UInt8, UInt8, UInt8) = (255, 59, 48)
-        #expect(cut([dark, dark, dark, red, red, dark, dark, dark, dark])[3][0] > 240)
-        #expect(cut([dark, dark, dark, red, red, dark, dark, dark, dark])[3][1] < 90)
+        let red: [UInt8] = [255, 59, 48, 255]
+        #expect(tint([red, [255, 255, 255, 255]]) == [red, [0, 255, 0, 255]])
+    }
+
+    @Test func aBarWithoutFocusIsBroughtToFullStrength() {
+        // Half clear, as its strongest pixel says.
+        #expect(Ink.strength([0, 0, 0, 0, 102, 102, 102, 102]) == 0.4)
+        #expect(tint([[102, 102, 102, 102], [52, 52, 52, 52], [102, 0, 0, 102]], strength: 0.4)
+            == [[0, 255, 0, 255], [0, 130, 0, 130], [255, 0, 0, 255]])
     }
 }
 

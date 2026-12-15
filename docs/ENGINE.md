@@ -47,7 +47,8 @@ It is not a hider in the Thaw sense. How "hide" works is decision D1 below.
 | Open an item's menu | 003 N, 005 C: Accessibility press, no pointer move, works under a cover | Works; menu opens **at the real item** |
 | Know a menu opened/closed | 005 C: `AXMenuOpened` (third-party), `AXWindowCreated`/`AXUIElementDestroyed` (Control Center) | Works |
 | Close a third-party menu | 005 C: press and `AXCancel` don't; a click on our own tile does | Works |
-| Picture of a covered item | 003 P, 005 E: ScreenCaptureKit excluding our windows; ~30 ms a capture, a stream ~0.3% CPU | Works |
+| Picture of a covered item | 003 P, 005 E, 009 A: ScreenCaptureKit on the bar's own window, which comes without wallpaper or covers; 33–62 ms a picture | Works, but **every capture lights the recording dot** (009 B), and a stream keeps it on |
+| Put items in another order | 010: macOS's own Command-drag, posted as ordinary mouse events and watched through Accessibility; about 0.4 s an item. macOS keeps the order, one for all displays | Works on the bar with focus |
 | Open Notification Center | 003 C: forwarded real click; Accessibility press does not | Works |
 | Read the app menus | 007 A: the whole tree with shortcuts while closed; 40–300 ms an app. 007 J: one menu at a time, one call per entry, 0–5 ms a menu. Closed menus report stale enabled states, and Help's search field only appears once it opens | Titles with every scan; a menu's entries when ours opens it |
 | Open, move through and close app menus | 007 B–D: press opens at the real title under our cover in ~0.1 s; arrow keys work; `AXCancel`, a second press or a click on our cover closes | Works |
@@ -76,14 +77,14 @@ Stage 1 keeps the parts as files in three targets rather than a target each:
 
 | Target | Pure? | Holds |
 | --- | --- | --- |
-| `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill, the menus cover and the backdrop shapes go), `Arrange` (wishes, covers over hidden items, the free gaps and the widget slot, 4.4), `AppMenu` (menu entries, shortcuts, alternates), `Theme`, `BatteryHistory`. No AppKit; tested in `Tests/BarModelTests` |
-| `Engine` | no | `Observer` (scans and signals → snapshots and the front app's menu titles), `MenuReader` (titles and entries), `MenuSelection` (the highlighted title), `WindowWatch` (bar windows, Mission Control, open menus), `Actuator` (presses and forwarded clicks), `Capture` (pictures of items, 2d), `PrivacyWatch` (microphone and camera in use, 2e), `BatteryRecorder`, `Geometry` |
-| `App` | no | `Surface` (tiles per display: backdrop, pill, menus cover, covers over hidden items, the widget, re-placing, hiding), the pill and its panels, the cover and its "⋯" menu (`AppMenusMenu`), the reveal bar (`HiddenViews`), `SettingsWindow` |
+| `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill, the menus cover and the backdrop shapes go), `Arrange` (wishes, covers over hidden items, the free gaps and the widget slot, 4.4), `Order` (which item to move next, 4.9), `Ink` (item pictures in the theme's colour, 4.8), `AppMenu` (menu entries, shortcuts, alternates), `Theme`, `BatteryHistory`. No AppKit; tested in `Tests/BarModelTests` |
+| `Engine` | no | `Observer` (scans and signals → snapshots and the front app's menu titles), `MenuReader` (titles and entries), `MenuSelection` (the highlighted title), `WindowWatch` (bar windows, Mission Control, open menus), `Actuator` (presses and forwarded clicks), `Mover` (one Command-drag, 4.9), `Capture` (pictures of items, 2d), `PrivacyWatch` (microphone and camera in use, 2e), `BatteryRecorder`, `Geometry` |
+| `App` | no | `Surface` (tiles per display: backdrop, pill, menus cover, covers over hidden items, the widget, re-placing, hiding), the pill and its panels, the cover and its "⋯" menu (`AppMenusMenu`), the reveal bar (`HiddenViews`), `SettingsWindow`, `Gatherer` (when an item may be moved, 4.9) |
 | `FluidAX` | no | Accessibility helpers shared with the tools |
 
 Stage 2 added `Arrange` (the planner for hiding and widgets) and `Capture` (pulled forward
-from stage 3 for the reveal bar's pictures). Stage 3 adds drawn copies and order; later
-stages add the other widgets.
+from stage 3 for the reveal bar's pictures). Stage 3 added
+`Order`, `Mover` and `Gatherer`; later stages add the other widgets.
 
 Rules, taken from what Thaw's own docs admit went wrong: pure planners never call
 adapters or read global state; managers take their dependencies, not a god object;
@@ -293,6 +294,49 @@ As built in 2a (run live 2026-12-15, results in 6):
   "Search Menus…" or a menu of the front app opening, until nothing has been highlighted
   for a second, and drawn on the cover where the real title sits.
 
+### 4.8 Pictures of items
+
+`Capture` takes one picture of the system's bar window on a display, alone (009 A), and cuts
+it into items. The background is already clear, so nothing is guessed. `Ink` then gives what
+has no colour of its own the theme's text colour, since the bar draws plain icons white or
+black to suit the wallpaper, and brings a bar without focus up to full strength. An item with
+nothing drawn in its place gets no picture, and its app's icon stands in.
+
+Every capture lights the recording dot for a second or more (009 B), so pictures are taken
+only when something shows them: the reveal bar opening, and the settings window.
+
+### 4.9 Order: the real items, moved
+
+The app moves the real items with macOS's own Command-drag (D6, research 010). One rule:
+**hidden items gather at the left end of the bar.** One cover then holds them all, the gaps
+they left close, and on the notched display they are the first to go into the system's
+overflow. macOS keeps the order, so ours isn't saved; people put shown items in order
+themselves by holding ⌘ and dragging them on the bar.
+
+- **`Order`** plans one move at a time from what was just read, and is asked again after each.
+  It moves whichever takes fewer drags: the hidden items, or the shown ones between them.
+- **Going home.** Hiding an item remembers the shown item to its right (`Wishes.homes`).
+  Showing it again puts it back before that one, and then forgets it.
+- **Never moved:** Battery, Control Center, Clock and the overflow indicator; and items known
+  only by their place among several of one app's, because moving one would swap their names.
+  If hidden, those keep a cover where they are.
+- **`Mover`** does one drag: our windows let it through, real mouse input is held back for
+  that half second so a hand can't pull the item off the bar, and the button is let go only
+  once Accessibility shows the item in its new place. It checks again afterwards and tries a
+  second time, more slowly.
+- **`Gatherer`** waits for a good moment: the bar with focus, in its place; no menu, panel,
+  settings window or Mission Control; no button down, no typing, and the pointer still for
+  0.6 s. Where hidden items show on a bar with a collapsed overflow, it opens that once,
+  moves them, and closes it again (D3).
+- **Giving up.** Two misses in a row, or five moves in ten minutes (another app keeps putting
+  it back), and the item is left where it is, under its own cover, until the wishes change.
+  An item whose app doesn't answer is looked at again every 5 s.
+- **Other displays** share the order, so what was remembered of them is put in the order just
+  read (`Layout.reordered`), with the gaps seen on either bar.
+
+`defaults write com.marcuslai.menubar-fluid gatherHidden -bool false`, or the switch in
+Settings, turns it off; hidden items are then covered where they are, as in stage 2.
+
 ## 5. Decisions and open questions
 
 **D1. What "hide an item" means.** Options, and what is known:
@@ -306,7 +350,8 @@ As built in 2a (run live 2026-12-15, results in 6):
 
 Proposal: stages 1 and 2 use (a), covering, for items the user wants hidden, and leave
 what doesn't fit to the system overflow (d), which the engine can now expand and read.
-(c) is dropped unless a later test shows it working for real apps; (b) is stage 3.
+(c) is dropped unless a later test shows it working for real apps. Stage 3 keeps (a) and
+gathers the hidden items at the left end, so the gaps close (D6, 4.9); (b) is dropped.
 
 **D2. Full-screen Spaces (answered in 003 R, 005 D).** The bar stays visible in full screen
 and our tiles show over it on both displays. Every Space change moves our tiles, and
@@ -316,7 +361,8 @@ detector is needed.
 **D3. Overflow.** Expanding works through Accessibility and reveals every hidden item, left
 of the notch beside the app menus (006 D). Proposal: observe collapsed; expand briefly to
 learn what's hidden, or when the user opens the reveal bar; treat expanded overflow as a
-blocker for widgets; always put the user's state back.
+blocker for widgets; always put the user's state back. Since stage 3 it is also opened, once
+for each change of wishes, to gather hidden items or take one home (4.9).
 
 **D4. Menu anchoring (answered in 003 N, redone in 005 C).** A menu opened from an item
 appears at the item's real position, even under our cover. A drawn copy somewhere else gets
@@ -324,11 +370,24 @@ its menu away from it. Options for stage 3, to choose then: keep copies at the r
 positions (restyle, don't reorder); or, when opening a hidden item's menu, slide the cover
 aside around the real item for the menu's lifetime (open and close are both detectable, C).
 Stage 2's reveal bar already does the second for hidden items: the chosen item comes out
-from under its cover while its menu is open.
+from under its cover while its menu is open. With real items (D6) that is all it takes.
 
 **D5. Displays without focus (new, 005 A).** Positions there are inferred. Proposal: draw
 backdrops on every display, but draw covers and copies only where positions were read, or
 inferred with room to spare. Decide after stage 1 shows how often this matters.
+
+**D6. Drawn copies or the real items (009, 010). Decided 2026-12-15: (c), the real items.**
+SPEC §2b chose drawn copies before their cost was known.
+
+| | Always right? | Recording dot | Menus | Look |
+| --- | --- | --- | --- | --- |
+| a. Copies from a stream | Yes | **Always on** | Open at the real item, away from a moved copy (D4) | Theme colours, our order, no gaps |
+| b. Copies from single pictures | No: a silent change shows late (009 C) | Blinks at each refresh | As (a) | As (a) |
+| c. Real items, moved with macOS's own Command-drag | Yes | Never | Under the item, as now | The items' own colours; hidden ones gathered at one end under one cover |
+
+It keeps every item live, and gathering the hidden ones closes the gaps, which was the main
+reason for copies. What it gives up is shown icons in the theme's colours; the reveal bar's
+pictures still have them.
 
 ## 6. Stages
 
@@ -395,7 +454,7 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
    - **Layers.** Covers sit at 25, above the bar and below what other apps float over it (a
      now-playing app's island window was at 26); the pill, the widget and the panels are at
      26.
-   - Not done in stage 2: order (needs drawn copies, stage 3); expanding the system's
+   - Not done in stage 2: order (stage 3); expanding the system's
      overflow ourselves to list what it holds (D3: the system's own indicator stays).
    - Checked without the live bar: `swift test` (40 tests); `--plan` with two items
      wished hidden drew one cover over both, halfway into each neighbour's overlap, with
@@ -442,8 +501,28 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
      display.
    - `swift test`: 51 tests, with the overflow, torn read, floating window, cut-out and Space
      slide cases taken from the two runs.
-3. **Drawn copies.** Capture (one bar stream, cut into items), copies tile by tile with
-   the real item as fallback, with the D4 choice.
+3. **Order, with the real items (D6).**
+   - 3a. Pictures from the bar's own window (4.8), replacing the cut-out of stage 2 (`Cutout`).
+     Written 2026-12-15, and seen live that day in the reveal bar and in Settings.
+   - 3b. Gathering hidden items and taking them home (4.9). Written 2026-12-15 and run on the
+     live bar that day, Menubar quit, with three test icons, Wi-Fi and Now Playing.
+   - **Worked live:** hiding three scattered items (all gathered within 3 s); showing them
+     again (each back in its place); the same from the notched display, through its overflow;
+     hiding from Settings, where icons move once the window closes; opening Wi-Fi from the
+     reveal bar; four themes; a hidden item's app quitting and coming back; shown icons
+     dragged by hand, also in among the hidden ones. It waited for an open menu to close and
+     for a moving pointer to rest.
+   - **Fixed after being seen live:** covers on the display without focus staying at the old
+     places after a move, then being 16 pt off; moving while the pointer was moving; an
+     icon whose app had just restarted staying in the overflow when shown again; and, from
+     stage 2, hidden items showing through 3 s after their app hung, or when it restarted
+     while the other display had focus.
+   - **Idle cost:** 0.64 s of CPU in 60 s (1.1%), nearly all of it reading the bar, as in
+     stage 2.
+   - **Not tried live:** another app's icon as the hidden one; a real hand on the mouse during
+     a drag (only a program jostling the pointer); giving up on an item that won't stay; and
+     the first use next to another menu bar manager.
+   - `swift test`: 66 tests.
 
 ## 7. Experiments
 

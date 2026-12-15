@@ -1,7 +1,9 @@
-// Pictures of items for the reveal bar (docs/ENGINE.md stage 2d, pulled forward from
-// stage 3). One capture of a whole bar without our own windows, cut into items: it costs
-// about 30 ms, the same as one item (research 005 E), and shows the real items under our
-// covers (003 P). Needs Screen Recording; without it the reveal bar shows app icons.
+// Pictures of items (docs/ENGINE.md 4.8), for the reveal bar and the settings window. The
+// bar's own window is captured alone, so the items come on a clear background, without the
+// wallpaper and without our covers (research 009 A), and is then cut into items. Needs Screen
+// Recording; without it the reveal bar shows app icons. Every capture lights the system's
+// recording dot for about a second (009 B), so pictures are taken only when something shows
+// them.
 
 import AppKit
 import BarModel
@@ -17,36 +19,29 @@ public enum Capture {
         _ = CGRequestScreenCaptureAccess()
     }
 
-    /// One picture of `display`'s bar, cut into the given frames (global, top-left origin)
-    /// without the bar behind them; plain icons are drawn in `ink`. Calls back on the main
-    /// thread, with nothing when it isn't allowed or fails.
+    /// One picture of `display`'s bar, cut into the given frames (global, top-left origin);
+    /// plain icons are drawn in `ink`. Calls back on the main thread, with nothing when it
+    /// isn't allowed or fails.
     public static func pictures(of frames: [ItemID: CGRect], on display: DisplayInfo, ink: RGBA,
                                 completion: @escaping ([ItemID: CGImage]) -> Void)
     {
         guard allowed, !frames.isEmpty else { return completion([:]) }
-        let own = ProcessInfo.processInfo.processIdentifier
         Task {
             var out: [ItemID: CGImage] = [:]
             do {
-                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                if let screen = content.displays.first(where: { $0.displayID == display.id }) {
-                    let ours = content.windows.filter { $0.owningApplication?.processID == own }
-                    let filter = SCContentFilter(display: screen, excludingWindows: ours)
-                    let scale = CGFloat(filter.pointPixelScale)
+                if let (image, scale) = try await barPicture(on: display), let whole = Pixels(image) {
+                    let strength = Ink.strength(whole.bytes)
                     let bar = display.barRect
-                    let config = SCStreamConfiguration()
-                    // In the display's own points.
-                    config.sourceRect = CGRect(x: 0, y: 0, width: bar.width, height: bar.height)
-                    config.width = Int(bar.width * scale)
-                    config.height = Int(bar.height * scale)
-                    config.showsCursor = false
-                    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
                     for (id, frame) in frames {
                         let local = frame.intersection(bar).offsetBy(dx: -bar.minX, dy: -bar.minY)
                         guard !local.isEmpty else { continue }
-                        let pixels = CGRect(x: local.minX * scale, y: local.minY * scale,
-                                            width: local.width * scale, height: local.height * scale).integral
-                        if let piece = image.cropping(to: pixels) { out[id] = cutOut(piece, ink: ink) ?? piece }
+                        let rect = CGRect(x: local.minX * scale, y: local.minY * scale,
+                                          width: local.width * scale, height: local.height * scale).integral
+                        guard let piece = image.cropping(to: rect), var pixels = Pixels(piece) else { continue }
+                        // Nothing drawn there: the app's icon says more than an empty picture.
+                        guard Ink.strength(pixels.bytes) > 0.05 else { continue }
+                        Ink.tint(&pixels.bytes, ink: ink, strength: strength)
+                        out[id] = pixels.image
                     }
                 }
             } catch {
@@ -57,19 +52,51 @@ public enum Capture {
         }
     }
 
-    private static func cutOut(_ image: CGImage, ink: RGBA) -> CGImage? {
-        let (width, height) = (image.width, image.height)
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        return pixels.withUnsafeMutableBytes { buffer -> CGImage? in
-            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                                          bytesPerRow: width * 4, space: space,
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            var copy = [UInt8](buffer)
-            Cutout.cut(&copy, width: width, height: height, ink: ink)
-            buffer.copyBytes(from: copy)
-            return context.makeImage()
+    /// The system's bar window on `display`, alone. Nil when that bar isn't on screen.
+    private static func barPicture(on display: DisplayInfo) async throws -> (image: CGImage, scale: CGFloat)? {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let bar = display.barRect
+        // The Window Server's own window: no app owns it.
+        guard let window = content.windows.first(where: {
+            $0.windowLayer == 24 && ($0.owningApplication?.bundleIdentifier ?? "").isEmpty
+                && abs($0.frame.minX - bar.minX) < 1 && abs($0.frame.minY - bar.minY) < 1
+                && abs($0.frame.width - bar.width) < 1 && abs($0.frame.height - bar.height) < 1
+        }) else { return nil }
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let scale = CGFloat(filter.pointPixelScale)
+        let config = SCStreamConfiguration()
+        config.width = Int(bar.width * scale)
+        config.height = Int(bar.height * scale)
+        config.showsCursor = false
+        return (try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config), scale)
+    }
+
+    /// A picture as RGBA bytes (8 bits, premultiplied, sRGB).
+    private struct Pixels {
+        var bytes: [UInt8]
+        let width: Int
+        let height: Int
+
+        init?(_ image: CGImage) {
+            (width, height) = (image.width, image.height)
+            bytes = [UInt8](repeating: 0, count: width * height * 4)
+            let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = Self.context(buffer.baseAddress, image.width, image.height) else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                return true
+            }
+            guard drawn else { return nil }
+        }
+
+        var image: CGImage? {
+            var copy = bytes
+            return copy.withUnsafeMutableBytes { Self.context($0.baseAddress, width, height)?.makeImage() }
+        }
+
+        private static func context(_ data: UnsafeMutableRawPointer?, _ width: Int, _ height: Int) -> CGContext? {
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+            return CGContext(data: data, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                             space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         }
     }
 }

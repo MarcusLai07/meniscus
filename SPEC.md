@@ -69,6 +69,10 @@ Decided (2026-12-13):
   first the theme, the combined pill and real items shown through; then drawn
   copies, item by item, with a fallback to the real item whenever a copy can't be
   trusted.
+- **Changed 2026-12-15: third-party items stay real**, and the app moves them. Keeping
+  drawn copies right takes a permanent recording, and with it macOS's recording dot on all
+  day (docs/ENGINE.md D6). Hidden items gather at the left end under one cover. Only the
+  reveal bar and Settings show pictures.
 - **The app menus collapse behind a button** (a "⋯" at the left) that opens the
   front app's menus. How we read and open them is research item 13.
 
@@ -82,7 +86,7 @@ proposals to confirm.
 | Feature | Proposed | Notes |
 | --- | --- | --- |
 | Hide and show items in sections (visible / hidden / always-hidden) | **? Rework** | The core. Rebuilt on our own engine. |
-| Reorder items (drag; saved layout restored after changes) | **? Rework** | Via the position file; depends on research. |
+| Reorder items (drag; saved layout restored after changes) | **Rework** | macOS's own ⌘-drag for shown items, and it keeps the order; the app gathers hidden ones (ENGINE 4.9). |
 | Item pictures in a bar of hidden items (Menubar Bar) | **? Rework** | Needs Screen Recording. |
 | Search items from the keyboard | **? Keep** | |
 | Hotkeys, show on hover/click/scroll | **? Decide** | |

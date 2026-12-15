@@ -16,6 +16,11 @@ public final class Observer {
     public private(set) var snapshots: [BarSnapshot] = []
     /// The elements behind the items in `snapshots`, for pressing them.
     public private(set) var elements: [ItemID: AXUIElement] = [:]
+    /// The elements that say where each item is, for following one that moves.
+    public private(set) var places: [ItemID: AXUIElement] = [:]
+    /// Reads nothing while an item is being dragged: Accessibility then gives it two places
+    /// in turn (research 010 B). Whoever pauses it refreshes it afterwards.
+    public var paused = false
     /// The front app's menu bar, as last read.
     public private(set) var frontBar: MenuBarRead?
     /// The menu bar each display last showed with focus, by display id (4.1: menus are per
@@ -47,6 +52,9 @@ public final class Observer {
     /// and with no overflow to explain it their items stay where they were for `holdLost`.
     private var lost: [pid_t: Date] = [:]
     private static let holdLost: TimeInterval = 1.5
+    /// Those of them that don't answer at all. The system still shows a hung app's items, so
+    /// they stay too, and their covers with them (seen live 2026-12-15).
+    private var silent: Set<pid_t> = []
     /// While a bar is hidden, only Apple's items exist (seen live: 7 of 16): the others stay
     /// as last read until `holdLost` after every bar is back.
     private var barsAway = false
@@ -179,6 +187,10 @@ public final class Observer {
     }
 
     private func run(full: Bool) {
+        guard !paused else {
+            owedFull = owedFull || full
+            return
+        }
         // One scan running and one waiting is enough: the waiting one reads fresh state.
         guard inFlight < 2 else {
             owedFull = owedFull || full
@@ -197,6 +209,8 @@ public final class Observer {
             let result = self.scan(full: full, apps: apps, front: front)
             DispatchQueue.main.async {
                 self.inFlight -= 1
+                // Read while a drag began.
+                if self.paused { return self.owedFull = true }
                 guard let result else { return self.refresh(full: true, after: 0.05) }
                 if result.again { self.refresh(full: true) }
                 if result.lost {
@@ -205,6 +219,7 @@ public final class Observer {
                     }
                 }
                 self.elements = result.elements
+                self.places = result.places
                 self.frontBar = result.front
                 self.menuBars = result.bars
                 if result.snapshots != self.snapshots {
@@ -218,7 +233,7 @@ public final class Observer {
     // MARK: On the queue
 
     private func scan(full: Bool, apps: [(pid: pid_t, owner: String)], front: pid_t?)
-        -> (snapshots: [BarSnapshot], elements: [ItemID: AXUIElement], front: MenuBarRead?,
+        -> (snapshots: [BarSnapshot], elements: [ItemID: AXUIElement], places: [ItemID: AXUIElement], front: MenuBarRead?,
             bars: [UInt32: MenuBarRead], again: Bool, lost: Bool)?
     {
         let bar = front.map { MenuBarRead(pid: $0, titles: MenuReader.titles(pid: $0)) }
@@ -249,7 +264,7 @@ public final class Observer {
                 found.raw.frame = frame
                 entries.append(found)
             }
-            if lost.contains(where: { alive.contains($0.key) && Self.extras(of: $0.key) != nil }) { needFull = true }
+            if lost.contains(where: { alive.contains($0.key) && Self.extras(of: $0.key).bar != nil }) { needFull = true }
         }
         let lostBefore = Set(lost.keys)
         if needFull {
@@ -257,7 +272,7 @@ public final class Observer {
             let overflowed = Self.overflow(in: entries) != .none
             let held = lost.filter { pid, since in
                 guard alive.contains(pid) else { return false }
-                if barsAway { return true }
+                if barsAway || (silent.contains(pid) && !overflowed) { return true }
                 if since < barsBack { return Date().timeIntervalSince(barsBack) < Self.holdLost }
                 return !overflowed && Date().timeIntervalSince(since) < Self.holdLost
             }
@@ -282,20 +297,36 @@ public final class Observer {
             lastMenus[read.display] = read.spans
             lastBars[read.display] = bar
         }
+        if let home = displays.first(where: { $0.id == focus }) {
+            let read = known.map { Item(id: $0.id, pid: $0.found.raw.pid, title: $0.found.raw.title,
+                                        frame: $0.found.raw.frame, source: .read, kind: Identity.kind(of: $0.id)) }
+            for display in displays where display.id != home.id {
+                lastItems[display.id] = lastItems[display.id].map {
+                    Layout.reordered($0, on: display, by: read, on: home)
+                }
+            }
+        }
         let snapshots = Layout.snapshots(items: known.map { (id: $0.id, raw: $0.found.raw) }, menus: menus,
                                          displays: displays, remembered: lastMenus,
-                                         lastItems: lastItems.mapValues { $0.filter { alive.contains($0.pid) } })
+                                         lastItems: lastItems.mapValues { Layout.living($0, apps: apps) })
         if let focused = snapshots.first(where: \.focused) { lastItems[focused.display.id] = focused.items }
         var elements: [ItemID: AXUIElement] = [:]
-        for entry in known { elements[entry.id] = entry.found.press }
-        return (snapshots, elements, bar, lastBars, again, !Set(lost.keys).isSubset(of: lostBefore))
+        var places: [ItemID: AXUIElement] = [:]
+        for entry in known { (elements[entry.id], places[entry.id]) = (entry.found.press, entry.found.element) }
+        return (snapshots, elements, places, bar, lastBars, again, !Set(lost.keys).isSubset(of: lostBefore))
     }
 
-    private static func extras(of pid: pid_t) -> AXUIElement? {
+    /// An app's part of the bar, and whether it didn't answer.
+    private static func extras(of pid: pid_t) -> (bar: AXUIElement?, silent: Bool) {
         let element = AXUIElementCreateApplication(pid)
         // One slow app must not hold up the bar (research 005 E).
         AXUIElementSetMessagingTimeout(element, 0.25)
-        return axElement(element, "AXExtrasMenuBar")
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, "AXExtrasMenuBar" as CFString, &value)
+        guard error == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            return (nil, error == .cannotComplete)
+        }
+        return ((value as! AXUIElement), false)
     }
 
     private static func identifier(_ found: Found) -> String? {
@@ -320,9 +351,12 @@ public final class Observer {
         hadItems.formIntersection(apps.map(\.pid))
         let running = Set(apps.map(\.pid))
         lost = lost.filter { running.contains($0.key) }
+        silent.formIntersection(running)
         var out: [Found] = []
         for app in apps where recheck || !withoutExtras.contains(app.pid) {
-            guard let extras = Self.extras(of: app.pid) else {
+            let answer = Self.extras(of: app.pid)
+            if answer.silent { silent.insert(app.pid) } else { silent.remove(app.pid) }
+            guard let extras = answer.bar else {
                 if !hadItems.contains(app.pid) {
                     withoutExtras.insert(app.pid)
                 } else if lost[app.pid] == nil {

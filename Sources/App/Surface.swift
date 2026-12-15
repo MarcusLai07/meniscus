@@ -139,6 +139,7 @@ final class Surface {
         layout(animated: false)
     }
 
+    var panelOpen: Bool { panel.kind != nil }
     var revealOpen: UInt32? { panel.kind == .hidden ? panel.owner : nil }
 
     func update(highlight: MenuHighlight?) {

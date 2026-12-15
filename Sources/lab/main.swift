@@ -9,12 +9,15 @@
 //   lab relocate N  tiles on every display while display N goes full screen: when and
 //                   how the system moves them, and whether re-placing holds
 //   lab cost        how long a full scan, a refresh and captures take
+//   lab capture DIR what capturing the bar shows on the bar, and the bar's own window alone
+//   lab changes SECONDS   how often each item's picture changes by itself
 //   lab notch       tiles across the notch and just below the bar
 //   lab mission     tiles while Mission Control is open
 //   lab slowapps    which apps answer the extras-bar question slowly
 //   lab autohide, lab autohidetiming   with the bar set to hide automatically: tiles,
 //                   signals, and the bar window's slide frame by frame
 //   lab statusitem SECONDS   hold a status item (run from a test app bundle)
+//   lab statusitems, lab order   test items, and moving one with a Command-drag
 //   lab overflow    expand and collapse the system overflow on the notched display
 //   lab appmenus    E12: the "⋯" button's questions, on the menus of our own test app
 //                   (lab menutarget, started by appmenus): read, open, keys, close, Help
@@ -377,6 +380,102 @@ case "statusitem":
     }
     after(seconds) { NSStatusBar.system.removeStatusItem(item); log("removed"); exit(0) }
 
+case "statusitems":
+    // lab statusitems LETTER COUNT SECONDS: hold a few status items (run from a test app
+    // bundle), titled LETTER1, LETTER2, ..., each with a one-entry menu. For `lab order`.
+    let arguments = Array(CommandLine.arguments.dropFirst(2))
+    let letter = arguments.first ?? "A"
+    var held: [NSStatusItem] = []
+    for number in 1...(Int(arguments.dropFirst().first ?? "2") ?? 2) {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.autosaveName = "lab-\(letter)\(number)"
+        item.button?.title = "\(letter)\(number)"
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Menu of \(letter)\(number)", action: nil, keyEquivalent: "")
+        item.menu = menu
+        held.append(item)
+    }
+    keep.append(contentsOf: held)
+    after(Double(arguments.dropFirst(2).first ?? "60") ?? 60) { exit(0) }
+
+case "order":
+    // lab order ITEM before|after ITEM [steps] [ms] [lead ms] [hold ms]: one Command-drag of a test item past
+    // another item, posted as ordinary mouse events, then what Accessibility says.
+    // lab order list: the items from left to right. Others' items are named by number only,
+    // and this never drags one.
+    let arguments = Array(CommandLine.arguments.dropFirst(2))
+    func title(_ item: BarItem) -> String { axString(item.element, kAXTitleAttribute as String) ?? "" }
+    func isTest(_ item: BarItem) -> Bool {
+        NSRunningApplication(processIdentifier: item.pid)?.bundleIdentifier?.hasPrefix("com.marcuslai.fluidprobe") == true
+    }
+    /// Names that stay the same across a drag: an item's owner, identifier and width.
+    var numbers: [String: Int] = [:]
+    func name(_ item: BarItem) -> String {
+        if isTest(item) { return title(item) }
+        if item.ident.hasPrefix("com.apple.menuextra.") { return item.ident.replacingOccurrences(of: "com.apple.menuextra.", with: "") }
+        let key = "\(item.pid)|\(item.ident)|\(Int(item.frame.width))"
+        if numbers[key] == nil { numbers[key] = numbers.count + 1 }
+        return "#\(numbers[key]!)"
+    }
+    func line(_ items: [BarItem]) -> String { items.map { "\(name($0)) \(Int($0.frame.minX))" }.joined(separator: ", ") }
+    let before = scanItems().items
+    if arguments.first == "overflow" {
+        // lab order overflow: press the system's overflow indicator.
+        guard let mark = before.first(where: { $0.ident.contains("overflow-indicator") }) else { log("no indicator"); exit(1) }
+        AXUIElementPerformAction(mark.inner ?? mark.element, kAXPressAction as CFString)
+        usleep(900_000)
+        log(line(scanItems().items))
+        exit(0)
+    }
+    log("\(before.count) items: \(line(before))")
+    guard arguments.count >= 3, let moved = before.first(where: { isTest($0) && title($0) == arguments[0] }),
+          let anchor = before.first(where: { name($0) == arguments[2] }) else { exit(arguments.first == "list" ? 0 : 1) }
+    let steps = Int(arguments.dropFirst(3).first ?? "8") ?? 8
+    let pause = UInt32((Double(arguments.dropFirst(4).first ?? "12") ?? 12) * 1000)
+    let lead = UInt32((Double(arguments.dropFirst(5).first ?? "25") ?? 25) * 1000)
+    let hold = UInt32((Double(arguments.dropFirst(6).first ?? "0") ?? 0) * 1000)
+    let from = CGPoint(x: moved.frame.midX, y: moved.frame.midY)
+    let toX = arguments[1] == "before" ? anchor.frame.minX + 2 : anchor.frame.maxX - 2
+    let home = pointer()
+    func send(_ type: CGEventType, _ point: CGPoint, _ flags: CGEventFlags) {
+        let event = CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+    }
+    let start = Date()
+    send(.mouseMoved, from, [])
+    usleep(pause)
+    send(.leftMouseDown, from, .maskCommand)
+    usleep(lead)
+    for step in 1...steps {
+        send(.leftMouseDragged, CGPoint(x: from.x + (toX - from.x) * CGFloat(step) / CGFloat(steps), y: from.y), .maskCommand)
+        usleep(pause)
+    }
+    if hold > 0 {
+        usleep(hold)
+    } else {
+        // Wait until Accessibility has the item past the anchor.
+        let arrived = Date()
+        var seen: [String] = []
+        while Date().timeIntervalSince(arrived) < 0.8 {
+            guard let a = axFrame(moved.element), let b = axFrame(anchor.element) else { break }
+            let text = "\(Int(a.minX)) beside \(Int(b.minX))"
+            if seen.last?.hasSuffix(text) != true { seen.append("+\(ms(arrived)) ms \(text)") }
+            if arguments[1] == "before" ? a.maxX <= b.minX + 4 : a.minX >= b.maxX - 4 { break }
+            usleep(8000)
+        }
+        log("held \(ms(arrived)) ms: \(seen.joined(separator: "; "))")
+    }
+    send(.leftMouseUp, CGPoint(x: toX, y: from.y), .maskCommand)
+    usleep(pause)
+    CGWarpMouseCursorPosition(home)
+    log("dragged \(Int(from.x)) to \(Int(toX)) in \(ms(start)) ms; pointer back")
+    for wait in [0.1, 0.4, 1.0] {
+        usleep(UInt32(wait * 1e6))
+        log("  +\(ms(start)) ms: \(line(scanItems().items))")
+    }
+    exit(0)
+
 case "autohide":
     // lab autohide: with "automatically hide the menu bar" on, what the bar, Accessibility
     // and our tiles do while it is hidden and when the pointer reveals it.
@@ -610,6 +709,198 @@ case "cost":
         exit(0)
     }
 
+case "capture":
+    // Passive: captures only. What each way of capturing a bar shows on the bar itself (the
+    // recording dot, the purple sharing item), what it costs, and whether the bar's own
+    // window can be captured without the wallpaper. Pictures go to the folder given.
+    let folder = CommandLine.arguments.dropFirst(2).first
+    struct Signs: Equatable, CustomStringConvertible {
+        var dots: [String]
+        var items: [String]
+        var description: String { "dots \(dots.isEmpty ? "none" : dots.joined(separator: ", ")); items \(items.count)" }
+    }
+    func signs() -> Signs {
+        let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
+        var dots: [String] = []
+        for w in list {
+            let name = w[kCGWindowName as String] as? String ?? ""
+            let b = (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } ?? .zero
+            guard name.contains("StatusIndicator") || (b.width <= 40 && b.height <= 40 && (w[kCGWindowLayer as String] as? Int ?? 0) > 1000) else { continue }
+            dots.append("\(name) \(short(b)) alpha \(w[kCGWindowAlpha as String] as? Double ?? -1)")
+        }
+        return Signs(dots: dots.sorted(), items: scanItems().items.map { "\($0.app)/\($0.ident)" }.sorted())
+    }
+    let base = signs()
+    log("before: \(base)")
+    @Sendable func watchSigns(_ label: String, _ seconds: Double) async {
+        let start = Date()
+        var last = base
+        while Date().timeIntervalSince(start) < seconds {
+            let now = signs()
+            if now != last {
+                let added = now.items.filter { !last.items.contains($0) }
+                let gone = last.items.filter { !now.items.contains($0) }
+                log("  \(label) +\(ms(start)) ms: \(now.dots == last.dots ? "" : "dots \(now.dots) ")\(added.isEmpty ? "" : "new \(added) ")\(gone.isEmpty ? "" : "gone \(gone)")")
+                last = now
+            }
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        if last == base { log("  \(label): same as before at the end") }
+    }
+    /// Shares of fully clear and fully solid pixels.
+    func alpha(_ image: CGImage) -> String {
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let all = Double(image.width * image.height)
+        let clear = Double(stride(from: 3, to: bytes.count, by: 4).filter { bytes[$0] == 0 }.count)
+        let solid = Double(stride(from: 3, to: bytes.count, by: 4).filter { bytes[$0] == 255 }.count)
+        return "\(Int(clear / all * 100))% clear, \(Int(solid / all * 100))% solid"
+    }
+    func save(_ image: CGImage, _ name: String) {
+        guard let folder else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+            .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+    }
+    final class Frames: NSObject, SCStreamOutput {
+        var complete = 0
+        func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
+            guard type == .screen,
+                  let all = CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+                  let raw = all.first?[.status] as? Int, raw == SCFrameStatus.complete.rawValue else { return }
+            complete += 1
+        }
+    }
+    func cpuTime() -> Double {
+        var u = rusage()
+        getrusage(RUSAGE_SELF, &u)
+        return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+    }
+    Task {
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else { exit(1) }
+            let bar = barRect(NSScreen.screens[0])
+            let scale = CGFloat(NSScreen.screens[0].backingScaleFactor)
+            let screen = SCContentFilter(display: display, excludingWindows: [])
+            let barWindow = content.windows.first { $0.title == "Menubar" && $0.windowLayer == 24 && abs($0.frame.minX - bar.minX) < 1 && abs($0.frame.minY - bar.minY) < 1 }
+            log("bar window \(barWindow.map { "id \($0.windowID) \(short($0.frame))" } ?? "not found")")
+            func config(_ rect: CGRect?) -> SCStreamConfiguration {
+                let c = SCStreamConfiguration()
+                if let rect { c.sourceRect = rect }
+                c.width = Int(bar.width * scale)
+                c.height = Int(bar.height * scale)
+                c.showsCursor = false
+                c.ignoreShadowsSingleWindow = true
+                c.minimumFrameInterval = CMTime(value: 1, timescale: 10)
+                return c
+            }
+            var ways: [(String, SCContentFilter, SCStreamConfiguration)] = [("display", screen, config(CGRect(origin: .zero, size: bar.size)))]
+            if let barWindow { ways.append(("bar window", SCContentFilter(desktopIndependentWindow: barWindow), config(nil))) }
+            for (name, filter, configuration) in ways {
+                var t = Date()
+                let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                log("\(name): one picture \(image.width)x\(image.height) in \(ms(t)) ms, \(alpha(image))")
+                save(image, name.replacingOccurrences(of: " ", with: "-"))
+                await watchSigns("\(name), after one picture", 3)
+                async let watching: Void = watchSigns("\(name), a picture a second", 8)
+                var each: [Int] = []
+                let spent = cpuTime()
+                for _ in 0..<6 {
+                    t = Date()
+                    _ = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                    each.append(ms(t))
+                    try await Task.sleep(for: .seconds(1))
+                }
+                log("  \(name): \(each) ms each")
+                await watching
+                _ = spent
+                let frames = Frames()
+                let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
+                try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
+                try await stream.startCapture()
+                await watchSigns("\(name), stream", 6)
+                try await stream.stopCapture()
+                log("  \(name): stream gave \(frames.complete) frames in 6 s")
+                await watchSigns("\(name), after the stream", 3)
+            }
+        } catch { log("failed: \(error)") }
+        exit(0)
+    }
+    RunLoop.main.run()
+case "changes":
+    // Passive: streams the main bar's own window and counts how often each item's pixels
+    // change by themselves. No names: items are numbered from the left.
+    final class Counter: NSObject, SCStreamOutput {
+        var spans: [(Int, Int)] = []
+        var last: [Int: UInt64] = [:]
+        var changes: [Int: [Int]] = [:]
+        var frames = 0
+        let start = Date()
+        func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
+            guard type == .screen, let pixels = buffer.imageBuffer else { return }
+            frames += 1
+            CVPixelBufferLockBaseAddress(pixels, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+            let row = CVPixelBufferGetBytesPerRow(pixels), height = CVPixelBufferGetHeight(pixels)
+            guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return }
+            for (index, span) in spans.enumerated() {
+                var hash: UInt64 = 14_695_981_039_346_656_037
+                for y in 0..<height { for x in (span.0 * 4)..<(span.1 * 4) { hash = (hash ^ UInt64(base[y * row + x])) &* 1_099_511_628_211 } }
+                if let old = last[index], old != hash { changes[index, default: []].append(Int(Date().timeIntervalSince(start))) }
+                last[index] = hash
+            }
+        }
+    }
+    let seconds = Double(CommandLine.arguments.dropFirst(2).first ?? "60") ?? 60
+    Task {
+        do {
+            let bar = barRect(NSScreen.screens[0])
+            let scale = NSScreen.screens[0].backingScaleFactor
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let window = content.windows.first(where: { $0.title == "Menubar" && $0.windowLayer == 24 && abs($0.frame.minX - bar.minX) < 1 && abs($0.frame.minY - bar.minY) < 1 }) else { exit(1) }
+            let items = scanItems().items.filter { bar.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+            let counter = Counter()
+            counter.spans = items.map { (Int(max($0.frame.minX - bar.minX, 0) * scale), Int(min($0.frame.maxX - bar.minX, bar.width) * scale)) }
+            let config = SCStreamConfiguration()
+            config.width = Int(bar.width * scale)
+            config.height = Int(bar.height * scale)
+            config.showsCursor = false
+            config.pixelFormat = kCVPixelFormatType_32BGRA
+            config.minimumFrameInterval = CMTime(value: 1, timescale: 10)
+            let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: window), configuration: config, delegate: nil)
+            try stream.addStreamOutput(counter, type: .screen, sampleHandlerQueue: DispatchQueue(label: "count"))
+            // What Accessibility says about each item, to see whether it tells of a change.
+            func words(_ item: BarItem) -> String {
+                [item.inner, item.element].compactMap { $0 }.flatMap { element in
+                    [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute].map { axString(element, $0 as String) ?? "" }
+                        + [axFrame(element).map { "\($0.width)" } ?? ""]
+                }.joined(separator: "|")
+            }
+            var said = items.map(words)
+            var told: [Int: [Int]] = [:]
+            try await stream.startCapture()
+            let start = Date()
+            while Date().timeIntervalSince(start) < seconds {
+                try await Task.sleep(for: .seconds(1))
+                for (index, item) in items.enumerated() {
+                    let now = words(item)
+                    if now != said[index] { told[index, default: []].append(Int(Date().timeIntervalSince(start))) }
+                    said[index] = now
+                }
+            }
+            try await stream.stopCapture()
+            log("\(counter.frames) frames in \(Int(seconds)) s")
+            for (index, item) in items.enumerated() {
+                let apple = item.ident.hasPrefix("com.apple.menuextra.") ? " (Apple)" : ""
+                let times = counter.changes[index] ?? []
+                log("item \(index)\(apple), \(Int(item.frame.width)) pt: pixels changed in \(Set(times).count) of \(Int(seconds)) seconds \(Set(times).sorted().prefix(12)); Accessibility changed at \(told[index]?.prefix(12).map { $0 } ?? [])")
+            }
+        } catch { log("failed: \(error)") }
+        exit(0)
+    }
+    RunLoop.main.run()
 case "notch":
     guard let builtIn = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }),
           let left = builtIn.auxiliaryTopLeftArea, let right = builtIn.auxiliaryTopRightArea else { log("no notched display"); exit(1) }
