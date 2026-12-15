@@ -322,6 +322,13 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(free == [304...1873, 1917...2263])
     }
 
+    @Test func freeSpansStepAroundOtherAppsWindowsOnTheBar() {
+        let island = CGRect(x: 892, y: 0, width: 136, height: 29)
+        let below = CGRect(x: 400, y: 200, width: 100, height: 40)
+        let free = Arrange.freeSpans(bar, theme: .classic, menusEnd: 300, pill: nil, others: [island, below])
+        #expect(free.prefix(2) == [304...888, 1032...1873])
+    }
+
     @Test func freeSpansSkipTheNotchAndTheRecordingDot() {
         let built = snapshots([]).first { $0.display.id == builtIn.id }!
         let free = Arrange.freeSpans(built, theme: .classic, menusEnd: -1400, pill: nil)
@@ -350,6 +357,143 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Arrange.menusEnd(menus, cover: pill, theme: .classic) == pill.rect.maxX)
         #expect(Arrange.menusEnd(menus, cover: nil, theme: .classic) == 265 + Theme.classic.padding)
         #expect(Arrange.menusEnd(bar, cover: nil, theme: .classic) == nil)
+    }
+}
+
+/// Each bar has its own overflow, as the live run of 2026-12-15 showed: with focus on the
+/// notched bar, Accessibility lists only what that one has room for.
+@Suite struct OwnOverflowTests {
+    let indicator = RawItem(owner: agent, pid: 749, identifier: "menu-bar-overflow-indicator",
+                            frame: CGRect(x: -600, y: builtIn.frame.minY, width: 18, height: 30))
+    let wide = externalBar + [apple("wifi", 2000, 22)]
+    /// The same items on the notched bar, which has room for the last few only.
+    var narrow: [RawItem] {
+        [indicator, other("com.example.tool", -259, 34, on: builtIn), apple("battery", -218, 26, on: builtIn),
+         apple("controlcenter", -176, 26, on: builtIn), apple("clock", -134, 114, on: builtIn)]
+    }
+
+    func bars(_ raw: [RawItem], last: [UInt32: [Item]], menus: [CGRect] = []) -> (wide: BarSnapshot, narrow: BarSnapshot) {
+        let ids = Identity.assign(raw, displays: displays)
+        let all = Layout.snapshots(items: Array(zip(ids, raw)).map { (id: $0.0, raw: $0.1) }, menus: menus,
+                                   displays: displays, lastItems: last)
+        return (all.first { $0.display.id == external.id }!, all.first { $0.display.id == builtIn.id }!)
+    }
+
+    @Test func theWideBarKeepsItemsTheNarrowOneHasInOverflow() throws {
+        let before = bars(wide, last: [:]).wide
+        let after = bars(narrow, last: [external.id: before.items])
+        #expect(after.narrow.focused)
+        #expect(after.wide.items.map(\.id) == before.items.map(\.id))
+        #expect(after.wide.item(.apple("wifi"))?.frame.minX == 2000)
+        #expect(after.wide.overflow == .none && after.wide.itemsComplete)
+        // Its menus cover still stops before the first of them.
+        #expect(after.wide.items.first?.frame.minX == 1877)
+    }
+
+    @Test func expandingTheNarrowBarsOverflowLeavesTheWideBarAlone() throws {
+        let before = bars(wide, last: [:]).wide
+        var open = narrow
+        open[0].identifier = "menu-bar-overflow-indicator-expanded"
+        open += [other("com.example.far", -1200, 36, on: builtIn), apple("wifi", -1100, 22, on: builtIn)]
+        let after = bars(open, last: [external.id: before.items]).wide
+        #expect(after.items.map(\.id) == before.items.map(\.id))
+        #expect(after.items.map(\.frame.minX) == before.items.map(\.frame.minX))
+    }
+
+    @Test func rememberedItemsMoveWithTheirNeighbours() throws {
+        let before = bars(wide, last: [:]).wide
+        // The tool grew by 10 pt since, so everything left of it moved over.
+        let grown = narrow.map { item in
+            var item = item
+            if item.owner == "com.example.tool" { item.frame = CGRect(x: -269, y: item.frame.minY, width: 44, height: 24) }
+            return item
+        }
+        let after = bars(grown, last: [external.id: before.items]).wide
+        #expect(after.item(.apple("wifi"))?.frame.minX == 1990)
+    }
+
+    @Test func theNarrowBarKeepsItsOwnOverflow() throws {
+        let before = bars(narrow, last: [:]).narrow
+        let after = bars(wide, last: [builtIn.id: before.items]).narrow
+        #expect(!after.focused && after.overflow == .collapsed)
+        #expect(after.item(.apple("wifi")) == nil)
+        #expect(after.items.map(\.id) == before.items.map(\.id))
+    }
+
+    @Test func aBarNeverReadIsNotTrustedNearItsNotchOrAsEmpty() throws {
+        // -640 is right of the notch (-645.5) but within the room overflow would need; on the
+        // wide bar that is 1920. The far item (1877) doesn't fit at all.
+        let first = bars(externalBar + [apple("wifi", 1920, 22)], last: [:]).narrow
+        #expect(first.item(.apple("wifi")) == nil)
+        #expect(first.items.first?.id.owner == "com.example.vpn")
+        // The other way round, the wide bar may show more than was listed: no cover over its
+        // "empty" part, and no widget there.
+        let titles = [(-1460.0, -1426.0), (-1427, -1300)].map { CGRect(x: $0.0, y: 163, width: $0.1 - $0.0, height: 33) }
+        let unknown = bars(narrow, last: [:], menus: titles).wide
+        #expect(!unknown.itemsComplete)
+        #expect(Plan.menusCover(unknown, theme: .nord) == nil)
+        #expect(Arrange.menusEnd(unknown, cover: nil, theme: .nord) == nil)
+    }
+
+    @Test func aReadThatCaughtTwoBarsIsTorn() {
+        let apple = CGRect(x: 10, y: 0, width: 34, height: 30)
+        let file = CGRect(x: 83, y: 0, width: 42, height: 30)
+        let moved = CGRect(x: -1427, y: 163, width: 80, height: 33)
+        #expect(!Layout.torn(items: externalBar.map(\.frame), menus: [apple, file], displays: displays))
+        #expect(Layout.torn(items: [], menus: [apple, moved], displays: displays))
+        #expect(Layout.torn(items: externalBar.map(\.frame), menus: [moved], displays: displays))
+        // An item parked below the bar on another display says nothing about focus.
+        let parked = CGRect(x: -500, y: 600, width: 30, height: 24)
+        #expect(!Layout.torn(items: [parked], menus: [apple], displays: displays))
+    }
+
+    @Test func aBarSlidingWithItsSpaceIsNotAway() {
+        let wide = CGRect(x: 0, y: 0, width: 1920, height: 1080), narrow = CGRect(x: 1920, y: 64, width: 1470, height: 956)
+        let other = CGRect(x: 1920, y: 64, width: 1470, height: 33)
+        func place(_ bars: [(CGFloat, CGFloat)]) -> Layout.BarPlace {
+            Layout.barPlace(of: wide, bars: bars.map { CGRect(x: $0.0, y: $0.1, width: 1920, height: 30) } + [other],
+                            displays: [wide, narrow])
+        }
+        #expect(place([(0, 0)]) == .home(dy: 0))
+        #expect(place([(0, -12)]) == .home(dy: -12))
+        #expect(place([(-2422, 0), (-438, 0), (1546, 0)]) == .passing)
+        #expect(place([]) == .away)
+        // A second display of the same size beside it is at home, not passing.
+        let twin = CGRect(x: 1920, y: 0, width: 1920, height: 1080)
+        #expect(Layout.barPlace(of: wide, bars: [CGRect(x: 1920, y: 0, width: 1920, height: 30)], displays: [wide, twin]) == .away)
+    }
+
+    @Test func anItemWhoseAppDroppedItIsForgotten() {
+        let before = bars(wide, last: [:]).wide
+        // The narrow bar lists everything it has (no overflow), so wifi is really gone.
+        let after = bars(Array(narrow.dropFirst()), last: [external.id: before.items]).wide
+        #expect(after.item(.apple("wifi")) == nil)
+    }
+}
+
+@Suite struct CutoutTests {
+    /// A picture 9 wide and 1 high from grey or coloured pixels.
+    func cut(_ row: [(UInt8, UInt8, UInt8)], ink: RGBA = RGBA(0x00FF00)) -> [[UInt8]] {
+        var pixels: [UInt8] = []
+        for pixel in row { pixels += [pixel.0, pixel.1, pixel.2, 255] }
+        Cutout.cut(&pixels, width: row.count, height: 1, ink: ink)
+        return stride(from: 0, to: pixels.count, by: 4).map { Array(pixels[$0..<$0 + 4]) }
+    }
+
+    @Test func theBarGoesAndPlainIconsTakeTheInk() {
+        let blue: (UInt8, UInt8, UInt8) = (70, 120, 200), white: (UInt8, UInt8, UInt8) = (255, 255, 255)
+        let out = cut([blue, blue, blue, white, white, blue, blue, blue, blue])
+        #expect(out[2] == [0, 0, 0, 0])
+        #expect(out[3] == [0, 255, 0, 255])
+        // Black icons, which the bar draws on a light wallpaper, take it too.
+        let light: (UInt8, UInt8, UInt8) = (230, 225, 220), black: (UInt8, UInt8, UInt8) = (0, 0, 0)
+        #expect(cut([light, light, light, black, light, light, light, light, light])[3] == [0, 255, 0, 255])
+    }
+
+    @Test func colouredPartsKeepTheirColour() {
+        let dark: (UInt8, UInt8, UInt8) = (40, 44, 52), red: (UInt8, UInt8, UInt8) = (255, 59, 48)
+        #expect(cut([dark, dark, dark, red, red, dark, dark, dark, dark])[3][0] > 240)
+        #expect(cut([dark, dark, dark, red, red, dark, dark, dark, dark])[3][1] < 90)
     }
 }
 

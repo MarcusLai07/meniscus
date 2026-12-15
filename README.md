@@ -9,7 +9,7 @@ Status: stage 1 of [the engine design](docs/ENGINE.md#6-stages) is written. That
 themed backdrop behind the real items, and one status pill over Battery, Control Center
 and Clock that opens a calendar, a battery curve and Notification Center. It first ran on
 the live bar on 2026-12-14; the stage list says what worked and what's still untried.
-Stage 2 is written but hasn't run on the live bar yet: the "⋯" button that collapses the
+Stage 2 ran on the live bar on 2026-12-15: the "⋯" button that collapses the
 app menus (2a), hiding chosen items under covers with a settings window to choose them
 (2b, 2c), a reveal bar below the bar with pictures of the hidden items (2d), and a first
 widget, microphone and camera lights, that sits in the first free gap after the menus and

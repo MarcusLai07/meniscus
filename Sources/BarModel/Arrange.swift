@@ -70,13 +70,16 @@ public enum Arrange {
     /// The spans of a bar that nothing uses, left to right, each kept `theme.gap` clear of
     /// what blocks it (4.4): the app menus up to `menusEnd` (the "⋯" button when they are
     /// covered), the notch, every item (hidden ones and what expanded overflow shows
-    /// included, 006 D), the pill, and the recording dot's place at the far right.
-    public static func freeSpans(_ snapshot: BarSnapshot, theme: Theme, menusEnd: CGFloat, pill: CGRect?) -> [ClosedRange<CGFloat>] {
+    /// included, 006 D), the pill, the recording dot's place at the far right, and `others`:
+    /// windows that other apps float over the bar.
+    public static func freeSpans(_ snapshot: BarSnapshot, theme: Theme, menusEnd: CGFloat, pill: CGRect?,
+                                 others: [CGRect] = []) -> [ClosedRange<CGFloat>] {
         let bar = snapshot.display.barRect
         var blocked: [ClosedRange<CGFloat>] = [bar.minX...menusEnd, (bar.maxX - recordingDot)...bar.maxX]
         if let notch = snapshot.display.notch { blocked.append(notch) }
         if let pill { blocked.append(pill.minX...pill.maxX) }
         blocked += snapshot.items.filter { onBar($0, bar) }.map { $0.frame.minX...$0.frame.maxX }
+        blocked += others.map { $0.intersection(bar) }.filter { !$0.isEmpty }.map { $0.minX...$0.maxX }
 
         var free: [ClosedRange<CGFloat>] = []
         var cursor = bar.minX
@@ -101,8 +104,10 @@ public enum Arrange {
 
     /// Where the menus end for widgets: after the "⋯" button when the menus are covered by
     /// plain bar (widgets may sit on it), after the cover when it is a pill, after the titles
-    /// when they show. Nil when this bar's menus are unknown: a widget there could sit on them.
+    /// when they show. Nil when this bar's menus or items aren't all known: a widget there
+    /// could sit on them.
     public static func menusEnd(_ snapshot: BarSnapshot, cover: MenusCover?, theme: Theme) -> CGFloat? {
+        guard snapshot.itemsComplete else { return nil }
         if let cover { return theme.opaqueBar ? cover.button.maxX : cover.rect.maxX }
         return snapshot.menus.map { $0.upperBound + theme.padding }
     }

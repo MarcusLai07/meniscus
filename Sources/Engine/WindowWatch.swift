@@ -12,6 +12,9 @@ public struct WindowState: Equatable {
     public var missionControl = false
     /// The processes with a menu open (a window at the pop-up menu layer, 101).
     public var menuOwners: Set<pid_t> = []
+    /// Windows other apps float over a bar, such as a now-playing island (seen live
+    /// 2026-12-15 at layer 26). Widgets stay clear of them, and our covers sit below them.
+    public var others: [CGRect] = []
 
     public init(bars: [CGRect] = [], missionControl: Bool = false, menuOwners: Set<pid_t> = []) {
         self.bars = bars
@@ -30,6 +33,8 @@ public final class WindowWatch {
     private var fast = false
     private var lastChange = Date.distantPast
     private var displayTops: [CGRect] = []
+    /// Left edges of the bars on screen that came in by sliding down.
+    private var slidIn: Set<CGFloat> = []
 
     public init() {}
 
@@ -51,6 +56,24 @@ public final class WindowWatch {
         queue.async { self.displayTops = displays }
     }
 
+    /// System Settings › Menu Bar › "Automatically hide and show the menu bar": Always, or at
+    /// least in full screen (its default), where a bar that slid in will slide out again.
+    private static func hides(always: Bool) -> Bool {
+        func value(_ key: String) -> Bool {
+            CFPreferencesCopyAppValue(key as CFString, kCFPreferencesAnyApplication) as? Bool ?? false
+        }
+        return always ? value("_HIHideMenuBar") : !value("AppleMenuBarVisibleInFullscreen")
+    }
+
+    /// Reads at once, on the main thread (0.3 ms): the last poll can be 200 ms old, and a
+    /// Space that has begun to slide since must not have our windows moved under it.
+    public func readNow() {
+        let next = Self.read()
+        guard next != state else { return }
+        state = next
+        onChange?(next)
+    }
+
     private func poll() {
         let next = Self.read()
         let changed = next != state
@@ -61,14 +84,18 @@ public final class WindowWatch {
                 self.onChange?(next)
             }
         }
-        // 5 Hz while idle; 60 Hz while a bar slides, just after a change, or while the
-        // pointer is at a display's top edge, where an auto-hidden bar appears.
+        // 5 Hz while idle; 60 Hz while a bar slides, just after a change, while the pointer is
+        // at a display's top edge, where an auto-hidden bar appears, and while one shows: it
+        // slides away with no warning, 100 ms after the pointer or a menu leaves it.
         let pointer = CGEvent(source: nil)?.location ?? .zero
         let atTop = displayTops.contains { pointer.x >= $0.minX && pointer.x <= $0.maxX && pointer.y - $0.minY < 6 }
         let sliding = next.bars.contains { bar in
             displayTops.contains { abs($0.minX - bar.minX) < 1 && bar.minY < $0.minY - 0.5 }
         }
-        let wantFast = atTop || sliding || Date().timeIntervalSince(lastChange) < 0.6
+        slidIn.formIntersection(next.bars.map(\.minX))
+        slidIn.formUnion(next.bars.filter { bar in displayTops.contains { abs($0.minX - bar.minX) < 1 && bar.minY < $0.minY - 0.5 } }.map(\.minX))
+        let leaves = Self.hides(always: true) ? !next.bars.isEmpty : !slidIn.isEmpty && Self.hides(always: false)
+        let wantFast = atTop || sliding || leaves || Date().timeIntervalSince(lastChange) < 0.6
         if wantFast != fast {
             fast = wantFast
             timer?.schedule(deadline: .now(), repeating: .milliseconds(wantFast ? 16 : 200), leeway: .milliseconds(wantFast ? 2 : 20))
@@ -79,6 +106,8 @@ public final class WindowWatch {
         let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]]) ?? []
         var state = WindowState()
+        var floating: [CGRect] = []
+        let own = ProcessInfo.processInfo.processIdentifier
         for window in list {
             let owner = window[kCGWindowOwnerName as String] as? String ?? ""
             let layer = window[kCGWindowLayer as String] as? Int ?? 0
@@ -92,8 +121,15 @@ public final class WindowWatch {
                 state.missionControl = true
             } else if layer == 101, let pid = window[kCGWindowOwnerPID as String] as? pid_t {
                 state.menuOwners.insert(pid)
+            } else if layer > 24, layer < 101, owner != "Window Server",
+                      window[kCGWindowOwnerPID as String] as? pid_t != own {
+                floating.append(bounds.integral)
             }
         }
+        // Over the bar itself, and not something as wide as a screen.
+        state.others = floating.filter { window in
+            state.bars.contains { $0.intersection(window).height > $0.height / 2 && window.width < $0.width / 2 }
+        }.sorted { $0.minX < $1.minX }
         state.bars.sort { $0.minX < $1.minX }
         return state
     }

@@ -72,7 +72,9 @@ final class AppMenusMenu: NSObject, NSMenuDelegate {
             item.state = entry.checked ? .on : .off
             // The mask matters even without a key: it tells an alternate from the entry it
             // replaces (MenuEntries.tidy).
-            item.keyEquivalent = entry.shortcut?.key ?? ""
+            // AppKit keeps the fn key for the system's own menu items, and would show "E" for fn-E.
+            let usable = entry.shortcut.map { !$0.modifiers.contains(.function) || $0.isFunctionKey } ?? false
+            item.keyEquivalent = usable ? entry.shortcut?.key ?? "" : ""
             item.keyEquivalentModifierMask = Self.flags(entry.modifiers)
             item.isAlternate = entry.alternate
             if entry.hasSubmenu {
@@ -115,7 +117,6 @@ final class AppMenusMenu: NSObject, NSMenuDelegate {
         if modifiers.contains(.shift) { flags.insert(.shift) }
         if modifiers.contains(.option) { flags.insert(.option) }
         if modifiers.contains(.control) { flags.insert(.control) }
-        if modifiers.contains(.function) { flags.insert(.function) }
         return flags
     }
 }

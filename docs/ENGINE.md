@@ -119,15 +119,25 @@ struct BarSnapshot { var time: Date; var display: DisplayInfo; var focused: Bool
 - **One bar at a time.** Accessibility reports positions for the display that has focus
   (005 A). For the others, `Layout` infers positions as the same distances from the right
   edge, which matched exactly on both displays. It marks them `.inferred`, and they are
-  corrected when that display next gets focus. Where a narrower bar runs out of room (the
-  notch, overflow), inferred positions are unreliable, and Surface draws nothing it can't
-  trust there.
+  corrected when that display next gets focus.
+- **Each bar has its own overflow** (stage 2 run). With focus on the notched bar,
+  Accessibility listed 8 items while the wide bar still showed 15 or more, and an opaque
+  cover hid the rest. So the observer remembers the items last read on each display. A bar
+  without focus shows those, moved along with the leftmost item both bars have, and keeps
+  its own overflow indicator. Items left of the read bar's indicator say nothing about
+  another bar. On a bar never read, items within 64 pt of the notch aren't trusted once
+  any item didn't fit, and while the read bar has overflow the snapshot is marked
+  incomplete (`itemsComplete`): no cover over its "empty" part, and no widget.
+- **Torn reads.** While focus moves between displays, one read can catch both bars (the
+  Apple menu on one, the other titles on the next). `Layout.torn` spots that, and the
+  observer drops the read and reads again after 50 ms, up to five times in a row.
 - **Menus are per display.** Each bar shows the menus of the app last active on its own
   display (seen in the stage 1 run: a chat app on one bar, Finder on the other). So the
   observer remembers the menus last read on each display and uses them while that display
   is without focus; only a display never read falls back to the focused bar's menus at
   the same distance from the left edge.
-- **Signals** (re-read at once and again at ~150 ms where menus matter): app
+- **Signals** (re-read at once and again at ~150 ms where menus matter; a full scan at
+  150 and 600 ms after an app activates, and after a click on a bar): app
   activation, focus moving to another display, active Space change, screen parameter
   change, `AXCreated` or `AXUIElementDestroyed` on an app or its extras bar, app launch
   and quit.
@@ -138,13 +148,24 @@ struct BarSnapshot { var time: Date; var display: DisplayInfo; var focused: Bool
 - **Window list poll** (0.3 ms a read, 005 E), a few times a second: Mission Control
   (`ExposeShieldWindow` from WindowManager), open menus of items, the recording dot, and
   with auto-hide on, the Window Server `Menubar` window (on screen only while the bar
-  shows; 100 Hz while it slides, 006 A).
+  shows; 60 Hz while it slides or may slide away, 006 A, 008 C).
+- **Where a bar is** (`Layout.barPlace`): home, away (hidden, or a full-screen Space without
+  one), or passing: sliding sideways with its Space (008 A). Surface leaves its windows alone
+  while a bar passes, because the system carries them, and reads the window list afresh before
+  every redraw so it never moves one after a slide has begun.
+- **Items that leave with the bar** (008 B). While a bar is away, what was last read stays, and
+  when one appears everything is read again at once and for the next second. An app that loses
+  its items at any other time is asked again at every read; its items stay put for 1.5 s,
+  unless the overflow explains it.
 - **Identity:** key by owner and AX identifier; where there is no identifier, by
   ordinal among that owner's items, kept stable by frame order. Recreated elements
   (seen at 60 s) must keep their `ItemID`.
 - **Overflow:** detect the indicator (`menu-bar-overflow-indicator` and `-expanded`
   from MenuBarAgent). While collapsed, items behind it are unknown; the snapshot says so
-  instead of pretending the list is complete. A press on the indicator reveals them in
+  instead of pretending the list is complete. An app whose items are all in there has no
+  extras bar at all, like an app without items, so one that ever had an item is always
+  asked, and the rest are asked again when the overflow or the focused display changes.
+  A press on the indicator reveals them in
   Accessibility, left of the notch (006 D).
 - **Capacity:** right area (notch edge to the screen edge) minus reserved space for the
   recording dot (28 pt at the far right, drawn above everything).
@@ -250,11 +271,10 @@ Proposal, from those results:
 - No code may wait on the main thread while our menu is open: AppKit's menu tracking holds
   it (007 G).
 
-Still untested: how the cover meets expanded overflow, which draws hidden items in the same
-area (006 D). Until that is tried, the cover steps back left of anything the expanded
-overflow reveals.
+The cover meets expanded overflow, which draws hidden items in the same area (006 D), by
+stepping back left of what it reveals (007 K).
 
-As built in 2a (not yet run live):
+As built in 2a (run live 2026-12-15, results in 6):
 
 - **The cover** starts at the app's own name and leaves the Apple menu. On a theme with an
   opaque bar it is plain bar up to the first item or the notch, so a longer menu never
@@ -333,8 +353,7 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
    Proposed build order, each part tried live before the next:
    - 2a. The "⋯" button (4.7): a cover over the app menus with our own menu from the
      tree. Its live run also covers E12's last question, the cover beside expanded
-     overflow. Written 2026-12-15, with `--menus` checked read-only against two apps; not
-     yet run on the live bar.
+     overflow. Written and run live 2026-12-15.
    - 2b. Wishes: which items are hidden, per `ItemID`, saved, with a small settings
      window. The process is `accessory` while that window is open.
    - 2c. Hiding by covering: covers over hidden items, drawn as part of the theme so the
@@ -344,7 +363,7 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
      in place.
    - 2e. Overflow as a blocker, and the blocker solver with a first widget slot.
 
-   As built (2b–2e written 2026-12-15, not yet run live):
+   As built (2b–2e written and run live 2026-12-15):
    - **Wishes** are a set of hidden `ItemID`s, saved as JSON under `wishes`. Battery,
      Control Center, Clock (under the pill) and the overflow indicator can't be hidden.
      Settings (from the right-click menu of the pill or any cover) lists the items on the
@@ -366,22 +385,63 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
      its cover when a menu has opened and closed, or after 4 s if none opened.
    - **The widget slot** (4.4): `Arrange.freeSpans` takes the menus' end (after "⋯" when
      the menus are under plain bar, after the cover pill on Classic, after the titles when
-     they show), the notch, every item on the bar (the overflow indicator and what expanded
-     overflow shows included, so overflow is a blocker like any item), the pill and the
-     recording dot's 28 pt. The widget takes the first gap after the menus that holds it
+     they show), windows other apps float over the bar, the notch, every item on the bar
+     (the overflow indicator and what expanded overflow shows included, so overflow is a
+     blocker like any item), the pill and the recording dot's 28 pt. The widget takes the first gap after the menus that holds it
      and animates there when that changes; with no such gap it hides rather than cover
      anything. Where a bar's menus were never read, it stays hidden. The first widget is
      the microphone and camera lights (SPEC 3.2), shown only while one is in use
      (`FLUID_LIGHTS=always` to see where it goes).
+   - **Layers.** Covers sit at 25, above the bar and below what other apps float over it (a
+     now-playing app's island window was at 26); the pill, the widget and the panels are at
+     26.
    - Not done in stage 2: order (needs drawn copies, stage 3); expanding the system's
-     overflow ourselves to list what it holds (D3: the system's own indicator stays);
-     covers on a display without focus are drawn from inferred positions, which matched
-     so far (D5).
+     overflow ourselves to list what it holds (D3: the system's own indicator stays).
    - Checked without the live bar: `swift test` (40 tests); `--plan` with two items
      wished hidden drew one cover over both, halfway into each neighbour's overlap, with
      the neighbours' shapes re-formed; `--pictures` cut 6 items from one capture in
      140 ms (the 6 others were in Menubar's own reveal bar, off our bar), each picture the
      right item; `--lights` read both devices idle.
+
+   Live run (2026-12-15, Menubar quit, two displays, test apps with short and long menus):
+   - **Worked as built:** the "⋯" menu on both bars, with submenus, shortcuts, checkmarks and
+     Option alternates; entries ran in the test app, also from the bar without focus, which
+     kept focus where it was. "Search Menus…" opened the real Help menu with its field. The
+     Control-F2 highlight followed. Hiding two Apple items from Settings gave one cover over
+     both on all six themes. The reveal bar opened one item's real menu from under the cover
+     and covered it again afterwards, with and without focus on that display; without, the
+     choice moved focus to that display, as a click on its bar does. The widget sat after
+     "⋯", stepped aside for a window floated over it, and hid when long menus left no gap.
+   - **Fixed during the run:** real items covered on a bar without focus, and covers over
+     nothing near the notch (each bar's own overflow, and torn reads, 4.1); items coming back
+     from overflow noticed after seconds (0.8 s to the cover's first move and 1.1 s to its
+     place with the first fix; not timed again after the last one); covers over another app's
+     island (layers, above; retried with a stand-in window); Settings handing focus to the wrong app when closed; Apple items
+     listed by their raw identifier; pictures carrying the wallpaper's colour, now cut out of
+     the bar and drawn in the theme's text colour where they have none (`Cutout`); fn
+     shortcuts, which AppKit keeps for its own menu items, now left out of our menu.
+   - **Known:** on Classic, switching to an app with longer menus shows its titles for about
+     40 ms before the cover grows. Opaque themes don't show them.
+
+   Second live run, the same day (008): Space switches, full screen, both auto-hide modes,
+   display changes, and the lights with a real microphone and camera.
+   - **Worked as built:** a display going away and coming back, the notched one becoming the
+     main one, a resolution change, and the lights.
+   - **Fixed during the run:** covers dropped halfway through a Space switch and faded out;
+     items missing from the backdrop for up to 10 s after entering full screen or revealing a
+     hidden bar; our windows trailing an auto-hidden bar by about 100 ms as it slid out;
+     panels closing as the pointer moved into them, because the bar had left; a cover drawn
+     first while its bar was hidden ignoring clicks (its button had kept an empty action).
+   - **Known:** on Classic, a Space whose app has longer menus shows the rest of its titles
+     until the slide lands. Entering full screen shows our windows for one frame before the
+     bar is there. The first reveal after launching with the bar hidden takes about 0.7 s to
+     draw the backdrop behind other apps' items; later ones have it from the start.
+   - **Idle cost:** 0.79 s of CPU in 90 s (0.9%) and 22 MB, on Classic with two items hidden
+     and the widget idle.
+   - **Not tried live:** widgets moving while a menu bar item grows, and a real unplugged
+     display.
+   - `swift test`: 51 tests, with the overflow, torn read, floating window, cut-out and Space
+     slide cases taken from the two runs.
 3. **Drawn copies.** Capture (one bar stream, cut into items), copies tile by tile with
    the real item as fallback, with the D4 choice.
 
@@ -400,4 +460,4 @@ inferred with room to spare. Decide after stage 1 shows how often this matters.
 | E9 | Mission Control, notch | 005 F, G |
 | E10 | Overflow with a full bar | Indicator readable, expand and collapse by press (006 D) |
 | E11 | Auto-hidden menu bar, Stage Manager | Hide and follow the slide (006 A); Stage Manager was on throughout (006 B) |
-| E12 | The "⋯" button: read and open the front app's menus from our tile, keyboard navigation, Help search, the cover beside expanded overflow (4.7) | All but the last answered (007). The cover beside expanded overflow needs Menubar quit |
+| E12 | The "⋯" button: read and open the front app's menus from our tile, keyboard navigation, Help search, the cover beside expanded overflow (4.7) | Answered (007). The cover steps back from expanded overflow (007 K) |

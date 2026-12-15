@@ -56,13 +56,15 @@ final class Surface {
         let backdropModel = BackdropModel()
         let pill = Tile(level: 26, clickThrough: false)
         let pillModel = PillModel()
-        let cover = Tile(level: 26, clickThrough: false)
+        /// Covers sit above the bar (24) but below what other apps float over it, which has
+        /// been seen at 26: a cover may hide the bar's own titles and items, nothing else.
+        let cover = Tile(level: 25, clickThrough: false)
         let coverModel = CoverModel()
         /// One cover per run of hidden items, reused in order.
         var hidden: [(tile: Tile, model: HiddenCoverModel)] = []
         var runs: [HiddenRun] = []
         /// The lights widget, above the covers: it may sit on the plain-bar menus cover.
-        let widget = Tile(level: 27, clickThrough: true)
+        let widget = Tile(level: 26, clickThrough: true)
         let lightsModel = LightsModel()
         var snapshot: BarSnapshot?
         var pillFrame: CGRect?
@@ -219,15 +221,20 @@ final class Surface {
             bar.snapshot = snapshot
 
             // The system's bar window says where this bar is. Without one, the bar is away.
-            let window = windows.bars.first {
-                abs($0.minX - display.frame.minX) < 1 && abs($0.width - display.frame.width) < 1
-            }
-            guard windowsKnown, !windows.missionControl, let window else {
-                bar.hide()
+            let barNow = Layout.barPlace(of: display.frame, bars: windows.bars, displays: snapshots.map(\.display.frame))
+            if windowsKnown, !windows.missionControl, barNow == .passing {
                 if panel.owner == display.id { panel.close() }
                 continue
             }
-            let dy = window.minY - display.frame.minY
+            var dy = -display.barHeight
+            var away = true
+            if windowsKnown, !windows.missionControl, case let .home(offset) = barNow { (dy, away) = (offset, false) }
+            for window in bar.windows { (window as? Tile)?.held = away }
+            if away {
+                // An auto-hidden bar leaves as soon as the pointer moves down into a panel, so
+                // an open panel stays: it closes on a click elsewhere, as it does with the bar.
+                if panel.owner == display.id, windows.missionControl { panel.close() }
+            }
             let sliding = dy < -0.5
 
             let run = Plan.statusRun(snapshot)
@@ -302,7 +309,8 @@ final class Surface {
         let display = snapshot.display.id
         for (index, run) in runs.enumerated() {
             if index == bar.hidden.count {
-                let tile = Tile(level: 26, clickThrough: false)
+                let tile = Tile(level: 25, clickThrough: false)
+                tile.held = bar.backdrop.held
                 let model = HiddenCoverModel()
                 tile.contentView = HostingView(rootView: HiddenCoverView(model: model))
                 model.act = bar.pillModel.act
@@ -332,7 +340,8 @@ final class Surface {
         if alwaysShowLights, !state.microphone, !state.camera { (state.microphone, state.camera) = (true, true) }
         guard state.microphone || state.camera, let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: theme),
               let rect = Arrange.place(width: LightsView.width(state),
-                                       in: Arrange.freeSpans(snapshot, theme: theme, menusEnd: menusEnd, pill: pill),
+                                       in: Arrange.freeSpans(snapshot, theme: theme, menusEnd: menusEnd, pill: pill,
+                                                             others: windows.others),
                                        snapshot: snapshot, theme: theme)
         else { return bar.widget.hide() }
         bar.lightsModel.apply(state)

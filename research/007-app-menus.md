@@ -97,11 +97,11 @@ the real entry through Accessibility. It popped up from the cover.
     hidden there, but `AXSelected` still says which title has it, and the menus still
     open below the cover, where they show.
 
-## I. Not run
+## I. Not run at first
 
 How the cover meets expanded overflow, which draws hidden items left of the notch beside
 the app menus (006 D). That needs a full bar on the notched display, which means quitting
-Menubar, and for the first run the built-in wasn't connected.
+Menubar, and for the first run the built-in wasn't connected. Tried in K.
 
 ## J. Reading one menu at a time (2026-12-15)
 
@@ -125,6 +125,19 @@ Electron app, neither in front (the screen was locked). Read-only.
   Entries with the same title ("Eject" three times) were alternates.
 - **Custom views** show up as entries without a role we can show: Finder's tag row in File
   is a radio group, buttons and an image.
+
+## K. Live, with the cover built (2026-12-15)
+
+Menubar quit, menubar-fluid running, focus on the notched bar, its overflow collapsed.
+
+- **Expanded overflow:** a click on the indicator drew 8 items left of the notch, from
+  x 2220, and the cover's right edge went from 2565 (the notch) to 2220 once a scan saw
+  them. Nothing overlapped after that. Collapsing it put the cover back.
+- **Reading a closed menu's entries wakes its app's menu code.** A test app's menu delegate
+  got `menuWillOpen` and `menuDidClose` when its children were read, with no menu on
+  screen. So reading one menu when it is shown (J) is also the more polite way.
+- **Two bars in one read:** right after focus moved between displays, the Apple menu's
+  frame was still on the old bar while the other titles were on the new one.
 
 ## What it means
 

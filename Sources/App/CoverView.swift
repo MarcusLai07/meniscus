@@ -45,7 +45,7 @@ struct CoverView: View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 CoverBackground(theme: theme, height: proxy.size.height)
-                    .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: model.act) }
+                    .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: { model.act($0) }) }
                 button(state)
                 if let highlight = state.highlight {
                     Text(highlight.title)
@@ -68,7 +68,7 @@ struct CoverView: View {
         let frame = state.button
         // On plain bar the button is a shape of its own, like the menus' shape it replaces.
         let rest: RGBA = theme.opaqueBar ? (theme.menusFill ?? theme.pillFill) : RGBA(0, alpha: 0)
-        return Button(action: model.open) {
+        return Button { model.open() } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13, weight: .bold))
                 .opacity(state.dimmed ? 0.55 : 1)

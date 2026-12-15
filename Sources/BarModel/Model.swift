@@ -132,15 +132,19 @@ public struct BarSnapshot: Hashable, Sendable {
     /// `.read` when the menus were read on this bar (now, or when it last had focus);
     /// `.inferred` when they are the focused bar's, carried over.
     public var menusSource: Source?
+    /// False when this bar may show items nobody has listed: the bar that was read keeps some
+    /// in its overflow, and this one was never read. Nothing may then cover "empty" bar.
+    public var itemsComplete: Bool
 
     public init(display: DisplayInfo, focused: Bool, items: [Item], menus: ClosedRange<CGFloat>?,
-                appMenus: ClosedRange<CGFloat>? = nil, menusSource: Source? = nil) {
+                appMenus: ClosedRange<CGFloat>? = nil, menusSource: Source? = nil, itemsComplete: Bool = true) {
         self.display = display
         self.focused = focused
         self.items = items.sorted { $0.frame.minX < $1.frame.minX }
         self.menus = menus
         self.appMenus = appMenus
         self.menusSource = menusSource ?? (menus == nil ? nil : .read)
+        self.itemsComplete = itemsComplete
     }
 
     public func item(_ kind: Kind) -> Item? { items.first { $0.kind == kind } }

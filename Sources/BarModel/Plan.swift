@@ -81,7 +81,8 @@ public enum Plan {
     ///
     /// On a theme with an opaque bar the cover is plain bar, so it takes all the room up to
     /// there: a longer menu never shows, even before it has been read. Otherwise it is a pill
-    /// sized to the titles, drawn only where they were read (D5).
+    /// sized to the titles, drawn only where they were read (D5). The same goes for an opaque
+    /// bar that may show items nobody listed: covering its "empty" part could hide them.
     public static func menusCover(_ snapshot: BarSnapshot, theme: Theme) -> MenusCover? {
         guard let app = snapshot.appMenus, let source = snapshot.menusSource else { return nil }
         let display = snapshot.display
@@ -93,7 +94,7 @@ public enum Plan {
             free = min(free, first.frame.minX - theme.padding - theme.gap)
         }
         var upper = free
-        if !theme.opaqueBar {
+        if !theme.opaqueBar || !snapshot.itemsComplete {
             guard source == .read else { return nil }
             upper = min(app.upperBound + theme.padding, free)
         }

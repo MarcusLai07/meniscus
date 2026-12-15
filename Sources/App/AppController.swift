@@ -80,6 +80,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
         observer.onChange = { [weak self] snapshots in
+            self?.windows.readNow()
             self?.surface.update(snapshots: snapshots)
             if self?.settings.isOpen == true { self?.refreshSettings() }
         }
@@ -115,7 +116,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         displays = Geometry.displays(barWindows: state.bars, previous: [])
         let theme = Theme.named(defaults.string(forKey: "theme"))
         func short(_ r: CGRect) -> String { "x \(Int(r.minX))–\(Int(r.maxX)) y \(Int(r.minY)) h \(Int(r.height))" }
-        print("theme \(theme.name); bar windows \(state.bars.map(short)); Mission Control \(state.missionControl)")
+        print("theme \(theme.name); bar windows \(state.bars.map(short)); Mission Control \(state.missionControl); others' windows on a bar \(state.others.map(short))")
         if let sample = BatteryRecorder.read() { print("battery \(sample.percent)% \(String(format: "%.1f", sample.watts)) W charging \(sample.charging)") }
         observer.onChange = { snapshots in
             for snapshot in snapshots {
@@ -137,9 +138,10 @@ final class AppController: NSObject, NSApplicationDelegate {
                 let pill = run.map { Plan.pillFrame(snapshot, run: $0, theme: theme) }
                 print("  pill \(pill.map(short) ?? "none") over \(run?.items.map { "\($0.kind)" } ?? [])")
                 print("  menus cover \(cover.map { "\(short($0.rect)) button \(short($0.button))" } ?? "none")")
+                if !snapshot.itemsComplete { print("  some of this bar's items are unknown: it was never read, and the other bar has overflow") }
                 print("  hidden: \(self.wishes.hidden.count) wished, covers \(runs.map { "\(short($0.rect)) over \($0.items.count)" })")
                 if let end = Arrange.menusEnd(snapshot, cover: cover, theme: theme) {
-                    let free = Arrange.freeSpans(snapshot, theme: theme, menusEnd: end, pill: pill)
+                    let free = Arrange.freeSpans(snapshot, theme: theme, menusEnd: end, pill: pill, others: state.others)
                     print("  free after the menus \(free.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" })")
                     let slot = Arrange.place(width: LightsView.width(LightsState(microphone: true, camera: true)),
                                              in: free, snapshot: snapshot, theme: theme)
@@ -198,7 +200,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             let items = focused.items.filter(Wishes.canHide)
             let frames = Dictionary(items.map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
             let start = Date()
-            Capture.pictures(of: frames, on: focused.display) { pictures in
+            Capture.pictures(of: frames, on: focused.display, ink: RGBA(0xFFFFFF)) { pictures in
                 print("display \(focused.display.id): \(pictures.count) of \(items.count) items pictured in "
                     + "\(Int(Date().timeIntervalSince(start) * 1000)) ms")
                 for (index, item) in items.enumerated() {
@@ -237,6 +239,9 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func windowsChanged(_ state: WindowState) {
         surface.update(windows: state)
+        let frames = displays.map(\.frame)
+        let shown = displays.filter { Layout.barPlace(of: $0.frame, bars: state.bars, displays: frames) != .away }
+        observer.update(barsShown: Set(shown.map(\.id)), of: Set(displays.map(\.id)))
         // A menu of the front app opened: its title is highlighted, maybe under our cover.
         if let front = observer.frontBar?.pid, state.menuOwners.contains(front), !menuOwners.contains(front) {
             watchSelection()
@@ -331,7 +336,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         surface.showReveal(entries, on: snapshot, under: run.rect, press: press)
         let frames = Dictionary(items.map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
-        Capture.pictures(of: frames, on: snapshot.display) { [weak self] pictures in
+        Capture.pictures(of: frames, on: snapshot.display, ink: surface.theme.text) { [weak self] pictures in
             guard let self, !pictures.isEmpty, self.surface.revealOpen == id else { return }
             let pictured = entries.map { entry -> RevealEntry in
                 var entry = entry
@@ -367,11 +372,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         surface.uncover(pending.id, false)
     }
 
+    /// Apple's items give no title of their own, only an identifier.
+    private static let appleNames = [
+        "now-playing": "Now Playing", "wifi": "Wi-Fi", "focusmode": "Focus", "airdrop": "AirDrop",
+        "screenmirroring": "Screen Mirroring", "keyboardbrightness": "Keyboard Brightness",
+    ]
+
     /// An item's app name, and its own title when that says more.
     private func name(of item: Item) -> (app: String, detail: String, joined: String) {
         let app = NSRunningApplication(processIdentifier: item.pid)?.localizedName ?? item.id.owner
         if case let .apple(name) = item.kind {
-            let title = item.title.isEmpty ? name : item.title
+            let title = item.title.isEmpty ? Self.appleNames[name] ?? name.capitalized : item.title
             return (title, "Apple", title)
         }
         let detail = item.title == app ? "" : item.title
@@ -431,7 +442,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard capture, let focused = ordered.first(where: \.focused) else { return }
         let frames = Dictionary(focused.items.filter(Wishes.canHide).map { ($0.id, $0.frame) },
                                 uniquingKeysWith: { first, _ in first })
-        Capture.pictures(of: frames, on: focused.display) { [weak self] pictures in
+        // White, for the dark plate behind each picture in the list.
+        Capture.pictures(of: frames, on: focused.display, ink: RGBA(0xFFFFFF)) { [weak self] pictures in
             guard let self, !pictures.isEmpty, self.settings.isOpen else { return }
             self.settingsPictures = pictures
             self.refreshSettings()

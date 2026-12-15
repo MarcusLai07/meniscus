@@ -75,7 +75,7 @@ struct PillView: View {
                     .strokeBorder(Color(theme.pillStroke ?? RGBA(0, alpha: 0)), lineWidth: 1)
             )
             .contentShape(Rectangle())
-            .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: model.act) }
+            .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: { model.act($0) }) }
         }
         .animation(Motion.spring, value: state)
     }

@@ -38,15 +38,43 @@ public final class Observer {
     // Owned by `queue`.
     private let queue = DispatchQueue(label: "menubar-fluid.observer", qos: .userInitiated)
     private var known: [Known] = []
+    /// Apps with no items, asked again only now and then. An app whose items all went into
+    /// the system's overflow looks the same, so one that ever had an item stays out of it.
     private var withoutExtras: Set<pid_t> = []
+    private var hadItems: Set<pid_t> = []
+    /// Apps that had items and now have none: in the overflow, or taken off the bar for a
+    /// moment while a full-screen Space opens (seen live 2026-12-15). Every read asks them,
+    /// and with no overflow to explain it their items stay where they were for `holdLost`.
+    private var lost: [pid_t: Date] = [:]
+    private static let holdLost: TimeInterval = 1.5
+    /// While a bar is hidden, only Apple's items exist (seen live: 7 of 16): the others stay
+    /// as last read until `holdLost` after every bar is back.
+    private var barsAway = false
+    private var barsBack = Date.distantPast
+    /// Apps that never had an item were last asked while a bar was hidden, so ask them again.
+    private var askedWhileAway = false
+    /// What the next full scan compares itself with, to know when those apps are worth
+    /// asking again at once: another bar, or another overflow, may show their items.
+    private var lastOverflow = OverflowState.none
+    private var lastFocus: UInt32?
+    private var recheckNext = false
+    /// Reads in a row that caught two bars at once.
+    private var tornReads = 0
+    /// Where the front app's menus ended, and how many more reads should be full ones since
+    /// that changed: shorter menus let items back out of the overflow.
+    private var lastMenusEnd: CGFloat = 0
+    private var settling = 0
     private var fullScans = 0
     private var displays: [DisplayInfo] = []
     /// The menus last read on each display: each bar keeps showing the menus of the app last
     /// active on it (Layout).
     private var lastMenus: [UInt32: MenuSpans] = [:]
     private var lastBars: [UInt32: MenuBarRead] = [:]
+    /// The items last read on each display: each bar has its own overflow (Layout).
+    private var lastItems: [UInt32: [Item]] = [:]
 
     // Owned by the main thread.
+    private var barsShown: Set<UInt32>?
     private var inFlight = 0
     private var owedFull = false
     private var delayed: DispatchWorkItem?
@@ -67,7 +95,9 @@ public final class Observer {
         // The front app's menus settle about 150 ms after a switch (research 002).
         on(NSWorkspace.didActivateApplicationNotification) { [weak self] _ in
             self?.refresh()
-            self?.refresh(after: 0.15)
+            self?.refresh(full: true, after: 0.15)
+            // The system moves items in or out of its overflow to fit the new app's menus.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self?.refresh(full: true) }
         }
         on(NSWorkspace.didLaunchApplicationNotification) { [weak self] note in
             if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
@@ -78,9 +108,13 @@ public final class Observer {
         }
         on(NSWorkspace.didTerminateApplicationNotification) { [weak self] _ in self?.refresh(full: true) }
         on(NSWorkspace.activeSpaceDidChangeNotification) { [weak self] _ in self?.refresh() }
-        // A click on another display moves focus there; nothing announces it.
+        // A click on another display moves focus there; nothing announces it. One on a bar
+        // may expand or collapse the overflow.
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
-            self?.refresh(after: 0.15)
+            let point = NSEvent.mouseLocation
+            let onBar = NSScreen.screens.contains { $0.frame.contains(point) && point.y > $0.frame.maxY - 40 }
+            self?.refresh(full: onBar, after: 0.15)
+            if onBar { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.refresh(full: true) } }
         }
         timers.append(Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() })
         timers.append(Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh(full: true) })
@@ -101,6 +135,7 @@ public final class Observer {
             self.displays = displays
             self.lastMenus = [:]
             self.lastBars = [:]
+            self.lastItems = [:]
         }
         refresh(full: true)
     }
@@ -119,6 +154,24 @@ public final class Observer {
         }
         delayed = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Which displays show their bar now. A bar that appears brings its items back.
+    public func update(barsShown: Set<UInt32>, of all: Set<UInt32>) {
+        guard barsShown != self.barsShown else { return }
+        let appeared = !barsShown.subtracting(self.barsShown ?? all).isEmpty
+        self.barsShown = barsShown
+        let away = !barsShown.isSuperset(of: all)
+        queue.async {
+            if self.barsAway, !away { self.barsBack = Date() }
+            self.barsAway = away
+            if appeared, self.askedWhileAway { self.recheckNext = true }
+        }
+        guard appeared else { return }
+        refresh(full: true)
+        for delay in [0.15, 0.4, 1.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.refresh(full: true) }
+        }
     }
 
     private func forget(_ pid: pid_t) {
@@ -144,6 +197,13 @@ public final class Observer {
             let result = self.scan(full: full, apps: apps, front: front)
             DispatchQueue.main.async {
                 self.inFlight -= 1
+                guard let result else { return self.refresh(full: true, after: 0.05) }
+                if result.again { self.refresh(full: true) }
+                if result.lost {
+                    for delay in [0.3, 1.0, Self.holdLost + 0.1] {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.refresh() }
+                    }
+                }
                 self.elements = result.elements
                 self.frontBar = result.front
                 self.menuBars = result.bars
@@ -158,14 +218,30 @@ public final class Observer {
     // MARK: On the queue
 
     private func scan(full: Bool, apps: [(pid: pid_t, owner: String)], front: pid_t?)
-        -> (snapshots: [BarSnapshot], elements: [ItemID: AXUIElement], front: MenuBarRead?, bars: [UInt32: MenuBarRead])
+        -> (snapshots: [BarSnapshot], elements: [ItemID: AXUIElement], front: MenuBarRead?,
+            bars: [UInt32: MenuBarRead], again: Bool, lost: Bool)?
     {
+        let bar = front.map { MenuBarRead(pid: $0, titles: MenuReader.titles(pid: $0)) }
+        // Titles the bar has no room for are zero wide; they stay in our menu but not in spans.
+        let menus = bar?.titles.map(\.frame).filter { $0.width > 0 } ?? []
+        let menusEnd = menus.map(\.maxX).max() ?? lastMenusEnd
+        let menusMoved = abs(menusEnd - lastMenusEnd) > 1
+        if menusMoved { settling = 2 }
+        lastMenusEnd = menusEnd
+
         var entries: [Found] = []
-        var needFull = full || known.isEmpty
+        var needFull = full || known.isEmpty || settling > 0
+        settling = max(settling - 1, 0)
+        let alive = Set(apps.map(\.pid))
         if !needFull {
-            let alive = Set(apps.map(\.pid))
             for entry in known {
                 guard alive.contains(entry.found.raw.pid), let frame = axFrame(entry.found.element) else {
+                    needFull = true
+                    break
+                }
+                // The overflow indicator keeps its element and changes its name.
+                if case .overflow = Identity.kind(of: entry.id),
+                   Self.identifier(entry.found) != entry.found.raw.identifier {
                     needFull = true
                     break
                 }
@@ -173,40 +249,89 @@ public final class Observer {
                 found.raw.frame = frame
                 entries.append(found)
             }
+            if lost.contains(where: { alive.contains($0.key) && Self.extras(of: $0.key) != nil }) { needFull = true }
         }
-        if needFull { entries = fullScan(apps) }
+        let lostBefore = Set(lost.keys)
+        if needFull {
+            entries = fullScan(apps)
+            let overflowed = Self.overflow(in: entries) != .none
+            let held = lost.filter { pid, since in
+                guard alive.contains(pid) else { return false }
+                if barsAway { return true }
+                if since < barsBack { return Date().timeIntervalSince(barsBack) < Self.holdLost }
+                return !overflowed && Date().timeIntervalSince(since) < Self.holdLost
+            }
+            entries += known.map(\.found).filter { held[$0.raw.pid] != nil }
+        }
+        // Focus is moving: say nothing and read again, unless that keeps happening.
+        if tornReads < 5, Layout.torn(items: entries.map(\.raw.frame), menus: menus, displays: displays) {
+            tornReads += 1
+            return nil
+        }
+        tornReads = 0
+        // Asking every app takes about 270 ms, so this read goes out first.
+        let overflow = Self.overflow(in: entries)
+        let focus = Layout.focusedDisplay(items: entries.map(\.raw.frame), menus: menus, displays: displays)?.id
+        let again = overflow != lastOverflow || focus != lastFocus || (menusMoved && overflow != .none)
+        if again { recheckNext = true }
+        (lastOverflow, lastFocus) = (overflow, focus)
 
         let ids = Identity.assign(entries.map(\.raw), displays: displays)
         known = zip(ids, entries).map { Known(id: $0, found: $1) }
-        let bar = front.map { MenuBarRead(pid: $0, titles: MenuReader.titles(pid: $0)) }
-        // Titles the bar has no room for are zero wide; they stay in our menu but not in spans.
-        let menus = bar?.titles.map(\.frame).filter { $0.width > 0 } ?? []
         if let read = Layout.readMenus(menus, displays: displays) {
             lastMenus[read.display] = read.spans
             lastBars[read.display] = bar
         }
         let snapshots = Layout.snapshots(items: known.map { (id: $0.id, raw: $0.found.raw) }, menus: menus,
-                                         displays: displays, remembered: lastMenus)
+                                         displays: displays, remembered: lastMenus,
+                                         lastItems: lastItems.mapValues { $0.filter { alive.contains($0.pid) } })
+        if let focused = snapshots.first(where: \.focused) { lastItems[focused.display.id] = focused.items }
         var elements: [ItemID: AXUIElement] = [:]
         for entry in known { elements[entry.id] = entry.found.press }
-        return (snapshots, elements, bar, lastBars)
+        return (snapshots, elements, bar, lastBars, again, !Set(lost.keys).isSubset(of: lostBefore))
     }
 
+    private static func extras(of pid: pid_t) -> AXUIElement? {
+        let element = AXUIElementCreateApplication(pid)
+        // One slow app must not hold up the bar (research 005 E).
+        AXUIElementSetMessagingTimeout(element, 0.25)
+        return axElement(element, "AXExtrasMenuBar")
+    }
+
+    private static func identifier(_ found: Found) -> String? {
+        [found.press, found.element].compactMap { axString($0, kAXIdentifierAttribute as String) }.first { !$0.isEmpty }
+    }
+
+    private static func overflow(in entries: [Found]) -> OverflowState {
+        for entry in entries {
+            let id = ItemID(owner: entry.raw.owner, key: entry.raw.identifier ?? "")
+            if case let .overflow(expanded) = Identity.kind(of: id) { return expanded ? .expanded : .collapsed }
+        }
+        return .none
+    }
 
     private func fullScan(_ apps: [(pid: pid_t, owner: String)]) -> [Found] {
         fullScans += 1
         // Apps without an extras bar are asked again once a minute, in case they add one.
-        let recheck = fullScans % 6 == 0
+        let recheck = recheckNext || fullScans % 6 == 0
+        askedWhileAway = barsAway && !recheckNext && (askedWhileAway || fullScans == 1)
+        recheckNext = false
         withoutExtras.formIntersection(apps.map(\.pid))
+        hadItems.formIntersection(apps.map(\.pid))
+        let running = Set(apps.map(\.pid))
+        lost = lost.filter { running.contains($0.key) }
         var out: [Found] = []
         for app in apps where recheck || !withoutExtras.contains(app.pid) {
-            let element = AXUIElementCreateApplication(app.pid)
-            // One slow app must not hold up the bar (research 005 E).
-            AXUIElementSetMessagingTimeout(element, 0.25)
-            guard let extras = axElement(element, "AXExtrasMenuBar") else {
-                withoutExtras.insert(app.pid)
+            guard let extras = Self.extras(of: app.pid) else {
+                if !hadItems.contains(app.pid) {
+                    withoutExtras.insert(app.pid)
+                } else if lost[app.pid] == nil {
+                    lost[app.pid] = Date()
+                }
                 continue
             }
+            hadItems.insert(app.pid)
+            lost[app.pid] = nil
             withoutExtras.remove(app.pid)
             for child in axChildren(extras) {
                 AXUIElementSetMessagingTimeout(child, 0.25)

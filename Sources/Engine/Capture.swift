@@ -17,9 +17,10 @@ public enum Capture {
         _ = CGRequestScreenCaptureAccess()
     }
 
-    /// One picture of `display`'s bar, cut into the given frames (global, top-left origin).
-    /// Calls back on the main thread, with nothing when it isn't allowed or fails.
-    public static func pictures(of frames: [ItemID: CGRect], on display: DisplayInfo,
+    /// One picture of `display`'s bar, cut into the given frames (global, top-left origin)
+    /// without the bar behind them; plain icons are drawn in `ink`. Calls back on the main
+    /// thread, with nothing when it isn't allowed or fails.
+    public static func pictures(of frames: [ItemID: CGRect], on display: DisplayInfo, ink: RGBA,
                                 completion: @escaping ([ItemID: CGImage]) -> Void)
     {
         guard allowed, !frames.isEmpty else { return completion([:]) }
@@ -45,7 +46,7 @@ public enum Capture {
                         guard !local.isEmpty else { continue }
                         let pixels = CGRect(x: local.minX * scale, y: local.minY * scale,
                                             width: local.width * scale, height: local.height * scale).integral
-                        if let piece = image.cropping(to: pixels) { out[id] = piece }
+                        if let piece = image.cropping(to: pixels) { out[id] = cutOut(piece, ink: ink) ?? piece }
                     }
                 }
             } catch {
@@ -53,6 +54,22 @@ public enum Capture {
             }
             let result = out
             await MainActor.run { completion(result) }
+        }
+    }
+
+    private static func cutOut(_ image: CGImage, ink: RGBA) -> CGImage? {
+        let (width, height) = (image.width, image.height)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        return pixels.withUnsafeMutableBytes { buffer -> CGImage? in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            var copy = [UInt8](buffer)
+            Cutout.cut(&copy, width: width, height: height, ink: ink)
+            buffer.copyBytes(from: copy)
+            return context.makeImage()
         }
     }
 }

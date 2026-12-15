@@ -101,6 +101,8 @@ struct SettingsView: View {
 final class SettingsWindow: NSObject, NSWindowDelegate {
     let model = SettingsModel()
     private var window: NSWindow?
+    /// The app to give focus back to: going background-only again would leave it to chance.
+    private var previous: NSRunningApplication?
     var onClose: () -> Void = {}
 
     var isOpen: Bool { window != nil }
@@ -116,6 +118,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             window.center()
             self.window = window
         }
+        let front = NSWorkspace.shared.frontmostApplication
+        if front != .current { previous = front }
         // A background-only process can't own a usable window (3).
         NSApp.setActivationPolicy(.accessory)
         NSApp.activate()
@@ -124,6 +128,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         window = nil
+        if let previous, !previous.isTerminated {
+            NSApp.yieldActivation(to: previous)
+            previous.activate(from: .current)
+        }
+        previous = nil
         NSApp.setActivationPolicy(.prohibited)
         onClose()
     }

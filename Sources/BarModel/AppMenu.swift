@@ -25,6 +25,11 @@ public struct MenuShortcut: Hashable, Sendable {
         self.modifiers = modifiers
     }
 
+    /// True for F1, the arrows, Home and the like: AppKit's private-use characters.
+    public var isFunctionKey: Bool {
+        key.unicodeScalars.first.map { (0xF700...0xF8FF).contains($0.value) } ?? false
+    }
+
     /// From `AXMenuItemCmdChar`, `AXMenuItemCmdGlyph` and `AXMenuItemCmdModifiers`. The
     /// modifier bits are Accessibility's (shift 1, option 2, control 4, no command 8); 16 is
     /// the fn key, which the header doesn't list but 007 saw on fn-E and fn-F.

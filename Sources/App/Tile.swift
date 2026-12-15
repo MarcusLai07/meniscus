@@ -18,6 +18,8 @@ final class Tile: NSPanel {
         ignoresMouseEvents = clickThrough
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
+        // Panels fade in and out by default, which would lag behind the bar.
+        animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         // Every Space change moves our windows; putting each back from its own screen
         // notification holds (research 005 D).
@@ -54,8 +56,14 @@ final class Tile: NSPanel {
         }
     }
 
+    /// Kept off screen while its bar is hidden, with its contents up to date, so it comes
+    /// back drawn.
+    var held = false {
+        didSet { if held { hide() } }
+    }
+
     func show() {
-        if !isVisible { orderFrontRegardless() }
+        if !isVisible, !held { orderFrontRegardless() }
     }
 
     func hide() {

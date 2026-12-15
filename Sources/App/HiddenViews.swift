@@ -34,7 +34,7 @@ struct HiddenCoverView: View {
     var body: some View {
         let state = model.state
         let theme = state.theme
-        Button(action: model.reveal) {
+        Button { model.reveal() } label: {
             GeometryReader { proxy in
                 ZStack {
                     CoverBackground(theme: theme, height: proxy.size.height)
@@ -48,7 +48,7 @@ struct HiddenCoverView: View {
         }
         .buttonStyle(.plain)
         .help("Hidden items")
-        .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: model.act) }
+        .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: { model.act($0) }) }
         .animation(Motion.spring, value: state)
     }
 }

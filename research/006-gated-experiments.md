@@ -14,7 +14,8 @@ to Never afterwards (`0` and `1`, as before).
 - While the bar is hidden it is gone on **both** displays. **Our tiles stay floating at the
   top**, covers and backdrops alike, over the wallpaper and windows.
 - When it slides in, items draw over our backdrop as usual.
-- Accessibility does not change: the Clock reports `y 0` whether the bar is hidden or shown.
+- Accessibility does not change for the Clock: it reports `y 0` whether the bar is hidden or
+  shown. (Other apps' items do go away while it is hidden: 008 B.)
   `NSScreen.visibleFrame` doesn't change either (top gap 0 on the external, 32 on the
   built-in).
 - The signal is the Window Server's `Menubar` window: on screen only while the bar shows.
