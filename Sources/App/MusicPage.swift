@@ -25,20 +25,37 @@ final class MusicPage: NSObject {
     /// The page's process ended by itself.
     var onCrash: () -> Void = {}
 
+    /// Runs before every page we ask for.
+    var prepare: () async -> Void = {}
+    /// The site is going to Google's sign-in, or signing out. True stops it there.
+    var onSignIn: (URL) -> Bool = { _ in false }
+    var onSignOut: () -> Bool = { false }
+    /// A page of the site has loaded.
+    var onShown: () -> Void = {}
+
     /// For checks: a silent page in a session that is thrown away.
     let trial: Bool
+    /// How loud that silent page really is, 0 to 1: the equalizer's check needs a trace of sound.
+    private let trialLevel: Double
     private(set) var web: WKWebView?
     /// A song has been loaded, so Play can simply play.
     private(set) var hasMedia = false
     /// Where to go once the song asked for starts.
     private var pending: Resume?
     private var wantsSearch = false
+    /// The song the page was opened for, and how far it got.
+    private var opened: Resume?
     private var theme: Theme = .classic
+    private lazy var trialStore = WKWebsiteDataStore.nonPersistent()
+
+    private var loading: Task<Void, Never>?
 
     var isLoaded: Bool { web != nil }
+    var isOnItsWay: Bool { loading != nil || web?.isLoading == true }
 
-    init(trial: Bool) {
+    init(trial: Bool, trialLevel: Double = 0) {
         self.trial = trial
+        self.trialLevel = trialLevel
         super.init()
         holder.wantsLayer = true
     }
@@ -47,14 +64,32 @@ final class MusicPage: NSObject {
 
     func openHome() {
         onTrouble(nil)
-        loadedWeb().load(URLRequest(url: MusicSite.home))
+        opened = nil
+        open(MusicSite.home)
+    }
+
+    func open(_ url: URL) {
+        let web = loadedWeb()
+        loading?.cancel()
+        loading = Task {
+            await prepare()
+            guard !Task.isCancelled, self.web === web else { return }
+            loading = nil
+            web.load(URLRequest(url: url))
+        }
     }
 
     /// Loads a remembered song; it starts by itself, and then goes to where it was.
     func open(_ resume: Resume) {
         onTrouble(nil)
         pending = resume
-        loadedWeb().load(URLRequest(url: MusicSite.watch(video: resume.video, list: resume.list)))
+        opened = resume
+        open(MusicSite.watch(video: resume.video, list: resume.list))
+    }
+
+    /// Loads the same thing once more, as after the sign-in was renewed.
+    func again() {
+        if let opened { open(opened) } else { openHome() }
     }
 
     /// Ends the page's process and frees its memory. The sign-in stays in the web data store.
@@ -66,6 +101,8 @@ final class MusicPage: NSObject {
         web.stopLoading()
         web.removeFromSuperview()
         self.web = nil
+        loading?.cancel()
+        loading = nil
         hasMedia = false
         pending = nil
         wantsSearch = false
@@ -74,19 +111,20 @@ final class MusicPage: NSObject {
     private func loadedWeb() -> WKWebView {
         if let web { return web }
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = trial ? .nonPersistent() : .default()
+        configuration.websiteDataStore = trial ? trialStore : .default()
         configuration.mediaTypesRequiringUserActionForPlayback = []
         // The usual way for an app to say its web view is Safari's engine; without it the site
         // serves a page for unknown browsers.
         configuration.applicationNameForUserAgent = "Version/27.0 Safari/605.1.15"
         let content = configuration.userContentController
         if trial {
-            content.addUserScript(WKUserScript(source: Script.silence, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            content.addUserScript(WKUserScript(source: Script.silence(trialLevel), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         content.addUserScript(WKUserScript(source: Script.noPasskeys, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         // In a world of its own: the site can't see the script or reach its handler.
         content.addUserScript(WKUserScript(source: Script.listen, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
         content.add(self, contentWorld: .defaultClient, name: "music")
+        if let noRenewing { content.add(noRenewing) }
 
         let web = ClickableWebView(frame: holder.bounds, configuration: configuration)
         web.autoresizingMask = [.width, .height]
@@ -96,6 +134,70 @@ final class MusicPage: NSObject {
         holder.addSubview(web)
         self.web = web
         return web
+    }
+
+    // MARK: Volume
+
+    /// The player's own volume, 0 to 1. The site keeps every song about as loud as the next within it.
+    func volume() async -> Double? {
+        (await value(Script.volume, in: .page) as? NSNumber).map { min(max($0.doubleValue / 100, 0), 1) }
+    }
+
+    func setVolume(_ volume: Double) {
+        Task { _ = await value(Script.setVolume, ["to": (volume * 100).rounded()], in: .page) }
+    }
+
+    // MARK: Signing in
+
+    private var store: WKWebsiteDataStore { web?.configuration.websiteDataStore ?? (trial ? trialStore : .default()) }
+
+    /// A copied sign-in is the browser's: only the browser may renew or end it. Were we to renew it,
+    /// YouTube could take the browser's own for an old one and sign it out.
+    private var noRenewing: WKContentRuleList?
+
+    /// Call before the page loads with a copied sign-in. False if renewing couldn't be blocked.
+    func keepFromRenewing() async -> Bool {
+        guard noRenewing == nil else { return true }
+        let blocked = [#"accounts\\.youtube\\.com/RotateCookies"#, #"accounts\\.google\\.com/RotateCookies"#,
+                       #"[a-z]+\\.youtube\\.com/logout"#, #"accounts\\.google\\.com/Logout"#]
+        let rule = "[" + blocked.map { #"{"trigger":{"url-filter":"^https://\#($0)"},"action":{"type":"block"}}"# }.joined(separator: ",") + "]"
+        noRenewing = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "no-renewing", encodedContentRuleList: rule)
+        guard let noRenewing else { return false }
+        web?.configuration.userContentController.add(noRenewing)
+        return true
+    }
+
+    /// For a sign-in of our own.
+    func allowRenewing() {
+        if let noRenewing { web?.configuration.userContentController.remove(noRenewing) }
+        noRenewing = nil
+    }
+
+    func cookies() async -> [HTTPCookie] {
+        await store.httpCookieStore.allCookies().filter { $0.domain == BrowserCookies.host && BrowserCookies.isSignIn($0.name) }
+    }
+
+    /// Puts a copied sign-in in place of the one there is, without a moment between.
+    func take(_ cookies: [BrowserCookie]) async {
+        let names = Set(cookies.map(\.name))
+        for cookie in cookies.compactMap(\.http) { await store.httpCookieStore.setCookie(cookie) }
+        for old in await self.cookies() where !names.contains(old.name) { await store.httpCookieStore.deleteCookie(old) }
+    }
+
+    func forgetSignIn() async {
+        for cookie in await cookies() { await store.httpCookieStore.deleteCookie(cookie) }
+    }
+
+    /// Whether the site takes us as signed in. Nil while no page of its own is there.
+    func isSignedIn() async -> Bool? {
+        guard MusicSite.isMusic(web?.url) else { return nil }
+        return await value(Script.signedIn, in: .page) as? Bool
+    }
+
+    /// The same, asked again without loading the page anew.
+    func isStillSignedIn() async -> Bool? {
+        guard MusicSite.isMusic(web?.url) else { return nil }
+        return await value(Script.stillSignedIn) as? Bool
     }
 
     // MARK: Commands
@@ -115,7 +217,7 @@ final class MusicPage: NSObject {
     /// Opens the site's search box with the cursor in it, now or once the page has loaded.
     func search() {
         wantsSearch = true
-        if let web, !web.isLoading { openSearch() }
+        if isLoaded, !isOnItsWay { openSearch() }
     }
 
     private func openSearch() {
@@ -189,6 +291,7 @@ extension MusicPage: WKScriptMessageHandler {
         } else if report.ad {
             report.position = 0
         }
+        if pending == nil, !report.ad, length > 0 { opened?.position = report.position }
         onReport(report)
     }
 }
@@ -197,8 +300,10 @@ extension MusicPage: WKScriptMessageHandler {
 
 extension MusicPage: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = action.request.url, MusicSite.isSignOut(url), onSignOut() { return decisionHandler(.cancel) }
         // A frame inside the page is the site's business, and a new window is asked for below.
         guard action.targetFrame?.isMainFrame == true, let url = action.request.url else { return decisionHandler(.allow) }
+        if MusicSite.isSignIn(url), onSignIn(url) { return decisionHandler(.cancel) }
         if MusicSite.staysInside(url) { return decisionHandler(.allow) }
         decisionHandler(.cancel)
         if action.navigationType == .linkActivated { openOutside(url) } else { print("music: a page on \(url.host() ?? "?") was not opened") }
@@ -226,6 +331,7 @@ extension MusicPage: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         restyle()
         openSearch()
+        if MusicSite.isMusic(webView.url) { onShown() }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
@@ -271,16 +377,18 @@ private enum Script {
     }
     """
 
-    /// Keeps every media element silent, whatever the page sets.
-    static let silence = """
+    /// Keeps every media element at one level, zero for silence, whatever the page sets.
+    static func silence(_ level: Double) -> String {
+    """
     (() => {
       const p = HTMLMediaElement.prototype, d = Object.getOwnPropertyDescriptor(p, 'volume');
       Object.defineProperty(p, 'volume', { configurable: true, get() { return this.__wanted ?? 1; },
-        set(v) { this.__wanted = v; d.set.call(this, 0); } });
+        set(v) { this.__wanted = v; d.set.call(this, \(level)); } });
       for (const name of ['loadstart', 'loadedmetadata', 'play', 'playing'])
-        document.addEventListener(name, (e) => { if (e.target instanceof HTMLMediaElement) d.set.call(e.target, 0); }, true);
+        document.addEventListener(name, (e) => { if (e.target instanceof HTMLMediaElement) d.set.call(e.target, \(level)); }, true);
     })();
     """
+    }
 
     static let style = """
     let s = document.getElementById('fluid-theme');
@@ -296,11 +404,22 @@ private enum Script {
         "const all = [...document.querySelectorAll('ytmusic-app .\(name)')]; (all.find((b) => b.offsetWidth > 0) ?? all[0])?.click();"
     }
 
+    /// Asks the site afresh, as the next page would.
+    static let stillSignedIn = """
+    const page = await (await fetch('https://music.youtube.com/', { credentials: 'include', cache: 'no-store' })).text();
+    return /"LOGGED_IN":\\s*(true|false)/.exec(page)?.[1] === 'true';
+    """
+
+    static let signedIn = "return window.ytcfg?.get?.('LOGGED_IN') ?? null;"
+
     static let search = """
     const box = document.querySelector('ytmusic-search-box');
     box?.querySelector('button, yt-icon-button, .search-icon')?.click();
     box?.querySelector('input')?.focus();
     """
+
+    static let volume = "return document.getElementById('movie_player')?.getVolume?.() ?? null;"
+    static let setVolume = "const p = document.getElementById('movie_player'); if (to > 0) p?.unMute?.(); p?.setVolume?.(to);"
 
     static let identity = """
     const d = document.getElementById('movie_player')?.getVideoData?.();

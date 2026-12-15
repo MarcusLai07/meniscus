@@ -57,6 +57,11 @@ swift run menubar-fluid         # on the live bar; quit with Ctrl-C or the right
                                 #   items). FLUID_LIGHTS=always shows the lights widget.
 swift run menubar-fluid --music [card|pill]  # only the YouTube Music player (docs/MUSIC.md), beside
                                 #   another menu bar manager: draws nothing on the bar
+swift run menubar-fluid --music check-sign-in 45  # copy the browser's YouTube sign-in into a
+                                #   throwaway session, watch it for 45 minutes, sign out there
+scripts/app.sh                  # pack it as a signed app, .build/app/menubar-fluid.app. macOS
+                                #   then counts its sound as its own, and the equalizer needs it:
+                                #   open .build/app/menubar-fluid.app --args --music card
 swift run menubar-fluid --music check DIR    # it walks through both looks by itself, silent and signed
                                 #   out, and saves pictures of its own window
 swift test                      # the pure model's tests

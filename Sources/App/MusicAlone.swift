@@ -3,6 +3,13 @@
 //
 // `--music check DIR`: walks through both looks by itself, silent, signed out, in a session and
 // with preferences that are thrown away. Prints what it saw and saves pictures of our own window.
+// `--music check-sign-in [minutes]`: copies the sign-in from the default browser into a session that
+// is thrown away, asks the site every half minute whether it still takes it, then signs out again.
+//
+// `--music check-sound DIR`, in the packed app (scripts/app.sh): plays a song at a fiftieth of its
+// loudness until the equalizer takes over, which then plays nothing, and compares what goes in
+// with what would come out. Then the volume.
+//
 // FLUID_MUSIC_TRIAL=1 gives the other modes the same silent, throwaway session to click around in.
 
 import AppKit
@@ -18,17 +25,21 @@ enum MusicAlone {
     private static var preferences: UserDefaults = .standard
 
     static func start(_ arguments: [String], defaults: UserDefaults) {
-        let checking = arguments.first == "check"
+        let checking = arguments.first == "check", signingIn = arguments.first == "check-sign-in", sounding = arguments.first == "check-sound"
         let name = "com.marcuslai.menubar-fluid.check"
-        let trial = checking || ProcessInfo.processInfo.environment["FLUID_MUSIC_TRIAL"] == "1"
+        let trial = checking || signingIn || sounding || ProcessInfo.processInfo.environment["FLUID_MUSIC_TRIAL"] == "1"
         let store = trial ? UserDefaults(suiteName: name) ?? defaults : defaults
         if trial { store.removePersistentDomain(forName: name) }
-        let music = Music(defaults: store, trial: trial, sleepAfter: checking ? 6 : 600)
+        let music = Music(defaults: store, trial: trial, trialLevel: sounding ? 0.02 : 0, sleepAfter: checking ? 6 : signingIn ? 1e6 : 600)
         self.music = music
         preferences = defaults
         music.model.hasSettings = false
         music.theme = Theme.named(defaults.string(forKey: "theme"))
         music.onPill = { placePill(music) }
+        music.onOpen = {
+            guard let tile = pill, let display = mainDisplay() else { return }
+            music.toggle(under: tile.target, on: display)
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 music.stop()
@@ -38,6 +49,20 @@ enum MusicAlone {
         if checking {
             Task {
                 await check(music, folder: URL(fileURLWithPath: arguments.dropFirst().first ?? "."))
+                NSApp.terminate(nil)
+            }
+            return
+        }
+        if sounding {
+            Task {
+                await checkSound(music, folder: URL(fileURLWithPath: arguments.dropFirst().first ?? "."))
+                NSApp.terminate(nil)
+            }
+            return
+        }
+        if signingIn {
+            Task {
+                await checkSignIn(music, minutes: arguments.dropFirst().first.flatMap(Double.init) ?? 0)
                 NSApp.terminate(nil)
             }
             return
@@ -70,7 +95,122 @@ enum MusicAlone {
         tile.show()
     }
 
-    // MARK: The check
+    // MARK: The checks
+
+    private static func checkSound(_ music: Music, folder: URL) async {
+        let begin = Date(), shaper = music.sound.shaper
+        func log(_ text: String) { print(String(format: "%5.1f s  ", Date().timeIntervalSince(begin)) + text) }
+        func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
+        func picture(_ name: String) {
+            guard let view = music.window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
+        }
+        func set(_ gains: [Double], on: Bool = true) { music.model.act(.equalizer(Equalizer(on: on, gains: gains))) }
+        log("possible: \(SoundShaper.isPossible)")
+        music.look = .card
+        await wait(0.5)
+        picture("card")
+        music.model.act(.sound)
+        set(Equalizer.presets[1].gains)
+        await wait(1)
+        log("sound panel: frame \(music.window.frame.size), page loaded \(music.page.isLoaded), nothing plays, so: \(shaper.state)")
+        picture("sound")
+        music.theme = .phosphor
+        await wait(0.5)
+        picture("sound-phosphor")
+        music.model.act(.fold)
+        await wait(1)
+        log("closed: frame \(music.window.frame.size)")
+        music.window.orderOut(nil)
+        music.page.open(Resume(song: Song(title: "", artist: "", length: 0), video: "dQw4w9WgXcQ", list: "RDAMVMdQw4w9WgXcQ", position: 60))
+        var last = shaper.state
+        func until(_ seconds: Double, _ done: () -> Bool) async -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                if shaper.state != last { last = shaper.state; log("  now \(last)") }
+                if done() { return true }
+                await wait(0.1)
+            }
+            return false
+        }
+        log("plays: \(await until(30) { music.model.playback.playing })")
+        guard await until(300, { shaper.state == .shaping }) else { return log("the equalizer never took over: \(shaper.state)") }
+        _ = await until(90) { !music.model.playback.ad && music.model.playback.song != nil }
+        func compare(_ name: String) async {
+            await wait(1.5)
+            _ = shaper.levels()
+            await wait(4)
+            guard let (heard, played, rate) = shaper.levels() else { return log("\(name): nothing") }
+            log(String(format: "%@: loudest in %.5f, out %.5f, %+.1f dB, at %.0f Hz", name, heard, played, 20 * log10(played / heard), rate))
+        }
+        set([-0.2])
+        await compare("next to nothing changed")
+        set(Array(repeating: -12, count: 10))
+        await compare("every band at -12")
+        set([-12, -12, -12, -12, -12, -12, 0, 0, 0, 0])
+        await compare("low half at -12")
+        set(Equalizer.presets[1].gains)
+        await compare("Bass")
+        music.model.act(.toggle)
+        log("paused: gives the sound back \(await until(15) { shaper.state == .off })")
+        music.model.act(.toggle)
+        log("plays again: takes over \(await until(15) { shaper.state == .shaping })")
+        set(Equalizer.presets[1].gains, on: false)
+        log("equalizer off: \(shaper.state)")
+        music.model.act(.volume(0.3))
+        await wait(1)
+        log("volume 30%: the site's is \(await music.page.volume() ?? -1)")
+        let title = music.model.playback.song?.title
+        music.model.act(.next)
+        _ = await until(60) { music.model.playback.song?.title != title && music.model.playback.playing && !music.model.playback.ad }
+        await wait(2)
+        log("another song \(music.model.playback.song?.title != title): the site's is \(await music.page.volume() ?? -1)")
+        log("done")
+    }
+
+    private static func checkSignIn(_ music: Music, minutes: Double) async {
+        let begin = Date()
+        func log(_ text: String) {
+            print(Date().formatted(date: .omitted, time: .standard) + String(format: "  %5.1f min  ", Date().timeIntervalSince(begin) / 60) + text)
+        }
+        func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
+        guard let browser = SignInBrowser.standard else { return log("the default browser isn't one we can copy from") }
+        music.look = .card
+        music.model.act(.browse)
+        await wait(5)
+        music.model.act(.signIn)
+        await wait(2)
+        let offered = music.model.signIn?.profiles ?? []
+        log("\(browser.name): \(offered.count) profiles signed in to YouTube, the page signed in: \(await music.page.isSignedIn() ?? false)")
+        guard let profile = offered.first(where: { $0.id == "Default" }) ?? offered.first else { return }
+        log("macOS gives the key without asking: \(browser.keyWithoutAsking() != nil)")
+        music.model.act(.signInCopy(profile.id))
+        while music.model.signIn?.copying == true { await wait(0.5) }
+        log("copied, signed in: \(await music.page.isSignedIn() ?? false), \(music.model.signIn?.trouble ?? "no trouble")")
+        guard music.model.signIn == nil else { return }
+        music.model.act(.fold)
+        await wait(1)
+        music.window.orderOut(nil)
+        var asked = 0, yes = 0, before: Bool?, seen = 0
+        while Date().timeIntervalSince(begin) < minutes * 60 {
+            await wait(30)
+            let now = await music.page.isStillSignedIn(), renewals = music.account.renewals
+            asked += 1
+            if now == true { yes += 1 }
+            if now != before || renewals != seen || asked % 60 == 0 {
+                log("signed in: \(now.map(String.init) ?? "no answer"), renewals taken over \(renewals), yes \(yes) of \(asked) times")
+            }
+            before = now
+            seen = renewals
+        }
+        let names = Set(await music.page.cookies().map(\.name))
+        music.model.act(.signOut)
+        await wait(6)
+        log("signed out here: page signed in \(await music.page.isSignedIn() ?? false), cookies left \(await music.page.cookies().count) of \(names.count), "
+            + "\(browser.name) still signed in \(browser.signedIn().contains(profile))")
+        log("done: yes \(yes) of \(asked) times, renewals \(music.account.renewals)")
+    }
 
     private static func check(_ music: Music, folder: URL) async {
         let begin = Date()

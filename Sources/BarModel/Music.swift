@@ -110,6 +110,27 @@ public enum MusicSite {
         return parts.url ?? home
     }
 
+    /// Google's sign-in page, leading back to the player. The site's own link is used when there is one.
+    public static let signIn: URL = {
+        var back = URLComponents(string: "https://www.youtube.com/signin")!
+        back.queryItems = [URLQueryItem(name: "action_handle_signin", value: "true"), URLQueryItem(name: "next", value: home.absoluteString)]
+        var parts = URLComponents(string: "https://accounts.google.com/ServiceLogin")!
+        parts.queryItems = [URLQueryItem(name: "service", value: "youtube"), URLQueryItem(name: "continue", value: back.string)]
+        return parts.url ?? home
+    }()
+
+    /// Google's sign-in, in any country.
+    public static func isSignIn(_ url: URL) -> Bool {
+        guard url.scheme == "https", let host = url.host()?.lowercased() else { return false }
+        return (host == "accounts.google.com" || isCountrySignIn(host)) && !isSignOut(url)
+    }
+
+    /// Addresses that end the sign-in itself, everywhere it is used.
+    public static func isSignOut(_ url: URL) -> Bool {
+        guard let host = url.host()?.lowercased(), url.path().lowercased().hasPrefix("/logout") else { return false }
+        return host == "youtube.com" || host.hasSuffix(".youtube.com") || host.hasPrefix("accounts.google.")
+    }
+
     /// True for the player itself.
     public static func isMusic(_ url: URL?) -> Bool {
         url?.scheme == "https" && url?.host()?.lowercased() == "music.youtube.com"

@@ -4,6 +4,7 @@
 
 import AppKit
 import BarModel
+import Combine
 import Engine
 import SwiftUI
 
@@ -13,9 +14,11 @@ final class MusicWindow: NSPanel {
     private let box = FlippedView()
     private let header: HostingView<MusicView>
     private let site = FlippedView()
+    private let over: HostingView<MusicOverView>
 
     init(model: MusicModel) {
         header = HostingView(rootView: MusicView(model: model))
+        over = HostingView(rootView: MusicOverView(model: model))
         super.init(contentRect: CGRect(origin: .zero, size: MusicSize.card), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
         isOpaque = false
@@ -33,6 +36,9 @@ final class MusicWindow: NSPanel {
         header.autoresizingMask = [.width]
         box.addSubview(header)
         box.addSubview(site)
+        over.sizingOptions = []
+        over.isHidden = true
+        box.addSubview(over)
         split(browsing: false)
     }
 
@@ -45,7 +51,11 @@ final class MusicWindow: NSPanel {
         let height = browsing ? MusicSize.strip : MusicSize.card.height
         header.frame = CGRect(x: 0, y: 0, width: box.bounds.width, height: height)
         site.frame = CGRect(x: 0, y: height, width: MusicSize.open.width, height: MusicSize.open.height)
+        over.frame = site.frame
     }
+
+    /// Signing in, or the sound, over the site: nothing on it can be clicked meanwhile.
+    func cover(_ shown: Bool) { over.isHidden = !shown }
 
     func take(_ page: NSView) { site.addSubview(page) }
 
@@ -53,6 +63,14 @@ final class MusicWindow: NSPanel {
         box.layer?.cornerRadius = theme.radius
         box.layer?.backgroundColor = NSColor(theme.panelFill).cgColor
         box.layer?.borderColor = NSColor(theme.pillStroke ?? RGBA(0xFFFFFF, alpha: 0.1)).cgColor
+    }
+}
+
+struct MusicOverView: View {
+    @ObservedObject var model: MusicModel
+
+    var body: some View {
+        if model.signIn != nil { SignInView(model: model) } else if model.soundShown { SoundView(model: model) }
     }
 }
 
@@ -66,10 +84,17 @@ final class Music {
     var onSettings: () -> Void = {}
     /// The song, its cover or the look changed: the bar lays the pill out again.
     var onPill: () -> Void = {}
+    /// Open the panel under the pill, wherever that is.
+    var onOpen: () -> Void = {}
 
     private let defaults: UserDefaults
     let page: MusicPage
     let window: MusicWindow
+    let account: MusicSignIn
+    let sound: MusicSound
+    private var covering: AnyCancellable?
+    /// Opened for the sound alone: smaller, and without loading the site.
+    private var soundOnly = false
     /// Holds the page while nobody browses: on screen, so it isn't slowed down, but 1×1 and clear.
     private let parking = Tile(level: Int(CGWindowLevelForKey(.desktopWindow)), clickThrough: true)
     private var last: Resume? { didSet { save() } }
@@ -84,10 +109,12 @@ final class Music {
     private var anchor: (pill: CGRect, display: DisplayInfo)?
     private var observers: [NSObjectProtocol] = []
 
-    init(defaults: UserDefaults, trial: Bool = false, sleepAfter: TimeInterval = 600) {
+    init(defaults: UserDefaults, trial: Bool = false, trialLevel: Double = 0, sleepAfter: TimeInterval = 600) {
         self.defaults = defaults
-        page = MusicPage(trial: trial)
+        page = MusicPage(trial: trial, trialLevel: trialLevel)
         window = MusicWindow(model: model)
+        account = MusicSignIn(defaults: defaults, page: page, model: model)
+        sound = MusicSound(defaults: defaults, page: page, model: model)
         sleep = MusicSleep(after: sleepAfter)
         func read<T: Decodable>(_ key: String) -> T? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
         place = read("musicPlace")
@@ -96,6 +123,8 @@ final class Music {
         page.holder.frame = CGRect(x: 0, y: 0, width: MusicSize.open.width, height: MusicSize.open.height - MusicSize.strip)
         parking.contentView = NSView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         parking.alphaValue = 0
+        covering = model.$signIn.combineLatest(model.$soundShown).map { $0 != nil || $1 }.removeDuplicates()
+            .sink { [weak self] shown in self?.window.cover(shown) }
         page.onReport = { [weak self] in self?.heard($0) }
         page.onTrouble = { [weak self] text in
             self?.model.trouble = text
@@ -156,6 +185,8 @@ final class Music {
     func stop() {
         remember()
         sleepTimer?.invalidate()
+        account.stop()
+        sound.stop()
         if let outside { NSEvent.removeMonitor(outside) }
         page.unload()
     }
@@ -190,6 +221,21 @@ final class Music {
             page.unload()
             model.awake = false
             page.openHome()
+        case .sound: model.soundShown ? closeSound() : openSound()
+        case .soundClose: closeSound()
+        case let .volume(volume): sound.set(volume: volume)
+        case let .equalizer(equalizer): sound.set(equalizer)
+        case .soundPermission:
+            if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(pane) }
+        case .signIn:
+            if soundOnly { fold(animated: false) }
+            if look == .pill, !model.browsing { onOpen() } else { browse() }
+            if model.browsing { account.offer() }
+        case let .signInCopy(profile): account.copy(from: profile)
+        case .signInBrowser: account.openBrowser()
+        case .signInHere: account.signInHere()
+        case .signInCancel: account.cancel()
+        case .signOut: _ = account.signOut()
         case .settings: onSettings()
         case .quit: NSApp.terminate(nil)
         }
@@ -239,6 +285,8 @@ final class Music {
         if report.playing { stopLoading(); model.trouble = nil }
         if next.song?.cover != before.song?.cover { loadCover(next.song?.cover) }
         if next.song?.title != before.song?.title { onPill() }
+        if next.song?.title != before.song?.title || !before.playing, report.playing { sound.songChanged() }
+        sound.follow()
         if !report.ad, next.song?.title != last?.song.title || before.playing != report.playing { remember() }
         noteIdle()
     }
@@ -302,6 +350,7 @@ final class Music {
             last = kept
         }
         page.unload()
+        sound.stop()
         parking.hide()
         stopLoading()
         model.playback = now
@@ -330,10 +379,26 @@ final class Music {
         }
     }
 
+    private func openSound() {
+        if model.browsing { return model.soundShown = true }
+        guard look != .off else { return }
+        soundOnly = true
+        model.soundShown = true
+        if look == .pill, anchor == nil { onOpen() } else { browse() }
+        if !model.browsing { (soundOnly, model.soundShown) = (false, false) }
+    }
+
+    private func closeSound() {
+        if soundOnly { return fold() }
+        model.soundShown = false
+    }
+
     private func browse() {
+        // From the sound alone to the whole site.
+        if model.browsing, soundOnly { fold(animated: false) }
         guard !model.browsing, look != .off else { return }
         if look == .pill, anchor == nil { return }
-        if !page.isLoaded { page.openHome() }
+        if !page.isLoaded, !soundOnly { page.openHome() }
         model.browsing = true
         window.split(browsing: true)
         window.take(page.holder)
@@ -354,7 +419,11 @@ final class Music {
             }
             // Global monitors only see clicks that go to other apps, never ours.
             outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                MainActor.assumeIsolated { self?.fold() }
+                MainActor.assumeIsolated {
+                    // Signing in happens elsewhere: in the browser, and in macOS's question.
+                    guard let self, self.model.signIn == nil else { return }
+                    self.fold()
+                }
             }
         } else {
             window.orderFrontRegardless()
@@ -365,7 +434,10 @@ final class Music {
 
     func fold(animated: Bool = true) {
         guard model.browsing else { return }
+        account.cancel()
         model.browsing = false
+        model.soundShown = false
+        soundOnly = false
         if let outside { NSEvent.removeMonitor(outside) }
         outside = nil
         window.hasShadow = false
@@ -374,7 +446,7 @@ final class Music {
             window.split(browsing: false)
             settle(animated: animated) { [weak self] in
                 guard let self, !self.model.browsing else { return }
-                self.park()
+                if self.page.isLoaded { self.park() }
                 self.lower()
                 // Ordering out is what gives the keyboard back to the app in front.
                 if wasKey { self.window.orderOut(nil); self.window.orderFrontRegardless() }
@@ -387,7 +459,7 @@ final class Music {
             }, completionHandler: { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, !self.model.browsing else { return }
-                    self.park()
+                    if self.page.isLoaded { self.park() }
                     if self.look != .card { self.window.orderOut(nil) }
                     self.window.alphaValue = 1
                 }
@@ -423,7 +495,7 @@ final class Music {
     private func settle(animated: Bool, done: @escaping () -> Void = {}) {
         guard look == .card, let (screen, place) = home() else { return done() }
         let usable = Geometry.global(screen.visibleFrame)
-        var size = model.browsing ? MusicSize.open : MusicSize.card
+        var size = model.browsing ? openSize : MusicSize.card
         size.height = min(size.height, usable.height - 16)
         if model.browsing { fit(size.height) }
         let frame = Geometry.appKit(CardPlace.frame(x: place.x, y: place.y, size: size, display: Geometry.global(screen.frame), usable: usable))
@@ -445,6 +517,7 @@ final class Music {
 
     /// The page fills the window under our strip, so its own bar at the bottom stays in view.
     private func fit(_ height: CGFloat) {
+        guard !soundOnly else { return }
         page.holder.frame = CGRect(x: 0, y: 0, width: MusicSize.open.width, height: height - MusicSize.strip)
     }
 
@@ -461,11 +534,13 @@ final class Music {
         return CFUUIDCreateString(nil, id) as String
     }
 
+    private var openSize: CGSize { soundOnly ? MusicSize.sound : MusicSize.open }
+
     private func panelFrame() -> CGRect {
         guard let anchor else { return .zero }
         let display = anchor.display.frame
         let top = anchor.display.barRect.maxY + 6
-        let size = CGSize(width: MusicSize.open.width, height: min(MusicSize.open.height, display.maxY - top - 16))
+        let size = CGSize(width: openSize.width, height: min(openSize.height, display.maxY - top - 16))
         let x = min(max(anchor.pill.minX, display.minX + 6), display.maxX - size.width - 6)
         return CGRect(x: x.rounded(), y: max(top, anchor.pill.maxY + 4), width: size.width, height: size.height)
     }

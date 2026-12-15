@@ -8,6 +8,23 @@ import Testing
 private let start = Date(timeIntervalSince1970: 1_000_000)
 private let song = Song(title: "Song", artist: "Artist", length: 200)
 
+@Suite struct SignInAddressTests {
+    @Test func knowsGooglesPagesAndTheWaysOut() {
+        func url(_ text: String) -> URL { URL(string: text)! }
+        #expect(MusicSite.isSignIn(MusicSite.signIn) && MusicSite.staysInside(MusicSite.signIn))
+        // The way back survives as one value inside the other.
+        let back = URLComponents(url: MusicSite.signIn, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "continue" }?.value
+        #expect(back.flatMap { URLComponents(string: $0)?.queryItems?.last?.value } == "https://music.youtube.com/")
+        #expect(MusicSite.isSignIn(url("https://accounts.google.com.my/ServiceLogin")))
+        #expect(!MusicSite.isSignIn(url("https://accounts.google.example.com/ServiceLogin")))
+        #expect(!MusicSite.isSignIn(url("http://accounts.google.com/ServiceLogin")) && !MusicSite.isSignIn(MusicSite.home))
+        #expect(MusicSite.isSignOut(url("https://music.youtube.com/logout?next=x")))
+        #expect(MusicSite.isSignOut(url("https://www.youtube.com/logout")) && MusicSite.isSignOut(url("https://accounts.google.com/Logout")))
+        #expect(!MusicSite.isSignIn(url("https://accounts.google.com/Logout")))
+        #expect(!MusicSite.isSignOut(MusicSite.home) && !MusicSite.isSignOut(url("https://example.com/logout")))
+    }
+}
+
 @Suite struct PlaybackTests {
     @Test func movesOnlyWhilePlayingAndStopsAtTheEnd() {
         let playing = Playback(song: song, playing: true, position: 10, at: start)

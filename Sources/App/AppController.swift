@@ -6,7 +6,9 @@ import Engine
 
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
-    private let defaults = UserDefaults(suiteName: "com.marcuslai.menubar-fluid") ?? .standard
+    /// The same file either way: as an app it is our own, which can't be opened as a suite.
+    private let defaults = Bundle.main.bundleIdentifier == "com.marcuslai.menubar-fluid"
+        ? .standard : UserDefaults(suiteName: "com.marcuslai.menubar-fluid") ?? .standard
     private let observer = Observer()
     private let windows = WindowWatch()
     private lazy var actuator = Actuator(observer: observer)
@@ -92,6 +94,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.surface.closePanel()
             self?.music?.toggle(under: pill, on: snapshot.display)
         }
+        music.onOpen = { [weak self] in self?.openMusicAtPointer() }
         surface.onMusicMoved = { [weak self] snapshot, pill in self?.music?.follow(pill, on: snapshot.display) }
         music.look = musicLook
         privacy.onChange = { [weak self] state in self?.surface.update(lights: state) }
@@ -372,6 +375,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard let anchor = surface.musicAnchor(on: snapshot.display.id), !music.model.browsing else { return }
         surface.closePanel()
         music.toggle(under: anchor, on: snapshot.display)
+    }
+
+    /// For a menu that doesn't know its bar: the one the pointer is on.
+    private func openMusicAtPointer() {
+        let pointer = Geometry.global(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
+        guard let snapshot = observer.snapshots.first(where: { $0.display.frame.contains(pointer) }) ?? observer.snapshots.first else { return }
+        openMusic(on: snapshot)
     }
 
     /// Opens our menu of the app's menus under the "⋯" button (4.7). A bar without focus shows

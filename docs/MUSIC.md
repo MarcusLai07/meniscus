@@ -1,7 +1,7 @@
 # YouTube Music: design
 
 Status: round 1 (§4) is written. It was tried signed out, beside Menubar and on the real bar. Signing
-in is still to be tried.
+in by copying the browser's sign-in is written too, and was tried in a throwaway session.
 
 Decided 2026-12-15: widgets are designed fresh, with new code and new looks. Menubar's are a
 reference for what they do and what went wrong, and no code is copied from them, which leaves
@@ -32,7 +32,13 @@ the site changes.
 | `MusicPage` | `App` | The one web view: loads it, unloads it, passes commands, listens to standard media events, lays the theme over the site. |
 | `MusicView`, `MusicPillView` | `App/MusicViews.swift` | Our drawing: the card, the strip above the site, the pill. |
 | `Music`, `MusicWindow` | `App/Music.swift` | Runs it: one window that is the card on the desktop, or the panel under the pill. |
-| `MusicAlone` | `App` | `--music`, and the self-check. |
+| `BrowserCookies` | `BarModel` | Opens a Chromium browser's cookie values, and knows which ones are the sign-in. Pure, tested. |
+| `SignInBrowser` | `Engine` | Reads the default browser's profiles, cookies and key. Never writes there. |
+| `MusicSignIn`, `SignInView` | `App/MusicSignIn.swift` | The choice, the copy, taking over renewals, signing out. |
+| `Equalizer`, `Biquad` | `BarModel` | Ten bands, the presets, and the filters they make, turned down so nothing gets louder than it was. Pure, tested. |
+| `SoundShaper` | `Engine` | Takes the sound of our own WebKit helper, filters it and plays it. |
+| `MusicSound`, `SoundView` | `App/MusicSound.swift` | The volume, the equalizer, and their panel. |
+| `MusicAlone` | `App` | `--music`, and the self-checks. |
 
 How it behaves:
 
@@ -52,9 +58,39 @@ How it behaves:
 The site's own markup is used for three things only: next and previous, the search box, and the playing
 song's id. All are in `Script` in `MusicPage.swift`.
 
-**Sign-in** happens on Google's own page, in the player, typed by the person. The app doesn't read
-other browsers' cookies. Passkeys are hidden from Google's page, since the app can't use them. If Google
-refuses the web view, sign-in needs another design and Marcus decides which.
+**Sign-in** is copied from the person's default browser, decided by Marcus 2026-12-15. A plain
+redirect can't do it: signing in over there signs in only that browser, and macOS shares no web session
+with an app's own page. The site's Sign in button, or the right-click menu, shows the profiles that are signed
+in to YouTube. Choosing one copies it. "Use another account" opens Google's page in the browser, and the list here
+follows. Only Ardia is known so far (`SignInBrowser.known`); with any other default browser, or by choice,
+Google's page opens in the player and the person types there. Google may refuse that, and passkeys don't work in it.
+
+- **Only YouTube's own sign-in is read**: about 15 cookies. None of Google's, which open the whole account,
+  and none of other sites.
+- **macOS asks before it gives out the key** to the browser's cookies, and only after a profile was chosen.
+  The key stays in memory. Values are never printed, and end up only in the player's own web store.
+- **The browser stays in charge.** It renews its sign-in every ten minutes or so while YouTube is open in it,
+  and the older copy stops working within a minute ([research/012](../research/012-copied-sign-in.md)). So the
+  player watches the browser's cookie file while its page is loaded, and takes each renewal over.
+- **The copy never renews or ends itself.** It is the same session as the browser's: renewing could push
+  the browser out, and the site's "Sign out" would. Both addresses are blocked, and signing out here only forgets the copy.
+- After a restart the key comes without a question only if the person chose Always Allow. That holds for one
+  build: an app signed the same way each time keeps it. Otherwise the player asks to choose the profile again,
+  once the old copy has run out.
+
+**Sound**, asked for by Marcus 2026-12-16. The speaker button, or "Volume and Equalizer…" in the right-click menu,
+opens a panel; by itself it doesn't load the site.
+
+- **The volume is the site's own**, kept here and set again for each song. Until it is touched here, the site's stays.
+- **The equalizer** has ten bands and five presets. WebKit lets no page shape streamed sound, so the app takes the
+  sound of its own player with a Core Audio tap ([research/013](../research/013-shaping-the-sound.md)). macOS asks
+  once, for "System Audio Recording". Nothing but our own helper is tapped, and nothing is kept.
+- It is only active while music plays and a band is off the middle. **macOS shows its purple recording dot then.** That is
+  the person's privacy signal and stays.
+- If macOS says no, or the output can't be used, the music plays as it is and the panel says so.
+- **It needs the packed app** (`scripts/app.sh`). Started from a terminal, the player's sound and permissions
+  count as the terminal's, which is why a sound controller didn't list it. It lists the packed app (Marcus, 2026-12-16). The packed app has a web
+  store of its own, so it needs signing in once.
 
 ## 3. Where it lives
 
@@ -75,8 +111,8 @@ A strip along the bottom edge was the third idea; it would compete with the Dock
 ## 4. Rounds
 
 1. The page, both looks, the choice, unloading, and `--music`. **Written.**
-2. A place per set of displays, and what signing in turns up.
-3. What daily use shows is missing: volume, media keys, lyrics of our own.
+2. Signing in (§2). **Written.** A place per set of displays.
+3. Volume and the equalizer (§2). **Written.** What daily use shows is missing: media keys, lyrics of our own.
 
 Tried 2026-12-15 with `--music check` and with real clicks, silent and signed out: browsing, themes,
 search, a song from its address with an ad first, resuming at 1:00, pause, play, seek, next, unloading and

@@ -3,6 +3,7 @@
 
 import AppKit
 import BarModel
+import Engine
 import SwiftUI
 
 enum MusicAction {
@@ -12,6 +13,8 @@ enum MusicAction {
     case drag(CGSize)
     case drop
     case look(MusicLook)
+    case sound, soundClose, volume(Double), equalizer(Equalizer), soundPermission
+    case signIn, signInCopy(String), signInBrowser, signInHere, signInCancel, signOut
     case reload, settings, quit
 }
 
@@ -26,6 +29,15 @@ final class MusicModel: ObservableObject {
     /// Next and previous need a loaded page.
     @Published var awake = false
     @Published var trouble: String?
+    /// 0 to 1.
+    @Published var volume = 1.0
+    @Published var equalizer = Equalizer()
+    @Published var shaping = SoundShaper.State.off
+    @Published var soundShown = false
+    /// The choice of how to sign in, while it is shown.
+    @Published var signIn: SignInOffer?
+    /// The browser the sign-in was copied from.
+    @Published var copiedSignIn: String?
     /// Nothing moves while nobody can see it.
     @Published var visible = true
     var hasSettings = true
@@ -36,6 +48,8 @@ enum MusicSize {
     static let card = CGSize(width: 300, height: 126)
     static let open = CGSize(width: 420, height: 640)
     static let strip: CGFloat = 64
+    /// The strip and the sound panel, with no site below.
+    static let sound = CGSize(width: 420, height: 440)
     static let cover: CGFloat = 52
 }
 
@@ -70,9 +84,12 @@ struct MusicView: View {
             MusicProgress(model: model).padding(.top, 4)
             HStack(spacing: 0) {
                 button("magnifyingglass", "Search", .search)
+                button(speaker, "Volume and equalizer", .sound)
                 Spacer()
                 transport
                 Spacer()
+                // As wide as a button, so that Play stays in the middle.
+                Color.clear.frame(width: 30, height: 1)
                 button("chevron.down", "Browse YouTube Music", .browse)
             }
         }
@@ -86,11 +103,18 @@ struct MusicView: View {
                 MusicTitles(model: model, small: true)
                 MusicProgress(model: model)
             }
-            HStack(spacing: 0) { transport }
+            HStack(spacing: 0) {
+                transport
+                button(speaker, "Volume and equalizer", .sound)
+            }
             button("chevron.up", "Close", .fold)
         }
         .padding(.horizontal, 12)
         .frame(height: MusicSize.strip)
+    }
+
+    private var speaker: String {
+        model.volume == 0 ? "speaker.slash.fill" : model.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill"
     }
 
     @ViewBuilder private var transport: some View {
@@ -218,7 +242,13 @@ struct MusicMenu: View {
             }
         }
         Divider()
+        Button("Volume and Equalizer…") { model.act(.sound) }
         Button("Reload YouTube Music") { model.act(.reload) }
+        if let browser = model.copiedSignIn {
+            Button("Sign Out Here") { model.act(.signOut) }.help("\(browser) stays signed in")
+        } else if let browser = SignInBrowser.standard {
+            Button("Sign In with \(browser.name)…") { model.act(.signIn) }
+        }
         if model.hasSettings { Button("Settings…") { model.act(.settings) } }
         Button("Quit menubar-fluid") { model.act(.quit) }
     }
