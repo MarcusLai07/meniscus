@@ -19,8 +19,9 @@ enum PanelPictures {
         }
         for theme in Theme.all {
             for (name, access) in [("events", CalendarReader.Access.allowed), ("ask", .unasked)] where name == "events" || theme.id == "classic" {
-                let model = ClockModel(access: access, sample: access == .allowed ? events(now) : [])
-                draw(ClockPanel(theme: theme, model: model) {}, ClockPanel.size, folder, "clock-\(name)-\(theme.id)")
+                let model = ClockModel(access: access, sample: access == .allowed ? AgendaEvent.samples(now) : [])
+                draw(ClockPanel(theme: theme, model: model, openCalendar: {}), ClockPanel.size, folder, "clock-\(name)-\(theme.id)")
+                if name == "events" { draw(ClockPanel(theme: theme, model: model, openCalendar: {}, picked: now), ClockPanel.size, folder, "clock-today-\(theme.id)") }
             }
             let powers = [("out", PowerReading(system: 9.4, adapter: nil, battery: -9.4, charging: false, temperature: 33.3, cycles: 75), sample(55)),
                           ("both", PowerReading(system: 27.7, adapter: .init(watts: 13.5, limit: 15), battery: -14.2, charging: false, temperature: 33.3, cycles: 75), sample(80, plugged: true)),
@@ -35,6 +36,23 @@ enum PanelPictures {
                 }
             }
             draw(pills.padding(8).background(Color(theme.barFill ?? RGBA(0x3A5FA0))), CGSize(width: 227, height: 190), folder, "pill-\(theme.id)")
+        }
+        // The Timeline at both edges, with the pointer on a call and away; and the clock counting down.
+        for palette in ["synthwave", "tokyo", "classic", "nord"] {
+            let theme = Theme.named(palette)
+            let noon = Calendar.current.date(bySettingHour: 13, minute: 20, second: 0, of: now) ?? now
+            for edge in [TimelineEdge.left, .right] {
+                timeline(theme, edge, noon, folder, "timeline-\(edge)-\(palette)")
+            }
+            let cues = VStack(spacing: 6) {
+                ForEach([8.0, 10, 0], id: \.self) { minutes in
+                    let start = now.addingTimeInterval(minutes * 60)
+                    let event = AgendaEvent(id: "cue", title: "Planning", start: start, end: start.addingTimeInterval(1800), color: RGBA(0xBF5AF2),
+                                            link: minutes == 10 ? nil : MeetingLink.find(in: ["https://zoom.us/j/0"]))
+                    pill(theme, sample(55), [event]).frame(width: 211, height: 24)
+                }
+            }
+            draw(cues.padding(8).background(Color(theme.barFill ?? RGBA(0x3A5FA0))), CGSize(width: 227, height: 100), folder, "cue-\(palette)")
         }
         for style in BarStyle.allCases {
             draw(VStack(spacing: 5) { ForEach(Palette.all) { BarPreview(theme: Theme($0, style: style)) } }.padding(6), CGSize(width: 420, height: 35 * Palette.all.count + 7), folder, "style-\(style)")
@@ -96,21 +114,26 @@ enum PanelPictures {
         .frame(width: 508, height: 30).clipped()
     }
 
-    private static func pill(_ theme: Theme, _ battery: BatterySample) -> some View {
-        let model = PillModel()
-        model.apply(PillState(theme: theme, showsBattery: true, showsControlCenter: true, showsClock: true, battery: battery))
-        return PillView(model: model)
+    private static func timeline(_ theme: Theme, _ edge: TimelineEdge, _ now: Date, _ folder: URL, _ name: String) {
+        let clock = ClockModel(access: .allowed, sample: AgendaEvent.samples(now)), model = DayTimelineModel(), height: CGFloat = 820
+        // Glass isn't drawn off screen.
+        (model.theme, model.edge, model.opacity) = (theme, edge, 1)
+        let (top, ruler, events) = DayRulerView.read(clock, now: now, height: height)
+        let call = ruler.blocks(events).first { $0.event.link != nil && $0.event.start > now }!
+        model.pointer = (call.top + call.bottom) / 2
+        model.hovered = [call.event]
+        let card = DayCardView(model: model, clock: clock, at: now), rail = DayRulerView(model: model, clock: clock, at: now).frame(width: DayRulerView.width, height: height)
+        let placed = card.padding(.top, top + model.pointer! - 45)
+        let row = HStack(alignment: .top, spacing: 8) {
+            if edge == .left { rail; placed } else { placed; rail }
+        }
+        draw(row.padding(8).background(Color(RGBA(0x3A5FA0))), CGSize(width: 320, height: height + 16), folder, name)
     }
 
-    private static func events(_ now: Date) -> [AgendaEvent] {
-        let today = Calendar.current.startOfDay(for: now)
-        func event(_ title: String, _ start: Date, _ hours: Double, _ color: UInt32, allDay: Bool = false, place: String? = nil) -> AgendaEvent {
-            AgendaEvent(id: title, title: title, start: start, end: start.addingTimeInterval(hours * 3600), allDay: allDay, color: RGBA(color), place: place)
-        }
-        func day(_ days: Double, _ hour: Double) -> Date { today.addingTimeInterval(days * 86400 + hour * 3600) }
-        return [event("Design review", now.addingTimeInterval(-900), 0.75, 0x0A84FF), event("Coffee with Sam", now.addingTimeInterval(1500), 1, 0xFF9F0A, place: "Corner café"),
-                event("Dentist", day(1, 9), 0.5, 0xFF453A), event("Team day", day(2, 0), 24, 0x30D158, allDay: true),
-                event("Flight home", day(5, 18), 3, 0xBF5AF2), event("Gym", day(-3, 7), 1, 0xFF9F0A), event("Dinner", day(5, 20), 2, 0x0A84FF)]
+    private static func pill(_ theme: Theme, _ battery: BatterySample, _ events: [AgendaEvent] = []) -> some View {
+        let model = PillModel()
+        model.apply(PillState(theme: theme, showsBattery: true, showsControlCenter: true, showsClock: true, battery: battery))
+        return PillView(model: model, clock: ClockModel(access: .allowed, sample: events))
     }
 
     private static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
@@ -126,5 +149,20 @@ enum PanelPictures {
         rep.size = size
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
+    }
+}
+
+extension AgendaEvent {
+    /// Made-up events around a moment, for pictures and for trying things without a calendar.
+    static func samples(_ now: Date) -> [AgendaEvent] {
+        let today = Calendar.current.startOfDay(for: now), zoom = MeetingLink.find(in: ["https://zoom.us/j/0"])
+        func event(_ title: String, _ start: Date, _ hours: Double, _ color: UInt32, allDay: Bool = false, place: String? = nil, link: MeetingLink? = nil) -> AgendaEvent {
+            AgendaEvent(id: "\(title) \(start)", title: title, start: start, end: start.addingTimeInterval(hours * 3600), allDay: allDay, color: RGBA(color), place: place, link: link)
+        }
+        func day(_ days: Double, _ hour: Double) -> Date { today.addingTimeInterval(days * 86400 + hour * 3600) }
+        return [event("Design review", now.addingTimeInterval(-900), 0.75, 0x0A84FF, link: zoom), event("Coffee with Sam", now.addingTimeInterval(1500), 1, 0xFF9F0A, place: "Corner café"),
+                event("Planning", now.addingTimeInterval(2700), 1.25, 0xBF5AF2, link: zoom), event("Stand-up", day(0, 9), 0.25, 0x64D2FF, link: zoom), event("Rent is due", day(0, 0), 24, 0x30D158, allDay: true),
+                event("Dentist", day(1, 9), 0.5, 0xFF453A), event("Team day", day(2, 0), 24, 0x30D158, allDay: true),
+                event("Flight home", day(5, 18), 3, 0xBF5AF2), event("Gym", day(-3, 7), 1, 0xFF9F0A), event("Dinner", day(5, 20), 2, 0x0A84FF)]
     }
 }

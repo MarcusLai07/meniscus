@@ -12,6 +12,8 @@ enum PanelKind: Equatable {
 
 enum PillAction {
     case battery, controlCenter, clock, notificationCenter
+    /// The video call the clock counts down to.
+    case join(MeetingLink)
     /// A palette, by its `id`.
     case theme(String)
     case style(BarStyle)
@@ -46,6 +48,7 @@ final class PillModel: ObservableObject {
 
 struct PillView: View {
     @ObservedObject var model: PillModel
+    var clock: ClockModel
 
     var body: some View {
         let state = model.state
@@ -61,8 +64,10 @@ struct PillView: View {
                     }
                 }
                 if state.showsClock {
-                    segment(.clock, open: state.open == .calendar) { ClockText() }
-                        .layoutPriority(1)
+                    ClockSegment(clock: clock, theme: theme, join: { model.act(.join($0)) }) { cue in
+                        segment(.clock, open: state.open == .calendar) { ClockText(theme: theme, cue: cue) }
+                    }
+                    .layoutPriority(1)
                 }
                 NotificationButton(theme: theme) { model.act(.notificationCenter) }
             }
@@ -88,6 +93,34 @@ struct PillView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The clock, and beside it the button to join a call that is about to start.
+private struct ClockSegment<Content: View>: View {
+    @ObservedObject var clock: ClockModel
+    var theme: Theme
+    var join: (MeetingLink) -> Void
+    @ViewBuilder var content: (ClockText.Cue?) -> Content
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            let cue = clock.countsDown ? Agenda().cue(clock.today, now: context.date).map { ClockText.Cue(event: $0.event, minutes: $0.minutes) } : nil
+            HStack(spacing: 0) {
+                content(cue)
+                if let link = cue?.event.link {
+                    Button { join(link) } label: {
+                        Image(systemName: "video.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(Color(theme.glow[1].ink))
+                            .frame(width: 22, height: 16).background(Capsule().fill(Neon.sweep(theme)))
+                            .frame(maxHeight: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Join “\(cue?.event.title ?? "")” with \(link.service)")
+                    .accessibilityLabel("Join with \(link.service)")
+                }
+            }
+            .animation(Motion.spring, value: cue)
+        }
     }
 }
 
@@ -139,7 +172,17 @@ struct BatteryGlyph: View {
 /// The time, with the weekday and date when they fit. Built from parts joined by spaces, like
 /// the system clock: a single localized template adds commas and "at" (en_US
 /// "Mon, Dec 14 at 17:52"), which doesn't fit where the real clock sits.
+/// Just before an event, the minutes until it take the date's place.
 struct ClockText: View {
+    struct Cue: Equatable {
+        var event: AgendaEvent
+        var minutes: Int
+
+        var text: String { minutes == 0 ? "now" : "\(minutes) min" }
+    }
+
+    var theme: Theme
+    var cue: Cue?
     private static let weekday = formatter("EEE")
     private static let day = formatter("MMMd")
     private static let time = formatter("jmm")
@@ -161,12 +204,25 @@ struct ClockText: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             ViewThatFits(in: .horizontal) {
-                Text(Self.text(context.date, weekday: true, day: true))
-                Text(Self.text(context.date, weekday: true, day: false))
+                if let cue {
+                    counting(cue, context.date)
+                } else {
+                    Text(Self.text(context.date, weekday: true, day: true))
+                    Text(Self.text(context.date, weekday: true, day: false))
+                }
                 Text(Self.text(context.date, weekday: false, day: false))
             }
             .font(.system(size: 13).monospacedDigit())
             .lineLimit(1)
+        }
+        .help(cue.map { "“\($0.event.title)” \($0.minutes == 0 ? "starts now" : "in \($0.minutes) min")" } ?? "")
+    }
+
+    private func counting(_ cue: Cue, _ now: Date) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(Color(cue.event.color)).frame(width: 6, height: 6).shadow(color: Color(cue.event.color).opacity(0.9), radius: 3)
+            Text(cue.text).fontWeight(.semibold).foregroundStyle(Neon.sweep(theme))
+            Text(Self.text(now, weekday: false, day: false))
         }
     }
 }

@@ -155,6 +155,9 @@ struct BarSnapshot { var time: Date; var display: DisplayInfo; var focused: Bool
   one), or passing: sliding sideways with its Space (008 A). Surface leaves its windows alone
   while a bar passes, because the system carries them, and reads the window list afresh before
   every redraw so it never moves one after a slide has begun.
+- **Menus read off the side of the screen** are no bar's: the ones read before stay. They used to count as
+  the nearest display's, and a free span ending before the bar began stopped the app (crash of 2026-12-16,
+  14:16; most likely read while a desktop slid away, which the report can't confirm).
 - **Items that leave with the bar** (008 B). While a bar is away, what was last read stays, and
   when one appears everything is read again at once and for the next second. An app that loses
   its items at any other time is asked again at every read; its items stay put for 1.5 s,
@@ -220,11 +223,13 @@ only has the capacities (4554 of 4629 mAh, 98 %, where macOS says 100 %). In the
 is a bolt while it charges and a plug while the adapter runs the Mac.
 
 **Events** in the clock's panel come from macOS's calendar store (EventKit, `CalendarReader`), read
-only while the panel is open, from the calendars left on in Settings › Clock, and only once the person allows it; the panel has the button that makes
-macOS ask. A process started from a terminal would ask in the terminal's name, so it doesn't ask and
-says why. Opened as an app, menubar-fluid waits for Accessibility rather than quitting, and starts
-its bar once that is allowed. Which events a day has, what comes next and how that is said are
-`Agenda`'s, which is pure. The clock ticks once a second, and stops when the panel closes.
+while the panel is open, and today's for the Timeline and the clock's countdown
+([TIMELINE.md](TIMELINE.md)), from the calendars left on in Settings › Clock, and only once the
+person allows it; the panel has the button that makes macOS ask. A process started from a terminal
+would ask in the terminal's name, so it doesn't ask and says why. Opened as an app, menubar-fluid
+waits for Accessibility rather than quitting, and starts its bar once that is allowed. Which events
+a day has, what comes next and how that is said are `Agenda`'s, which is pure. The clock ticks once
+a second, and stops when the panel closes.
 
 ### 4.4 Widgets that move out of the way (the LeftBar rule)
 
@@ -346,6 +351,20 @@ overflow. The cover looks like the bar with the icons gone (4.7, research 016); 
 joined to the icons that show, opens the reveal bar. macOS keeps the order, so ours isn't saved; people put shown items in order
 themselves by holding ⌘ and dragging them on the bar.
 
+- **One arrow.** macOS's own « for what has no room on a notched bar comes just before the hidden icons, and
+  stood there alone once they were covered. The cover takes it in. The reveal bar starts with a « instead:
+  it opens macOS's overflow, lists what that lets out in the same reveal bar, and closes the overflow
+  again when the reveal bar, or the menu opened from it, closes. Meanwhile the bar looks as it did: the
+  icons come out of the notch under the menus cover, which stays where it is, and a narrow one between it
+  and the notch. Run live
+  2026-12-16: eight icons listed instead of five, a menu and a panel opened from the new ones; the panel
+  stayed when the overflow closed after four seconds.
+- **Closed again.** One press opens or closes the overflow, whichever it isn't, so `OverflowChange`
+  asks macOS what it is right before each press, presses again when nothing came of it, and is done only once
+  it stays closed; after six seconds it gives up and the » shows, to close it by hand. A click elsewhere
+  doesn't make macOS close it, another app coming to the front does (006 D). It is also closed when the app
+  quits, and at the start if an earlier run left it open. On a bar without focus nothing can be read, so it
+  waits, covered, for the focus.
 - **`Order`** plans one move at a time from what was just read, and is asked again after each.
   It moves whichever takes fewer drags: the hidden items, or the shown ones between them.
 - **Going home.** Hiding an item remembers the shown item to its right (`Wishes.homes`).
@@ -360,7 +379,10 @@ themselves by holding ⌘ and dragging them on the bar.
 - **`Gatherer`** waits for a good moment: the bar with focus, in its place; no menu, panel,
   settings window or Mission Control; no button down, no typing, and the pointer still for
   0.6 s. Where hidden items show on a bar with a collapsed overflow, it opens that once,
-  moves them, and closes it again (D3).
+  moves them, and closes it again (D3). It does so after every start and every change of what is hidden.
+  Closing used to wait for a quiet moment too, and the opened overflow had no cover: with someone at the
+  keyboard, macOS's » and a second arrow stood beside the notch meanwhile (2026-12-16). Now it is
+  covered as for the reveal bar, and closing only waits for a menu or a drag to end.
 - **Giving up.** Two misses in a row, or five moves in ten minutes (another app keeps putting
   it back), and the item is left where it is, under its own cover, until the wishes change.
   An item whose app doesn't answer is looked at again every 5 s.
@@ -406,7 +428,7 @@ detector is needed.
 of the notch beside the app menus (006 D). Proposal: observe collapsed; expand briefly to
 learn what's hidden, or when the user opens the reveal bar; treat expanded overflow as a
 blocker for widgets; always put the user's state back. Since stage 3 it is also opened, once
-for each change of wishes, to gather hidden items or take one home (4.9).
+for each change of wishes, to gather hidden items or take one home, and from the reveal bar's « (4.9).
 
 **D4. Menu anchoring (answered in 003 N, redone in 005 C).** A menu opened from an item
 appears at the item's real position, even under our cover. A drawn copy somewhere else gets

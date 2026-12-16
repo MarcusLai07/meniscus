@@ -48,7 +48,7 @@ struct HiddenCoverView: View {
                     ForEach(Array(state.pieces.enumerated()), id: \.offset) { _, piece in Island(theme: theme, fill: theme.itemsFill).at(piece) }
                     Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Color(state.open ? theme.accent : theme.secondaryText))
-                        .opacity(state.dimmed ? 0.55 : 1)
+                        .opacity(state.handle.width == 0 ? 0 : state.dimmed ? 0.55 : 1)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .at(state.handle)
                 }
@@ -75,6 +75,8 @@ struct RevealEntry: Identifiable {
     var icon: NSImage?
     /// The item's width on the bar, which its picture keeps.
     var width: CGFloat
+    /// A symbol instead of either.
+    var symbol: String?
 }
 
 struct RevealView: View {
@@ -122,7 +124,8 @@ struct RevealView: View {
                 .frame(width: 18, height: 18)
                 .frame(width: Self.iconWidth, height: barHeight)
         } else {
-            Image(systemName: "questionmark.square.dashed")
+            Image(systemName: entry.symbol ?? "questionmark.square.dashed")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color(theme.secondaryText))
                 .frame(width: Self.iconWidth, height: barHeight)
         }
     }

@@ -329,6 +329,45 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(run.rect.minX == 2302 && run.rect.maxX == 2335)
     }
 
+    @Test func macOSsOwnArrowGoesUnderTheCoverBesideIt() throws {
+        func item(_ key: String, _ x: CGFloat, _ width: CGFloat, _ kind: Kind = .thirdParty) -> Item {
+            Item(id: ItemID(owner: key, key: "#0"), pid: 1, title: "", frame: CGRect(x: x, y: 0, width: width, height: 33), source: .read, kind: kind)
+        }
+        // As on the notched display on 2026-12-16: the « stood alone, far from our own arrow.
+        let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956), barHeight: 33, notch: 645.5 ... 824.5)
+        func bar(expanded: Bool) -> BarSnapshot {
+            BarSnapshot(display: display, focused: true, items: [item("more", 873, 18, .overflow(expanded: expanded)), item("a", 897, 34), item("b", 938, 34), item("shown", 970, 34)], menus: nil)
+        }
+        let theme = Theme.classic, wishes = Wishes(hidden: [ItemID(owner: "a", key: "#0"), ItemID(owner: "b", key: "#0")])
+        let run = try #require(Arrange.hiddenRuns(bar(expanded: false), wishes: wishes, theme: theme).first)
+        #expect(run.more?.id.owner == "more" && run.items.map(\.id.owner) == ["a", "b"])
+        #expect(run.rect.minX == 873 - theme.padding && run.rect.maxX == 971)
+        #expect(Plan.backdrop(bar(expanded: false), theme: theme, pill: nil, runs: [run]).filter { $0.role == .items }.count == 1)
+        // Open, it closes what it opened, so it shows.
+        let open = try #require(Arrange.hiddenRuns(bar(expanded: true), wishes: wishes, theme: theme).first)
+        #expect(open.more == nil && open.rect.minX >= 891)
+        // Open for the reveal bar, what it lets out is covered without a second arrow, wanted or not, from
+        // the menus to the notch, which it slides out of.
+        var full = bar(expanded: true)
+        full.items = [item("c", 560, 34), item("d", 592, 34)] + full.items
+        let all = Arrange.hiddenRuns(full, wishes: wishes, theme: theme, letOut: 502)
+        #expect(all.map { $0.items.map(\.id.owner) } == [["a", "b"], ["c", "d"]])
+        #expect(all.map(\.quiet) == [false, true] && all[0].more?.id.owner == "more")
+        #expect(all[1].rect.minX == 502 && all[1].rect.maxX == 645.5)
+        #expect(Plan.backdrop(full, theme: theme, pill: nil, runs: all).filter { $0.role == .items }.count == 1)
+        // The cover is there before they are, and the one with the arrow comes first all the same.
+        let early = Arrange.hiddenRuns(bar(expanded: false), wishes: wishes, theme: theme, letOut: 639)
+        #expect(early.map(\.items.count) == [2, 0] && early[1].rect.width == 6.5)
+        // Nothing else makes way for them.
+        #expect(Arrange.withoutLetOut(full).items == bar(expanded: true).items)
+        #expect(Arrange.withoutLetOut(bar(expanded: false)) == bar(expanded: false))
+        // One of them whose menu is open isn't covered.
+        let used = Arrange.hiddenRuns(full, wishes: wishes, theme: theme, uncovered: [ItemID(owner: "d", key: "#0")], letOut: 502)
+        #expect(used.map { $0.items.map(\.id.owner) } == [["a", "b"], ["c"]])
+        // With nothing hidden beside it, it stays with the icons that show.
+        #expect(Arrange.hiddenRuns(bar(expanded: false), wishes: Wishes(), theme: theme).isEmpty)
+    }
+
     @Test func aShownItemOrAWideGapSplitsTheCovers() {
         let between = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.far"), id("com.example.tool")]), theme: .nord)
         #expect(between.map(\.items.count) == [1, 1])
@@ -371,6 +410,22 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         let built = BarSnapshot(display: builtIn, focused: true, items: [], menus: -1460 ... -500)
         let free = Arrange.freeSpans(built, theme: .classic, menusEnd: -1400, pill: nil)
         #expect(free.map { $0.lowerBound } == [-1396, -500 + Theme.classic.padding + Theme.classic.gap])
+    }
+
+    @Test func menusReadOffTheScreenAreNotThisBars() {
+        // A desktop slides away with its menus; they crashed the app (2026-12-16).
+        let away = [CGRect(x: -1430, y: 0, width: 34, height: 30), CGRect(x: -1397, y: 0, width: 62, height: 30)]
+        #expect(Layout.readMenus(away, displays: [external]) == nil)
+        let last = MenuSpans(all: 10 ... 300, app: 43 ... 300)
+        let kept = Layout.snapshots(items: [], menus: away, displays: [external], remembered: [external.id: last])
+        #expect(kept.first?.menus == 10 ... 300)
+        // Up with a bar that hides itself, they are still in their place.
+        #expect(Layout.readMenus([CGRect(x: 10, y: -30, width: 34, height: 30)], displays: [external])?.display == external.id)
+    }
+
+    @Test func freeSpansTakeMenusThatEndBeforeTheBar() {
+        let free = Arrange.freeSpans(bar, theme: .classic, menusEnd: -900, pill: nil)
+        #expect(free.first?.lowerBound == bar.display.frame.minX + Theme.classic.gap)
     }
 
     @Test func freeSpansSkipTheNotchAndTheRecordingDot() {

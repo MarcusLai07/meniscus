@@ -50,7 +50,8 @@ Wanted, in Marcus's words:
   Control Center, in a single piece.
   - Time expands to a clock panel: an analog and a digital clock, the month with a mark on days
     that have events, and what comes next. Its neon colours come from the theme. There are six
-    clocks to choose from, and Settings says whose calendars count.
+    clocks to choose from, and Settings says whose calendars count. Just before an event the time
+    counts down to it, with a button to join its call.
   - The battery shows its percentage inside.
   - Battery expands to a **consumption curve** (power use over time).
   - Control Center's controls live in the same pill.
@@ -113,7 +114,7 @@ proposals to confirm.
 | Feature | Lines | Proposed |
 | --- | --- | --- |
 | Desktop widgets framework (Desk): placement, edit mode, layouts per display set | 5.0k | **Keep, rework** |
-| Service Status, Connection, Timeline widgets | in Desk | **Keep** |
+| Service Status, Connection, Timeline widgets | in Desk | **Keep**; Timeline designed fresh ([design](docs/TIMELINE.md)) |
 | YouTube Music player (Encore) | 5.9k | **Keep, designed fresh, first** ([design](docs/MUSIC.md)) |
 | Visualizer and Aurora (Metal) | 0.6k+ | **Keep** |
 | Live wallpaper | 1.5k | **Keep** |

@@ -30,6 +30,11 @@ enum SettingsPage: String, CaseIterable {
     case look = "Look", icons = "Icons", clock = "Clock", widgets = "Widgets"
 }
 
+struct DisplayChoice: Equatable, Identifiable {
+    var id: String
+    var name: String
+}
+
 struct SettingsState: Equatable {
     var items: [SettingsItem] = []
     var menus = AppMenus.first
@@ -37,6 +42,11 @@ struct SettingsState: Equatable {
     var captureAllowed = false
     var music = MusicLook.off
     var workspaces = true
+    var timeline = TimelineEdge.left
+    /// The display the timeline is on, by UUID, and those that are connected.
+    var timelineDisplay = ""
+    var timelineOpacity = DayTimelineModel.usualOpacity
+    var displays: [DisplayChoice] = []
     var look = Look()
 }
 
@@ -50,6 +60,9 @@ final class SettingsModel: ObservableObject {
     var setGather: (Bool) -> Void = { _ in }
     var setMusic: (MusicLook) -> Void = { _ in }
     var setWorkspaces: (Bool) -> Void = { _ in }
+    var setTimeline: (TimelineEdge) -> Void = { _ in }
+    var setTimelineDisplay: (String) -> Void = { _ in }
+    var setTimelineOpacity: (Double) -> Void = { _ in }
     var setLook: (Look) -> Void = { _ in }
     var allowCapture: () -> Void = {}
 }
@@ -59,6 +72,7 @@ struct SettingsView: View {
 
     @ObservedObject var model: SettingsModel
     @ObservedObject var clock: ClockModel
+    @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
         VStack(spacing: 0) {
@@ -99,6 +113,36 @@ struct SettingsView: View {
             } footer: {
                 Text("Each desktop is a tile with the icons of its apps; click one to go there. It uses the “Switch to Desktop” "
                     + "shortcuts in System Settings › Keyboard that are on, or else moves one desktop at a time.")
+                    .footnote()
+            }
+            Section {
+                Picker("Show today", selection: Binding(get: { model.state.timeline }, set: model.setTimeline)) {
+                    Text("Off").tag(TimelineEdge.off)
+                    Text("Left edge").tag(TimelineEdge.left)
+                    Text("Right edge").tag(TimelineEdge.right)
+                }
+                if model.state.displays.count > 1, model.state.timeline != .off {
+                    Picker("Display", selection: Binding(get: { model.state.timelineDisplay }, set: model.setTimelineDisplay)) {
+                        ForEach(model.state.displays) { Text($0.name).tag($0.id) }
+                    }
+                }
+                if model.state.timeline != .off {
+                    LabeledContent("Opacity") {
+                        HStack {
+                            Slider(value: Binding(get: { model.state.timelineOpacity }, set: model.setTimelineOpacity), in: 0...1)
+                                .labelsHidden().frame(width: 170).accessibilityLabel("Opacity")
+                            Text((solid ? 1 : model.state.timelineOpacity).formatted(.percent.precision(.fractionLength(0))))
+                                .monospacedDigit().foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
+                        }
+                    }
+                    .disabled(solid)
+                }
+            } header: {
+                Text("Timeline")
+            } footer: {
+                Text("Today’s hours down an edge of the desktop, with your events and a line for now. Point at an event to see "
+                    + "what it is and join its call. It shows the calendars you choose under Clock."
+                    + (solid ? " It stays solid while Reduce transparency is on in System Settings." : ""))
                     .footnote()
             }
         }
@@ -285,6 +329,12 @@ private struct ClockPage: View {
                             .accessibilityAddTraits(face == clock.face ? .isSelected : [])
                     }
                 }
+            }
+            Section {
+                Toggle("Count down to the next event", isOn: $clock.countsDown)
+            } footer: {
+                Text("From ten minutes before, the clock shows the minutes left in place of the date, with a button to join a video call.")
+                    .footnote()
             }
             if let note = clock.access.note {
                 Section("Calendars") {

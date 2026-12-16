@@ -541,15 +541,10 @@ final class Music {
 
     /// The display the card belongs to, or the main one while that isn't connected.
     private func home() -> (NSScreen, CardPlace)? {
-        if let place, let screen = NSScreen.screens.first(where: { Self.name(of: $0) == place.display }) { return (screen, place) }
+        if let place, let screen = NSScreen.screens.first(where: { $0.uuid == place.display }) { return (screen, place) }
         guard let main = NSScreen.screens.first else { return nil }
         let top = Geometry.global(main.visibleFrame).minY - Geometry.global(main.frame).minY
-        return (main, CardPlace(display: Self.name(of: main), x: place?.x ?? 24, y: place?.y ?? top + 24))
-    }
-
-    private static func name(of screen: NSScreen) -> String {
-        guard let id = CGDisplayCreateUUIDFromDisplayID(Geometry.id(of: screen))?.takeRetainedValue() else { return "" }
-        return CFUUIDCreateString(nil, id) as String
+        return (main, CardPlace(display: main.uuid, x: place?.x ?? 24, y: place?.y ?? top + 24))
     }
 
     private var openSize: CGSize { soundOnly ? MusicSize.sound : MusicSize.open }
@@ -580,7 +575,7 @@ final class Music {
         guard let screen = NSScreen.screens.first(where: { Geometry.global($0.frame).contains(CGPoint(x: frame.midX, y: frame.minY + 10)) })
             ?? window.screen ?? NSScreen.screens.first else { return }
         let display = Geometry.global(screen.frame)
-        place = CardPlace(display: Self.name(of: screen), x: frame.minX - display.minX, y: frame.minY - display.minY)
+        place = CardPlace(display: screen.uuid, x: frame.minX - display.minX, y: frame.minY - display.minY)
         settle(animated: true)
     }
 }

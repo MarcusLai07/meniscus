@@ -245,12 +245,13 @@ public enum Layout {
     }
 
     /// The front app's menus as read, and the display they are on. The first title is the
-    /// Apple menu (007 A); the rest are the app's own.
+    /// Apple menu (007 A); the rest are the app's own. Off the side of every display, as while a desktop
+    /// slides away with its bar, they are none's: the menus read before stay.
     public static func readMenus(_ menus: [CGRect], names: [String] = [], displays: [DisplayInfo])
         -> (display: UInt32, spans: MenuSpans)?
     {
         guard let first = menus.first, let home = home(of: first, in: displays),
-              let all = span(menus)
+              (home.frame.minX ... home.frame.maxX).contains(first.midX), let all = span(menus)
         else { return nil }
         let titles = names.count == menus.count
             ? zip(names, menus).dropFirst().map { BarTitle(name: $0, span: $1.minX...$1.maxX) } : []

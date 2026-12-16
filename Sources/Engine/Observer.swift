@@ -339,6 +339,16 @@ public final class Observer {
         [found.press, found.element].compactMap { axString($0, kAXIdentifierAttribute as String) }.first { !$0.isEmpty }
     }
 
+    /// Whether the system's overflow is open, asked now rather than as last read; nothing where the arrow
+    /// is gone.
+    static func isOpen(overflow elements: [AXUIElement]) -> Bool? {
+        for element in elements {
+            guard let id = axString(element, kAXIdentifierAttribute as String) else { continue }
+            if case let .overflow(expanded) = Identity.kind(of: ItemID(owner: menuBarAgent, key: id)) { return expanded }
+        }
+        return nil
+    }
+
     private static func overflow(in entries: [Found]) -> OverflowState {
         for entry in entries {
             let id = ItemID(owner: entry.raw.owner, key: entry.raw.identifier ?? "")

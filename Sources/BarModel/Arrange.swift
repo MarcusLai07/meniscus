@@ -44,14 +44,22 @@ public struct Wishes: Codable, Hashable, Sendable {
 public struct HiddenRun: Hashable, Sendable {
     public var items: [Item]
     public var rect: CGRect
+    /// macOS's own « beside them, for what has no room on the bar: under the cover too, so that there is
+    /// one arrow. The reveal bar has a button for it.
+    public var more: Item?
+    /// Without an arrow of its own: the icons macOS lets out while the reveal bar lists them.
+    public var quiet: Bool
 
-    public init(items: [Item], rect: CGRect) {
+    public init(items: [Item], rect: CGRect, more: Item? = nil, quiet: Bool = false) {
         self.items = items
         self.rect = rect
+        self.more = more
+        self.quiet = quiet
     }
 
     /// The arrow that opens the reveal bar, at the end next to the items that show.
     public var handle: CGRect {
+        if quiet { return CGRect(x: rect.maxX, y: rect.minY, width: 0, height: rect.height) }
         let width = min(Plan.handleWidth, rect.width)
         return CGRect(x: rect.maxX - width, y: rect.minY, width: width, height: rect.height)
     }
@@ -63,9 +71,17 @@ public enum Arrange {
     /// neighbours' by a point or two, so a cover meets a shown neighbour halfway through the
     /// overlap; where the bar is empty beside it, it goes on a little, for its soft end. Like the
     /// menus cover, it looks like the bar itself, with only the arrow on it.
-    public static func hiddenRuns(_ snapshot: BarSnapshot, wishes: Wishes, theme: Theme) -> [HiddenRun] {
+    ///
+    /// `letOut` while macOS's overflow opens for our reveal bar, which lists all it lets out: that is covered
+    /// too, so the bar looks as it did. On a notched bar the icons slide out of the notch, so a cover goes
+    /// from there to `letOut`, where the one over the menus ends, also before they are read.
+    public static func hiddenRuns(_ snapshot: BarSnapshot, wishes: Wishes, theme: Theme, uncovered: Set<ItemID> = [],
+                                  letOut: CGFloat? = nil) -> [HiddenRun] {
         let bar = snapshot.display.barRect
         let items = snapshot.items.filter { onBar($0, bar) }
+        let arrow = items.first { if case .overflow = $0.kind { true } else { false } }
+        let out = letOut != nil ? Set(items.filter { Wishes.canHide($0) && $0.frame.minX < arrow?.frame.minX ?? -.infinity }.map(\.id)) : []
+        let wishes = Wishes(hidden: wishes.hidden.union(out).subtracting(uncovered))
         var runs: [HiddenRun] = []
         var index = 0
         while index < items.count {
@@ -76,18 +92,38 @@ public enum Arrange {
             var end = index
             while end + 1 < items.count, wishes.isHidden(items[end + 1]),
                   items[end + 1].frame.minX - items[end].frame.maxX <= Plan.groupGap { end += 1 }
-            var lower = items[index].frame.minX
+            var more: Item?
+            if index > 0, items[index - 1].kind == .overflow(expanded: letOut != nil && snapshot.overflow == .expanded),
+               items[index].frame.minX - items[index - 1].frame.maxX <= Plan.groupGap { more = items[index - 1] }
+            var lower = more?.frame.minX ?? items[index].frame.minX
             var upper = items[end].frame.maxX
-            if index > 0, items[index - 1].frame.maxX > lower { lower = (lower + items[index - 1].frame.maxX) / 2 }
+            let before = index - (more == nil ? 1 : 2)
+            if before >= 0, items[before].frame.maxX > lower { lower = (lower + items[before].frame.maxX) / 2 }
             if end + 1 < items.count, items[end + 1].frame.minX < upper { upper = (upper + items[end + 1].frame.minX) / 2 }
-            var edge = max(index > 0 ? items[index - 1].frame.maxX + theme.padding : bar.minX, snapshot.display.itemArea.lowerBound)
+            var edge = max(before >= 0 ? items[before].frame.maxX + theme.padding : bar.minX, snapshot.display.itemArea.lowerBound)
             if let menus = snapshot.menus { edge = max(edge, menus.upperBound) }
             lower = min(lower, max(lower - theme.padding, edge))
             let rect = CGRect(x: lower, y: bar.minY, width: upper - lower, height: bar.height)
-            runs.append(HiddenRun(items: Array(items[index...end]), rect: rect))
+            runs.append(HiddenRun(items: Array(items[index...end]), rect: rect, more: more, quiet: out.contains(items[index].id)))
             index = end + 1
         }
-        return runs
+        if let letOut, let notch = snapshot.display.notch, out.isDisjoint(with: uncovered) {
+            let left = runs.filter { $0.rect.maxX <= notch.lowerBound }
+            runs.removeAll { $0.rect.maxX <= notch.lowerBound }
+            let rect = CGRect(x: min(letOut, notch.lowerBound), y: bar.minY, width: max(notch.lowerBound - letOut, 0), height: bar.height)
+            runs.append(HiddenRun(items: left.flatMap(\.items), rect: rect, quiet: true))
+        }
+        // The ones with an arrow first: each keeps its window while those without come and go.
+        return runs.filter { !$0.quiet } + runs.filter(\.quiet)
+    }
+
+    /// The bar without the icons macOS lets out left of the notch, which are covered, so that the cover over
+    /// the menus and the widgets don't make way for them.
+    public static func withoutLetOut(_ snapshot: BarSnapshot) -> BarSnapshot {
+        guard snapshot.overflow == .expanded, let notch = snapshot.display.notch else { return snapshot }
+        var calm = snapshot
+        calm.items.removeAll { Wishes.canHide($0) && $0.frame.midX < notch.lowerBound }
+        return calm
     }
 
     /// The spans of a bar that nothing uses, left to right, each kept `theme.gap` clear of
@@ -98,7 +134,7 @@ public enum Arrange {
     public static func freeSpans(_ snapshot: BarSnapshot, theme: Theme, menusEnd: CGFloat, pill: CGRect?,
                                  others: [CGRect] = []) -> [ClosedRange<CGFloat>] {
         let bar = snapshot.display.barRect
-        var blocked: [ClosedRange<CGFloat>] = [bar.minX...menusEnd, (bar.maxX - recordingDot)...bar.maxX]
+        var blocked: [ClosedRange<CGFloat>] = [bar.minX...max(bar.minX, menusEnd), (bar.maxX - recordingDot)...bar.maxX]
         if let notch = snapshot.display.notch {
             blocked.append(notch)
             // Long menus carry on past the notch, where no cover reaches (seen live 2026-12-15).

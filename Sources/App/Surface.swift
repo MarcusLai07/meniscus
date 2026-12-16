@@ -110,9 +110,9 @@ final class Surface {
         var pillFrame: CGRect?
         var coverPlan: MenusCover?
 
-        init() {
+        init(clock: ClockModel) {
             backdrop.contentView = HostingView(rootView: BackdropView(model: backdropModel))
-            pill.contentView = HostingView(rootView: PillView(model: pillModel))
+            pill.contentView = HostingView(rootView: PillView(model: pillModel, clock: clock))
             cover.contentView = HostingView(rootView: CoverView(model: coverModel))
             widget.contentView = HostingView(rootView: LightsView(model: lightsModel))
             desktops.contentView = HostingView(rootView: WorkspacesView(model: desktopsModel))
@@ -143,7 +143,10 @@ final class Surface {
     init(theme: Theme, clock: ClockModel) {
         self.theme = theme
         self.clock = clock
-        panel.onClose = { [weak self] in self?.layout(animated: false) }
+        panel.onClose = { [weak self] in
+            self?.layout(animated: false)
+            self?.onPanelClosed()
+        }
     }
 
     /// Every window of ours, so a forwarded click can pass through them.
@@ -181,6 +184,11 @@ final class Surface {
         panel.show(.hidden, owner: display.id, frame: frame, content: AnyView(view))
         layout(animated: false)
     }
+
+    var onPanelClosed: () -> Void = {}
+
+    /// The display whose overflow macOS has open for our reveal bar.
+    var letOut: UInt32? { didSet { if letOut != oldValue { layout(animated: false) } } }
 
     var panelOpen: Bool { panel.kind != nil }
     var revealOpen: UInt32? { panel.kind == .hidden ? panel.owner : nil }
@@ -236,10 +244,10 @@ final class Surface {
     private func content(_ kind: PanelKind, on snapshot: BarSnapshot) -> AnyView {
         switch kind {
         case .calendar:
-            AnyView(ClockPanel(theme: theme, model: clock) { [weak self] in
+            AnyView(ClockPanel(theme: theme, model: clock, openCalendar: { [weak self] in
                 self?.panel.close()
                 NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
-            })
+            }, join: { [weak self] in self?.onAction(.join($0), snapshot) }))
         case .hidden:
             AnyView(EmptyView())
         case .battery:
@@ -284,8 +292,11 @@ final class Surface {
             let run = Plan.statusRun(snapshot)
             let pill = run.map { Plan.pillFrame(snapshot, run: $0, theme: theme) }
             if snapshot.menusSource == .read, let end = snapshot.appMenus?.upperBound { bar.reach = max(bar.reach, end + theme.padding) }
-            let cover = menus.drawn.flatMap { Plan.menusCover(snapshot, theme: theme, showing: $0, reach: bar.reach) }
-            let runs = Arrange.hiddenRuns(snapshot, wishes: Wishes(hidden: wishes.hidden.subtracting(uncovered)), theme: theme)
+            // While our reveal bar has macOS's overflow open, the bar stays as it was.
+            let listing = letOut == display.id && uncovered.isEmpty, calm = listing ? Arrange.withoutLetOut(snapshot) : snapshot
+            let cover = menus.drawn.flatMap { Plan.menusCover(calm, theme: theme, showing: $0, reach: bar.reach) }
+            let runs = Arrange.hiddenRuns(snapshot, wishes: wishes, theme: theme, uncovered: uncovered,
+                                            letOut: letOut == display.id ? cover?.rect.maxX ?? snapshot.menus.map { $0.upperBound + theme.padding } : nil)
             let barRect = display.barRect
             let backdrop = Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover?.rect, runs: runs)
             let shapes = backdrop.map { shape -> BarShape in
@@ -299,7 +310,7 @@ final class Surface {
             bar.backdrop.show()
             place(cover ?? Plan.appleCover(snapshot, theme: theme), on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
             place(runs, pieces: backdrop.filter { $0.role == .items }.map(\.rect), on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
-            placeWidgets(on: bar, snapshot: snapshot, cover: cover, pill: pill, dy: dy, animated: animated && !sliding)
+            placeWidgets(on: bar, snapshot: calm, cover: cover, pill: pill, dy: dy, animated: animated && !sliding)
 
             bar.pillFrame = pill
             guard let run, let pill else {
@@ -371,10 +382,15 @@ final class Surface {
                 bar.hidden.append((tile, model))
             }
             let (tile, model) = bar.hidden[index]
-            model.apply(HiddenCoverState(theme: theme, dimmed: !snapshot.focused,
-                                         open: revealOpen == display, menus: menus,
-                                         handle: run.handle.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY),
-                                         pieces: pieces.filter { $0.intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY) }))
+            // One that comes back starts as it should be, not from what it last showed.
+            var still = Transaction()
+            still.disablesAnimations = !tile.isVisible
+            withTransaction(still) {
+                model.apply(HiddenCoverState(theme: theme, dimmed: !snapshot.focused,
+                                             open: revealOpen == display, menus: menus,
+                                             handle: run.handle.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY),
+                                             pieces: pieces.filter { $0.intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY) }))
+            }
             let target = run.rect.offsetBy(dx: 0, dy: dy)
             let old = tile.target
             let grows = !tile.isVisible || target.minX < old.minX - 0.5 || target.maxX > old.maxX + 0.5
@@ -447,7 +463,7 @@ final class Surface {
     }
 
     private func makeBar(_ id: UInt32) -> Bar {
-        let bar = Bar()
+        let bar = Bar(clock: clock)
         bar.pillModel.act = { [weak self, weak bar] action in
             guard let self, let snapshot = bar?.snapshot else { return }
             self.onAction(action, snapshot)

@@ -31,6 +31,68 @@ public final class Actuator {
         return true
     }
 
+    // MARK: The system's overflow
+
+    private let overflowQueue = DispatchQueue(label: "menubar-fluid.overflow", qos: .userInitiated)
+    private var overflowTurn = 0
+
+    /// Opens or closes the system's overflow on the bar with focus, and says whether it got there. A
+    /// later call takes over from one still under way.
+    public func setOverflow(open: Bool, then done: @escaping (Bool) -> Void = { _ in }) {
+        overflowTurn += 1
+        if dryRun {
+            print("dry run: \(open ? "open" : "close") the overflow")
+            return done(true)
+        }
+        // The arrow last read may have been replaced since, and answers as it was (seen live 2026-12-16).
+        observer.refresh(full: true)
+        follow(OverflowChange(open: open, at: ProcessInfo.processInfo.systemUptime), turn: overflowTurn, done)
+    }
+
+    /// Right away, for when the app quits.
+    public func closeOverflowNow() {
+        overflowTurn += 1
+        guard !dryRun, let arrow = focusedArrow, Observer.isOpen(overflow: [arrow.place, arrow.button]) == true else { return }
+        _ = AXUIElementPerformAction(arrow.button, kAXPressAction as CFString)
+    }
+
+    /// As last read: macOS may put another arrow in its place.
+    private var focusedArrow: (place: AXUIElement, button: AXUIElement)? {
+        guard let id = observer.snapshots.first(where: \.focused)?.overflowArrow?.id,
+              let place = observer.places[id], let button = observer.elements[id] else { return nil }
+        for element in [place, button] { AXUIElementSetMessagingTimeout(element, 0.2) }
+        return (place, button)
+    }
+
+    private func follow(_ change: OverflowChange, turn: Int, _ done: @escaping (Bool) -> Void) {
+        let arrow = focusedArrow
+        overflowQueue.async {
+            let isOpen = arrow.map { Observer.isOpen(overflow: [$0.place, $0.button]) }
+            DispatchQueue.main.async {
+                guard turn == self.overflowTurn else { return done(false) }
+                var change = change, wait = 0.04
+                // Without an arrow everything has room. One that doesn't answer is looked for again.
+                if case .some(nil) = isOpen {
+                    self.observer.refresh(full: true)
+                    wait = 0.2
+                }
+                switch change.step(isOpen: isOpen ?? false, at: ProcessInfo.processInfo.systemUptime) {
+                case let .done(right):
+                    self.observer.refresh(full: true)
+                    return done(right)
+                case .press:
+                    guard let arrow else { break }
+                    self.overflowQueue.async { _ = AXUIElementPerformAction(arrow.button, kAXPressAction as CFString) }
+                    for delay in [0.08, 0.16, 0.3, 0.5, 0.8] {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.observer.refresh(full: true) }
+                    }
+                case .wait: break
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self.follow(change, turn: turn, done) }
+            }
+        }
+    }
+
     /// Presses a title or an entry of an app's menus (research 007). A title opens its menu
     /// at the real place, under our cover; an entry runs without its menu showing. Unlike a
     /// status item's press, these return at once.

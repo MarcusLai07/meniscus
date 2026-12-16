@@ -56,6 +56,26 @@ import Testing
         #expect(agenda.distance(event("day", at(16), at(17), allDay: true), now: at(16, 9)) == .later)
     }
 
+    @Test func theClockCountsDown() {
+        let events = [event("call", at(16, 10), at(16, 11)), event("next", at(16, 10, 8), at(16, 11)), event("day", at(16), at(17), allDay: true)]
+        #expect(agenda.cue(events, now: at(16, 9, 49)) == nil)
+        #expect(agenda.cue(events, now: at(16, 9, 50))?.minutes == 10)
+        #expect(agenda.cue(events, now: at(16, 10))?.minutes == 0)
+        // Begun a minute ago, and then the one after it.
+        #expect(agenda.cue(events, now: at(16, 10, 1))?.event.title == "call")
+        #expect(agenda.cue(events, now: at(16, 10, 1))?.minutes == 0)
+        #expect(agenda.cue(events, now: at(16, 10, 2))?.event.title == "next")
+        #expect(agenda.cue(events, now: at(16, 10, 20)) == nil)
+    }
+
+    @Test func thePlaceIsNoLink() {
+        var call = event("call", at(16, 10), at(16, 11))
+        call.place = "https://zoom.us/j/1"
+        #expect(call.whereabouts == nil)
+        call.place = "Corner café"
+        #expect(call.whereabouts == "Corner café")
+    }
+
     @Test func saysWhen() {
         #expect(agenda.when(event("a", at(16, 10), at(16, 11)), now: at(16, 8)) == "Today · 10:00 – 11:00")
         #expect(agenda.when(event("a", at(17, 10), at(17, 10)), now: at(16, 8)) == "Tomorrow · 10:00")

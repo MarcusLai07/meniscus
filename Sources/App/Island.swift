@@ -9,12 +9,17 @@ struct Island: View {
     /// The pieces' own colour unless given.
     var fill: RGBA?
     var radius: CGFloat?
+    /// Less than one is glass with that much of the colour, for a piece on the desktop: what is behind it
+    /// shows through.
+    var opacity = 1.0
 
     var body: some View {
         GeometryReader { proxy in
-            let shape = RoundedRectangle(cornerRadius: min(radius ?? theme.radius, proxy.size.height / 2), style: .continuous)
+            let radius = min(radius ?? theme.radius, proxy.size.height / 2)
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             ZStack {
-                shape.fill(Color(fill ?? theme.pillFill))
+                if opacity < 1 { Glass(radius: radius) }
+                shape.fill(Color(fill ?? theme.pillFill).opacity(opacity))
                 if theme.edge.count > 1 {
                     let sweep = LinearGradient(colors: theme.edge.map { Color($0) }, startPoint: .leading, endPoint: .trailing)
                     shape.strokeBorder(sweep, lineWidth: 2.5).blur(radius: 2.5).opacity(0.7)
@@ -25,6 +30,34 @@ struct Island: View {
             }
             .clipShape(shape)
         }
+    }
+}
+
+/// macOS's own glass, or its blur before there was any. Drawn live by the window server: nothing is
+/// captured. Solid when the person has asked macOS for less transparency.
+private struct Glass: NSViewRepresentable {
+    var radius: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let view: NSView
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .clear
+            view = glass
+        } else {
+            let blur = NSVisualEffectView()
+            blur.material = .hudWindow
+            blur.blendingMode = .behindWindow
+            blur.state = .active
+            view = blur
+        }
+        // Dark in light mode too, as every piece is.
+        view.appearance = NSAppearance(named: .darkAqua)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        if #available(macOS 26.0, *), let glass = view as? NSGlassEffectView { glass.cornerRadius = radius }
     }
 }
 

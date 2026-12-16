@@ -29,6 +29,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private lazy var clock = ClockModel(defaults: defaults)
     private lazy var settings = SettingsWindow(clock: clock)
     private var music: Music?
+    private lazy var timeline = DayTimeline(clock: clock)
     private let desktops = DesktopsWatch()
     /// Pictures of items for the settings window, from its last capture.
     private var settingsPictures: [ItemID: CGImage] = [:]
@@ -36,6 +37,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// opened and closed again, or after `uncoverTimeout` if none opened.
     private var uncovering: (id: ItemID, seen: Bool, fallback: DispatchWorkItem)?
     private static let uncoverTimeout: TimeInterval = 4
+    /// How many icons the reveal bar lists.
+    private var revealed = 0
+    /// Their pictures, while it is open.
+    private var revealPictures: [ItemID: CGImage] = [:]
+    /// macOS's overflow, open so that the reveal bar can list what it holds, until that closes.
+    private var letOut: (display: UInt32, since: Date, seen: Bool, closing: Bool)? { didSet { coverLetOut() } }
+    /// The bar was read once, with whatever an earlier run left open.
+    private var tidied = false
 
     /// What the person wants hidden (2b), as JSON under `wishes`.
     private var wishes: Wishes {
@@ -58,6 +67,15 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private var showWorkspaces: Bool { defaults.object(forKey: "workspaces") as? Bool ?? true }
+
+    /// In steps of a twentieth, for a slider that stops at round numbers.
+    private var timelineOpacity: Double {
+        Self.step(defaults.object(forKey: "timelineOpacity") as? Double ?? DayTimelineModel.usualOpacity)
+    }
+
+    private static func step(_ opacity: Double) -> Double { (min(max(opacity, 0), 1) * 20).rounded() / 20 }
+
+    private var timelineEdge: TimelineEdge { defaults.string(forKey: "timeline").flatMap(TimelineEdge.init) ?? .left }
 
     private var musicLook: MusicLook { defaults.string(forKey: "musicLook").flatMap(MusicLook.init) ?? .off }
 
@@ -94,6 +112,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         // FLUID_LIGHTS=always shows the lights widget with nothing in use, to see where it goes.
         surface.alwaysShowLights = ProcessInfo.processInfo.environment["FLUID_LIGHTS"] == "always"
         surface.onAction = { [weak self] action, snapshot in self?.handle(action, on: snapshot) }
+        // Later, when what closed it has begun.
+        surface.onPanelClosed = { [weak self] in
+            self?.revealPictures = [:]
+            DispatchQueue.main.async { self?.followOverflow() }
+        }
         surface.onMenus = { [weak self] snapshot, cover in self?.openMenus(on: snapshot, cover: cover) }
         surface.onTitle = { [weak self] snapshot, index in self?.openTitle(index, on: snapshot) }
         surface.onReveal = { [weak self] snapshot, run in self?.reveal(on: snapshot, under: run) }
@@ -115,6 +138,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         desktops.onStuck = { NSSound.beep() }
         surface.onWorkspaces = { [weak self] in self?.handle($0) }
         followDesktops()
+        timeline.model.openCalendar = { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app")) }
+        timeline.model.openSettings = { [weak self] in self?.openSettings() }
+        timeline.model.setEdge = { [weak self] in self?.set(timeline: $0) }
+        timeline.model.setOpacity = { [weak self] in self?.set(timelineOpacity: $0) }
+        followTimeline()
         privacy.onChange = { [weak self] state in self?.surface.update(lights: state) }
         selection.onChange = { [weak self] pid, index in self?.selectionChanged(pid: pid, index: index) }
         // Control-F2 moves the keyboard into the bar and ⇧⌘/ opens Help's search; either way
@@ -128,6 +156,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         observer.onChange = { [weak self] snapshots in
             self?.windows.readNow()
             self?.surface.update(snapshots: snapshots)
+            self?.tidyOverflow()
+            self?.followOverflow()
             self?.gatherer.consider()
             if self?.settings.isOpen == true { self?.refreshSettings() }
         }
@@ -137,11 +167,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         // Not while a menu, a panel, Mission Control or the settings window is open, and only
         // on a bar that is in its place.
         gatherer.isClear = { [weak self] bar in
-            guard let self, !self.settings.isOpen, !self.surface.panelOpen, self.music?.model.browsing != true else { return false }
+            guard let self, !self.settings.isOpen, !self.surface.panelOpen, self.letOut?.display != bar.display.id, self.music?.model.browsing != true else { return false }
             let state = self.windows.state
             guard state.menuOwners.isEmpty, !state.missionControl else { return false }
             return Layout.barPlace(of: bar.display.frame, bars: state.bars, displays: self.displays.map(\.frame)) == .home(dy: 0)
         }
+        gatherer.isUnused = { [weak self] in
+            guard let self else { return true }
+            return self.windows.state.menuOwners.isEmpty && self.letOut == nil && self.uncovering == nil && self.surface.revealOpen == nil
+        }
+        gatherer.onOverflow = { [weak self] _ in self?.coverLetOut() }
         gatherer.onSettled = { [weak self] ids in
             guard let self else { return }
             var wishes = self.wishes
@@ -194,6 +229,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         surface.menus = appMenusShown
         surface.wishes = wishes
         followDesktops()
+        followTimeline()
         gatherer.gather = gatherHidden
         gatherer.update(wishes: wishes)
     }
@@ -203,6 +239,28 @@ final class AppController: NSObject, NSApplicationDelegate {
         if showWorkspaces { return desktops.start() }
         desktops.stop()
         surface.update(desktops: [])
+    }
+
+    private func followTimeline() {
+        if timeline.model.theme != surface.theme { timeline.model.theme = surface.theme }
+        if timeline.model.opacity != timelineOpacity { timeline.model.opacity = timelineOpacity }
+        timeline.display = defaults.string(forKey: "timelineDisplay")
+        timeline.edge = timelineEdge
+    }
+
+    /// Called all along a drag of the slider, so only what it changes is brought up to date.
+    private func set(timelineOpacity opacity: Double) {
+        let opacity = Self.step(opacity)
+        guard opacity != timelineOpacity else { return }
+        defaults.set(opacity, forKey: "timelineOpacity")
+        followTimeline()
+        settings.model.state.timelineOpacity = opacity
+    }
+
+    private func set(timeline edge: TimelineEdge) {
+        defaults.set(edge.rawValue, forKey: "timeline")
+        followTimeline()
+        if settings.isOpen { refreshSettings() }
     }
 
     private func handle(_ action: WorkspacesAction) {
@@ -358,6 +416,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         music?.stop()
         selection.stop()
         gatherer.stop()
+        if letOut != nil || gatherer.expanded != nil { actuator.closeOverflowNow() }
         privacy.stop()
         battery.stop()
         observer.stop()
@@ -383,6 +442,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 recover()
             }
         }
+        if state.menuOwners.isEmpty { followOverflow() }
         // A bar's height is known for sure only from its window; pick it up when it shows.
         let next = Geometry.displays(barWindows: state.bars, previous: displays)
         if next != displays { reloadDisplays(next) }
@@ -409,6 +469,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             if let clock = snapshot.item(.clock) {
                 actuator.click(at: CGPoint(x: clock.frame.midX, y: clock.frame.midY), through: surface.allWindows)
             }
+        case let .join(link):
+            surface.closePanel()
+            NSWorkspace.shared.open(link.url)
         case let .theme(id):
             change { $0.palette = id }
         case let .style(style):
@@ -432,6 +495,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         defaults.look = look
         surface.theme = look.theme
         music?.theme = look.theme
+        followTimeline()
         if settings.isOpen { refreshSettings() }
     }
 
@@ -492,24 +556,90 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// pictures when the capture comes back.
     private func reveal(on snapshot: BarSnapshot, under run: HiddenRun) {
         let id = snapshot.display.id
-        let items = surface.hiddenRuns(on: id).flatMap(\.items)
-        let press: (ItemID) -> Void = { [weak self] item in self?.pressHidden(item, on: id) }
-        let entries = items.map { item in
-            RevealEntry(id: item.id, name: name(of: item).joined, picture: nil,
+        let runs = surface.hiddenRuns(on: id), items = runs.flatMap(\.items).sorted { $0.frame.minX < $1.frame.minX }, more = snapshot.overflow == .collapsed ? runs.compactMap(\.more).first : nil
+        let press: (ItemID) -> Void = { [weak self] item in
+            if item == more?.id { self?.openOverflow(on: id) } else { self?.pressHidden(item, on: id) }
+        }
+        // What macOS has no room for is left of all the others.
+        let entries = [more].compactMap { $0 }.map {
+            RevealEntry(id: $0.id, name: "Icons that have no room on the bar", picture: nil, icon: nil, width: RevealView.iconWidth, symbol: "chevron.left.2")
+        } + items.map { item in
+            RevealEntry(id: item.id, name: name(of: item).joined, picture: revealPictures[item.id],
                         icon: NSRunningApplication(processIdentifier: item.pid)?.icon, width: item.frame.width)
         }
+        revealed = items.count
         surface.showReveal(entries, on: snapshot, under: run.rect, press: press)
-        let frames = Dictionary(items.map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
-        Capture.pictures(of: frames, on: snapshot.display, ink: surface.theme.text) { [weak self] pictures in
-            guard let self, !pictures.isEmpty, self.surface.revealOpen == id else { return }
-            let pictured = entries.map { entry -> RevealEntry in
-                var entry = entry
-                entry.picture = pictures[entry.id]
-                return entry
+        // Icons macOS just let out are still on their way to their place.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (letOut == nil ? 0 : 0.6)) { [weak self] in
+            guard let self, self.surface.revealOpen == id else { return }
+            let frames = Dictionary(self.surface.hiddenRuns(on: id).flatMap(\.items).map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
+            Capture.pictures(of: frames, on: snapshot.display, ink: self.surface.theme.text) { [weak self] pictures in
+                guard let self, !pictures.isEmpty, self.surface.revealOpen == id else { return }
+                self.revealPictures.merge(pictures) { $1 }
+                // Others have been let out meanwhile, and have their own turn.
+                guard self.revealed == items.count else { return }
+                let pictured = entries.map { entry -> RevealEntry in
+                    var entry = entry
+                    entry.picture = self.revealPictures[entry.id]
+                    return entry
+                }
+                self.surface.showReveal(pictured, on: snapshot, under: run.rect, press: press)
             }
-            self.surface.showReveal(pictured, on: snapshot, under: run.rect, press: press)
         }
     }
+
+    /// Has macOS let out the icons that have no room, for the reveal bar to list them too. They stay
+    /// covered, and go back when the reveal bar closes.
+    private func openOverflow(on display: UInt32) {
+        guard letOut == nil, let snapshot = observer.snapshots.first(where: { $0.display.id == display }),
+              let arrow = snapshot.overflowArrow else { return }
+        letOut = (display, Date(), false, false)
+        if snapshot.focused, arrow.source == .read { return actuator.setOverflow(open: true) }
+        // Nothing can be read off a bar without focus, so one real click has to do. It takes the focus there.
+        actuator.click(at: CGPoint(x: arrow.frame.midX, y: arrow.frame.midY), through: surface.allWindows)
+        for delay in [0.3, 0.5, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.observer.refresh(full: true) }
+        }
+    }
+
+    /// Lists what was let out while the reveal bar is open, and closes the overflow once that and any
+    /// menu are closed. On a bar without focus it waits, covered, for the focus to come back.
+    private func followOverflow() {
+        guard let (display, since, seen, closing) = letOut, !closing else { return }
+        guard let snapshot = observer.snapshots.first(where: { $0.display.id == display }) else { return letOut = nil }
+        if surface.revealOpen == display {
+            let open = snapshot.overflow == .expanded
+            if open {
+                letOut?.seen = true
+            } else if seen, snapshot.focused {
+                // macOS closes it when another app comes to the front.
+                letOut = nil
+            }
+            let runs = surface.hiddenRuns(on: display)
+            if open ? runs.flatMap(\.items).count != revealed : letOut == nil, let run = runs.first { reveal(on: snapshot, under: run) }
+        } else if uncovering == nil, menuOwners.isEmpty, snapshot.focused {
+            letOut?.closing = true
+            actuator.setOverflow(open: false) { [weak self] closed in
+                guard let self, self.letOut?.since == since else { return }
+                if !closed { print("macOS's overflow didn't close") }
+                self.letOut = nil
+                // Opened again meanwhile, it listed icons that are gone now.
+                if self.surface.revealOpen == display, let run = self.surface.hiddenRuns(on: display).first,
+                   let snapshot = self.observer.snapshots.first(where: { $0.display.id == display }) { self.reveal(on: snapshot, under: run) }
+            }
+        }
+    }
+
+    /// An overflow found open when we start, over hidden icons, is most likely one a run that was cut short
+    /// had opened.
+    private func tidyOverflow() {
+        guard !tidied, let snapshot = observer.snapshots.first(where: \.focused) else { return }
+        tidied = true
+        if snapshot.overflow == .expanded, !wishes.hidden.isEmpty, letOut == nil { letOut = (snapshot.display.id, .distantPast, true, false) }
+    }
+
+    /// Whatever opened the overflow, the bar looks as if it were closed.
+    private func coverLetOut() { surface.letOut = letOut?.display ?? gatherer.expanded }
 
     /// Opens a hidden item's menu: the item comes out from under its cover while the menu is
     /// open, since the menu opens at the item's real place (D4).
@@ -534,6 +664,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         pending.fallback.cancel()
         uncovering = nil
         surface.uncover(pending.id, false)
+        followOverflow()
     }
 
     /// Apple's items give no title of their own, only an identifier.
@@ -607,6 +738,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.followDesktops()
             self.refreshSettings()
         }
+        model.setTimeline = { [weak self] in self?.set(timeline: $0) }
+        model.setTimelineOpacity = { [weak self] in self?.set(timelineOpacity: $0) }
+        model.setTimelineDisplay = { [weak self] id in
+            self?.defaults.set(id, forKey: "timelineDisplay")
+            self?.followTimeline()
+            self?.refreshSettings()
+        }
         model.allowCapture = { [weak self] in
             Capture.requestAccess()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.refreshSettings(capture: true) }
@@ -645,8 +783,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             rows.append(SettingsItem(id: id, name: name, detail: "", icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) },
                                      picture: nil, pictureWidth: 22, hidden: true, onBar: false, movable: false))
         }
+        let screens = NSScreen.screens.map { DisplayChoice(id: $0.uuid, name: $0.localizedName) }
+        let display = defaults.string(forKey: "timelineDisplay")
         settings.model.state = SettingsState(items: rows, menus: appMenusShown, gatherHidden: gatherHidden,
                                              captureAllowed: Capture.allowed, music: musicLook, workspaces: showWorkspaces,
+                                             timeline: timelineEdge,
+                                             timelineDisplay: screens.first { $0.id == display }?.id ?? screens.first?.id ?? "", timelineOpacity: timelineOpacity,
+                                             displays: screens,
                                              look: defaults.look)
 
         // Pictures from the focused bar, where positions are read.

@@ -1,4 +1,4 @@
-// The person's events, for the clock's panel. Read through EventKit and only once they allow it;
+// The person's events, for the clock's panel and the Timeline. Read through EventKit and only once they allow it;
 // nothing is changed, kept or sent anywhere.
 
 import AppKit
@@ -86,7 +86,8 @@ public final class CalendarReader {
                 // Every day of a repeating event has the same identifier.
                 AgendaEvent(id: "\(event.calendarItemIdentifier) \(event.startDate.timeIntervalSince1970)", title: event.title ?? "",
                             start: event.startDate, end: event.endDate, allDay: event.isAllDay, color: Self.color(event.calendar?.cgColor),
-                            place: event.location?.split(separator: "\n").first.map(String.init))
+                            place: event.location?.split(separator: "\n").first.map(String.init),
+                            link: MeetingLink.find(in: [event.url?.absoluteString, event.location, event.notes]))
             }
             DispatchQueue.main.async { done(events) }
         }

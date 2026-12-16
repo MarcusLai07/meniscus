@@ -6,16 +6,32 @@ import Engine
 import SwiftUI
 
 /// What the panel shows and how: the events, read while it is open, whose calendars, and the clock.
+/// Today's events are kept as well, for the Timeline and the countdown on the bar.
 final class ClockModel: ObservableObject {
     @Published private(set) var access: CalendarReader.Access
     @Published private(set) var events: [AgendaEvent]
+    /// From this morning until tomorrow night: what is on just after midnight is counted down to as well.
+    @Published private(set) var today: [AgendaEvent] = []
     @Published private(set) var calendars: [CalendarChoice] = []
     /// Calendars left out, by identifier: a new one shows until it is turned off.
     @Published private(set) var off: Set<String>
+    /// The clock on the bar counts down to the next event.
+    @Published var countsDown: Bool {
+        didSet {
+            guard countsDown != oldValue else { return }
+            defaults?.set(countsDown, forKey: "clockCue")
+            followsToday(countsDown, for: "clock")
+        }
+    }
     @Published var face: ClockFace { didSet { if face != oldValue { defaults?.set(face.rawValue, forKey: "clockFace") } } }
     private let reader: CalendarReader?
     private let defaults: UserDefaults?
     private var range: DateInterval?
+    /// Who wants to know about today.
+    private var followers: Set<String> = []
+    private var observers: [NSObjectProtocol] = []
+    /// Made-up events instead of the person's, to try things: FLUID_EVENTS=sample.
+    private let trial = ProcessInfo.processInfo.environment["FLUID_EVENTS"] == "sample"
 
     init(defaults: UserDefaults) {
         let reader = CalendarReader()
@@ -25,7 +41,10 @@ final class ClockModel: ObservableObject {
         events = []
         off = Set(defaults.stringArray(forKey: "calendarsOff") ?? [])
         face = defaults.string(forKey: "clockFace").flatMap(ClockFace.init) ?? .neon
+        countsDown = defaults.object(forKey: "clockCue") as? Bool ?? true
+        if trial { (access, events) = (.allowed, AgendaEvent.samples(Date())) }
         reader.onChange = { [weak self] in self?.reload() }
+        followsToday(countsDown, for: "clock")
     }
 
     /// Made-up events, for pictures of the panel.
@@ -35,7 +54,31 @@ final class ClockModel: ObservableObject {
         self.calendars = calendars
         self.off = off
         self.face = face
+        countsDown = true
         events = sample
+        today = sample
+    }
+
+    func followsToday(_ on: Bool, for who: String) {
+        if on { followers.insert(who) } else { followers.remove(who) }
+        guard !followers.isEmpty else {
+            observers.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) }
+            observers = []
+            return today = []
+        }
+        guard observers.isEmpty else { return }
+        let read: (Notification) -> Void = { [weak self] _ in self?.readToday() }
+        observers = [NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main, using: read),
+                     NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: read)]
+        readToday()
+    }
+
+    private func readToday() {
+        guard let reader, !followers.isEmpty else { return }
+        if trial { return today = events }
+        guard reader.access == .allowed else { return today = [] }
+        let start = Calendar.current.startOfDay(for: Date())
+        reader.events(from: start, to: start.addingTimeInterval(2 * 86400), without: off) { [weak self] events in self?.today = events }
     }
 
     /// The weeks the month shows, and the month after today for what comes next.
@@ -48,9 +91,10 @@ final class ClockModel: ObservableObject {
     }
 
     func reload() {
-        guard let reader else { return }
+        guard let reader, !trial else { return }
         access = reader.access
         calendars = reader.calendars
+        readToday()
         guard let range else { return }
         reader.events(from: range.start, to: range.end, without: off) { [weak self] events in
             if self?.range == range { self?.events = events }
@@ -89,9 +133,10 @@ struct ClockPanel: View {
     var theme: Theme
     @ObservedObject var model: ClockModel
     var openCalendar: () -> Void
+    var join: (MeetingLink) -> Void = { _ in }
     @State private var month = Date()
     /// The day whose events are listed; none for what comes next.
-    @State private var picked: Date?
+    @State var picked: Date?
 
     private let agenda = Agenda()
 
@@ -201,10 +246,24 @@ struct ClockPanel: View {
                     note("calendar", !model.calendars.isEmpty && model.calendars.allSatisfy { model.off.contains($0.id) } ? "Every calendar is off in Settings."
                         : picked == nil ? "Nothing in the next month." : "Nothing on this day.")
                 } else {
-                    ScrollView {
-                        VStack(spacing: 4) { ForEach(events) { row($0, now: now, next: picked == nil && $0.id == events.first?.id) } }
+                    // Where now is in today: before the first that hasn't begun.
+                    let today = picked.map { agenda.calendar.isDate($0, inSameDayAs: now) } ?? false
+                    let ahead = today ? events.firstIndex { !$0.allDay && $0.start > now } ?? events.count : nil
+                    ScrollViewReader { scroll in
+                        ScrollView {
+                            VStack(spacing: 4) {
+                                ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
+                                    if index == ahead { nowLine.id("now") }
+                                    row(event, now: now, next: picked == nil && index == 0)
+                                }
+                                if ahead == events.count { nowLine.id("now") }
+                            }
+                        }
+                        .scrollIndicators(.never)
+                        // Today opens at now; any other list at its start.
+                        .onAppear { scroll.scrollTo("now", anchor: .center) }
                     }
-                    .scrollIndicators(.never)
+                    .id(picked)
                 }
             case .unasked, .refused, .borrowed:
                 if let (symbol, text) = model.access.note { note(symbol, text) }
@@ -225,35 +284,49 @@ struct ClockPanel: View {
         .padding(.vertical, 4)
     }
 
-    private func row(_ event: AgendaEvent, now: Date, next: Bool) -> some View {
-        let distance = agenda.distance(event, now: now)
-        return Button(action: openCalendar) {
-            HStack(spacing: 8) {
-                Capsule().fill(Color(event.color)).frame(width: 3).shadow(color: Color(event.color).opacity(0.8), radius: 3)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(event.title.isEmpty ? "No title" : event.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                    Text([agenda.when(event, now: now, withDay: picked == nil), event.place].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(Color(theme.secondaryText)).lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                switch distance {
-                case .now: badge("now")
-                case let .soon(minutes): badge("in \(minutes) min")
-                case .later: EmptyView()
-                }
-            }
-            .padding(.vertical, 5).padding(.horizontal, 8)
-            .frame(height: 38)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(theme.text).opacity(next ? 0.09 : 0.05)))
-            .contentShape(Rectangle())
+    private var nowLine: some View {
+        HStack(spacing: 0) {
+            Circle().fill(Color(theme.text)).frame(width: 6, height: 6)
+            Capsule().fill(Neon.sweep(theme)).frame(height: 2)
         }
-        .buttonStyle(.plain)
+        .shadow(color: Color(theme.glow[1]).opacity(0.9), radius: 3)
+        .accessibilityElement().accessibilityLabel("Now")
     }
 
-    private func badge(_ text: String) -> some View {
-        Text(text).font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Color(theme.glow[1].ink))
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Capsule().fill(Neon.sweep(theme)))
+    private func row(_ event: AgendaEvent, now: Date, next: Bool) -> some View {
+        let distance = agenda.distance(event, now: now)
+        // Its call can be joined from an hour before until it is over.
+        let link = distance == .later ? nil : event.link
+        return HStack(spacing: 8) {
+            Capsule().fill(Color(event.color)).frame(width: 3).shadow(color: Color(event.color).opacity(0.8), radius: 3)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.title.isEmpty ? "No title" : event.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text([agenda.when(event, now: now, withDay: picked == nil), event.whereabouts].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(Color(theme.secondaryText)).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            switch distance {
+            case .now: badge("now", plain: link != nil)
+            case let .soon(minutes): badge("in \(minutes) min", plain: link != nil)
+            case .later: EmptyView()
+            }
+            if let link { JoinButton(theme: theme, link: link) { join(link) } }
+        }
+        .padding(.vertical, 5).padding(.horizontal, 8)
+        .frame(height: 38)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(theme.text).opacity(next ? 0.09 : 0.05)))
+        .opacity(event.end <= now && !event.allDay ? 0.5 : 1)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: openCalendar)
+        .accessibilityAction(named: "Open Calendar", openCalendar)
+    }
+
+    /// Plain beside a button that is filled already.
+    private func badge(_ text: String, plain: Bool) -> some View {
+        Text(text).font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Color(plain ? theme.secondaryText : theme.glow[1].ink))
+            .padding(.horizontal, plain ? 0 : 6).padding(.vertical, 2)
+            .background { if !plain { Capsule().fill(Neon.sweep(theme)) } }
+            .fixedSize()
     }
 }
 

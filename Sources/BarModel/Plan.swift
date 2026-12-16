@@ -177,8 +177,8 @@ public enum Plan {
             shapes.append(BarShape(id: "menus", role: .menus, rect: menus))
         }
         if theme.itemsFill != nil {
-            let covered = Set((statusRun(snapshot)?.items ?? []).map(\.id) + runs.flatMap(\.items).map(\.id))
-            let rest = snapshot.items.filter { !covered.contains($0.id) }.map(\.frame) + runs.map(\.handle)
+            let covered = Set((statusRun(snapshot)?.items ?? []).map(\.id) + runs.flatMap { $0.items + [$0.more].compactMap { $0 } }.map(\.id))
+            let rest = snapshot.items.filter { !covered.contains($0.id) }.map(\.frame) + runs.filter { !$0.quiet }.map(\.handle)
             for (index, group) in groups(rest).reversed().enumerated() {
                 var lower = group.lowerBound - theme.padding
                 var upper = group.upperBound + theme.padding

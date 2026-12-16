@@ -168,9 +168,10 @@ public struct BarSnapshot: Hashable, Sendable {
     public func item(_ kind: Kind) -> Item? { items.first { $0.kind == kind } }
 
     public var overflow: OverflowState {
-        for item in items {
-            if case let .overflow(expanded) = item.kind { return expanded ? .expanded : .collapsed }
-        }
+        if case let .overflow(expanded) = overflowArrow?.kind { return expanded ? .expanded : .collapsed }
         return .none
     }
+
+    /// The system's « or », which opens and closes its overflow.
+    public var overflowArrow: Item? { items.first { if case .overflow = $0.kind { true } else { false } } }
 }

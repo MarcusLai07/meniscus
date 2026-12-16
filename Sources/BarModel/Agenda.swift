@@ -12,8 +12,10 @@ public struct AgendaEvent: Hashable, Sendable, Identifiable {
     /// Its calendar's colour.
     public var color: RGBA
     public var place: String?
+    /// Its video call.
+    public var link: MeetingLink?
 
-    public init(id: String, title: String, start: Date, end: Date, allDay: Bool = false, color: RGBA, place: String? = nil) {
+    public init(id: String, title: String, start: Date, end: Date, allDay: Bool = false, color: RGBA, place: String? = nil, link: MeetingLink? = nil) {
         self.id = id
         self.title = title
         self.start = start
@@ -21,7 +23,11 @@ public struct AgendaEvent: Hashable, Sendable, Identifiable {
         self.allDay = allDay
         self.color = color
         self.place = place
+        self.link = link
     }
+
+    /// The place, unless it only says where the call is.
+    public var whereabouts: String? { place.flatMap { $0.isEmpty || $0.contains("https://") ? nil : $0 } }
 }
 
 public struct Agenda: Sendable {
@@ -60,6 +66,15 @@ public struct Agenda: Sendable {
         return Array(left.sorted {
             (rank($0), $0.allDay ? 1 : 0, $0.start, $0.title) < (rank($1), $1.allDay ? 1 : 0, $1.start, $1.title)
         }.prefix(limit))
+    }
+
+    /// The event the clock in the bar counts down to: the next one to start, from ten minutes before
+    /// until two after. Whole days don't count.
+    public func cue(_ events: [AgendaEvent], now: Date) -> (event: AgendaEvent, minutes: Int)? {
+        events.filter { !$0.allDay }.map { (event: $0, minutes: Int(($0.start.timeIntervalSince(now) / 60).rounded(.up))) }
+            .filter { (-1 ... 10).contains($0.minutes) && $0.event.end > now }
+            .min { (abs($0.minutes), $0.event.start, $0.event.title) < (abs($1.minutes), $1.event.start, $1.event.title) }
+            .map { ($0.event, max($0.minutes, 0)) }
     }
 
     private func sorted(_ events: [AgendaEvent]) -> [AgendaEvent] {

@@ -14,6 +14,10 @@ final class Gatherer {
     /// Windows of other apps over the bars: a drag must not start on one.
     var others: () -> [CGRect] = { [] }
     var ourWindows: () -> [NSWindow] = { [] }
+    /// Nobody is using what the overflow let out: no menu is open, and the reveal bar doesn't list it.
+    var isUnused: () -> Bool = { true }
+    /// The bar whose overflow is open for this, to be covered meanwhile, or none any more.
+    var onOverflow: (UInt32?) -> Void = { _ in }
     /// Items that are back home, whose homes can be forgotten.
     var onSettled: (Set<ItemID>) -> Void = { _ in }
     /// Items were dragged to another order by hand, which is the one to keep from now on.
@@ -33,11 +37,13 @@ final class Gatherer {
     /// Items that couldn't be tried, such as a hung app's, and when to look at them again.
     private var resting: [ItemID: Date] = [:]
     /// A bar whose overflow we opened to reach what it holds, to close again (D3).
-    private var expanded: UInt32?
+    private(set) var expanded: UInt32? { didSet { if expanded != oldValue { onOverflow(expanded) } } }
     private var opened = Date.distantPast
     /// Bars whose overflow was opened for these wishes: it changes with every app's menus, and
     /// must not open each time.
     private var looked: Set<UInt32> = []
+    /// How often it was closed with a move still waiting, to be opened again for it.
+    private var putOff = 0
     /// Each bar's items as last seen while nothing of ours was moving them.
     private var last: [UInt32: [ItemID]] = [:]
 
@@ -55,41 +61,52 @@ final class Gatherer {
     }
 
     private func reset() {
-        (fails, moves, stuck, looked, resting) = ([:], [], [], [], [:])
+        (fails, moves, stuck, looked, resting, putOff) = ([:], [], [], [], [:], 0)
     }
 
     /// Looks at the bar with focus and takes the next step, if there is one and it is a good
     /// moment; otherwise tries again shortly.
     func consider() {
         guard !moving, let bar = observer.snapshots.first(where: \.focused) else { return }
-        guard gather || !wishes.order.isEmpty else { return setRetry(false) }
+        guard gather || !wishes.order.isEmpty || expanded != nil else { return setRetry(false) }
         followHand(on: bar)
         let settled = Order.settledHomes(bar, wishes: wishes, stuck: stuck)
         if !settled.isEmpty {
             for id in settled { wishes.homes[id] = nil }
             onSettled(settled)
         }
-        let indicator = bar.items.first { if case .overflow = $0.kind { true } else { false } }
         let open = gather && bar.overflow == .collapsed && mayReachMore(bar) && !looked.contains(bar.display.id)
         resting = resting.filter { $0.value > Date() }
         let move = open ? nil : Order.next(bar, wishes: wishes, gather: gather, stuck: stuck.union(resting.keys))
-        let close = move == nil && expanded == bar.display.id && bar.overflow == .expanded
-        guard open || close || move != nil else { return setRetry(false) }
+        // An app that started since is listed a little later than the others. A move that has to wait
+        // long for its quiet moment opens it again.
+        let held = expanded == bar.display.id ? Date().timeIntervalSince(opened) : 0
+        let close = (move == nil && held > 1.5) || (held > 6 && Date().timeIntervalSince(lastMove) > 6)
+        guard open || expanded == bar.display.id || move != nil else { return setRetry(false) }
         setRetry(true)
-        guard isQuiet, isClear(bar) else { return }
-        // An app that started since is listed a little later than the others.
-        if close, Date().timeIntervalSince(opened) < 1.5 { return }
+        // Closing it needs no quiet moment: it only must not take an open menu, the reveal bar's icons or a drag with it.
+        guard close ? isUnused() && !isDown : isQuiet && isClear(bar) else { return }
 
-        if open || close, let indicator {
+        if open {
             moving = true
-            if open {
-                looked.insert(bar.display.id)
-                opened = Date()
+            looked.insert(bar.display.id)
+            opened = Date()
+            expanded = bar.display.id
+            actuator.setOverflow(open: true) { _ in
+                // Its icons are on their way for half a second (006 D).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.readAgain() }
             }
-            expanded = open ? bar.display.id : nil
-            actuator.press(indicator.id)
-            // It opens and closes within half a second (006 D).
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { self.readAgain() }
+        } else if close {
+            moving = true
+            if move != nil, putOff < 3 {
+                putOff += 1
+                looked.remove(bar.display.id)
+            }
+            actuator.setOverflow(open: false) { closed in
+                if !closed { print("macOS's overflow didn't close") }
+                self.expanded = nil
+                self.readAgain()
+            }
         } else if let move {
             carryOut(move, on: bar)
         }
@@ -162,12 +179,15 @@ final class Gatherer {
     private var isQuiet: Bool {
         let place = NSEvent.mouseLocation
         if place != pointer.place { pointer = (place, Date()) }
-        let down = [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.hidSystemState, button: $0) }
-        if down { return false }
+        if isDown { return false }
         if Date().timeIntervalSince(lastMove) < 1.5 { return true }
         guard Date().timeIntervalSince(pointer.since) > 0.6 else { return false }
         let types: [CGEventType] = [.leftMouseUp, .rightMouseUp, .scrollWheel, .keyDown]
         return types.allSatisfy { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) > 1.2 }
+    }
+
+    private var isDown: Bool {
+        [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.hidSystemState, button: $0) }
     }
 
     private func setRetry(_ on: Bool) {

@@ -20,7 +20,8 @@ with macOS's own ⌘-drag, and go back to their place when shown again.
 The widgets have begun with [YouTube Music](docs/MUSIC.md), as a desktop card or a pill in the bar: its
 first round is written and was tried signed out, beside Menubar and on the live bar. The second is
 [Workspaces](docs/WORKSPACES.md): each desktop is a tile with the icons of its apps, and a click goes there.
-It ran on the live bar on 2026-12-16.
+It ran on the live bar on 2026-12-16. The third is the [Timeline](docs/TIMELINE.md): today as a ruler down an edge of the
+desktop, with a card for each event; the clock counts down to the next one and has a button to join its call.
 
 ## Goals
 

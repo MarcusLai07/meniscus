@@ -83,6 +83,14 @@ right of the notch).
 - Focus was given back afterwards, and Menubar was relaunched. Its control items returned
   to the same places.
 
+Seen on 2026-12-16, with menubar-fluid on the bar:
+
+- The indicator's identifier changes within 0.1 s of a press; the icons take the half second.
+- A real click elsewhere leaves it expanded (3 s watched).
+- Another app coming to the front collapses it, and it is still collapsed on going back.
+- With every switch of apps the indicator is **another element**, and the old one goes on answering as it
+  was: read the bar afresh before trusting what it says.
+
 So the engine can see everything by pressing the indicator. It reads positions while
 expanded and puts the user's state back. Revealed items take space beside the app menus,
 which is the LeftBar's zone, so the blocker solver (ENGINE 4.4) must treat expanded
