@@ -64,6 +64,10 @@ final class Visualizer {
         ear.run(look != .off && seen && !still)
         let moves = ear.isListening || !moment.spectrum.isResting || pace > 0.01
         for pane in panes { pane.run(moves && !asleep) }
+        if hindrance != told {
+            told = hindrance
+            onHindrance()
+        }
     }
 
     private func draw(_ pane: Pane) {
@@ -81,6 +85,30 @@ final class Visualizer {
         moment.middle = pane.middle
         VisualizerPainter.shared?.draw(moment, in: pane.view)
         if !ear.isListening, moment.spectrum.isResting, pace <= 0.01 { follow() }
+    }
+
+    /// It stands still for another reason, or for none any more.
+    var onHindrance: () -> Void = {}
+    private var told: Hindrance?
+
+    /// Why the light stands still although it is on; nothing when it only waits for something to play.
+    var hindrance: Hindrance? {
+        if look == .off { return nil }
+        if Motion.isReduced { return .reducedMotion }
+        if !SoundEar.isPossible { return .notPacked }
+        return ear.hearsNothing ? .silence : nil
+    }
+
+    enum Hindrance {
+        case reducedMotion, notPacked, silence
+
+        var text: String {
+            switch self {
+            case .reducedMotion: "It stands still while Reduce motion is on in System Settings › Accessibility."
+            case .notPacked: "It hears nothing when started from a terminal. scripts/app.sh makes the app that can."
+            case .silence: "Only silence came through so far. If something does play, macOS may not allow menubar-fluid to hear it."
+            }
+        }
     }
 
     /// For checks.

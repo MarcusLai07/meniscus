@@ -18,6 +18,10 @@ public final class SoundEar {
     public private(set) var isListening = false { didSet { if isListening != oldValue { onChange() } } }
     public var onChange: () -> Void = {}
 
+    /// An app plays and only silence comes through: it plays nothing, or macOS doesn't allow us to hear it.
+    public private(set) var hearsNothing = false
+    private var everHeard = false
+
     private var wanted = false
     private var tap: Tap?
     /// Setting up waits for as long as macOS's question to the person is open.
@@ -27,7 +31,7 @@ public final class SoundEar {
     private var timer: Timer?
     private var output = HAL.none
     private var watchesSystem = false
-    private lazy var changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.look() }
+    private let runs = HAL.Runs()
 
     /// When something was last heard, and who plays.
     private var heard = Date(), players: Set<AudioObjectID> = []
@@ -51,7 +55,13 @@ public final class SoundEar {
     /// Each band's mean power over the last moment, or nil while not listening.
     public func powers() -> [Double]? {
         guard let powers = tap?.powers() else { return nil }
-        if powers.contains(where: { $0 > 1e-9 }) { heard = Date() }
+        if powers.contains(where: { $0 > 1e-9 }) {
+            (heard, everHeard) = (Date(), true)
+            if hearsNothing {
+                hearsNothing = false
+                DispatchQueue.main.async { [weak self] in self?.onChange() }
+            }
+        }
         return powers
     }
 
@@ -70,14 +80,11 @@ public final class SoundEar {
             }
         }
         output = HAL.output
-        var address = HAL.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
-        AudioObjectAddPropertyListenerBlock(output, &address, .main, changed)
+        runs.follow([output], on: .main) { [weak self] in self?.look() }
         look()
     }
 
     private func unwatch() {
-        var address = HAL.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
-        AudioObjectRemovePropertyListenerBlock(output, &address, .main, changed)
         timer?.invalidate()
         timer = nil
         close()
@@ -102,6 +109,8 @@ public final class SoundEar {
         if let tap {
             if HAL.read(tap.device, kAudioDevicePropertyNominalSampleRate, 0.0) != tap.rate { return close() }
             if Date().timeIntervalSince(heard) > Self.patience {
+                // One that fell silent after a song says nothing about what macOS allows.
+                hearsNothing = !everHeard
                 restsUntil = Date().addingTimeInterval(Self.patience)
                 close()
             }

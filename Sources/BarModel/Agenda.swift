@@ -14,8 +14,11 @@ public struct AgendaEvent: Hashable, Sendable, Identifiable {
     public var place: String?
     /// Its video call.
     public var link: MeetingLink?
+    /// Opens Calendar at it.
+    public var page: URL?
 
-    public init(id: String, title: String, start: Date, end: Date, allDay: Bool = false, color: RGBA, place: String? = nil, link: MeetingLink? = nil) {
+    public init(id: String, title: String, start: Date, end: Date, allDay: Bool = false, color: RGBA, place: String? = nil, link: MeetingLink? = nil,
+                page: URL? = nil) {
         self.id = id
         self.title = title
         self.start = start
@@ -24,6 +27,16 @@ public struct AgendaEvent: Hashable, Sendable, Identifiable {
         self.color = color
         self.place = place
         self.link = link
+        self.page = page
+    }
+
+    /// What Calendar's own kind of link says. One that repeats has the same identifier every time, so its start
+    /// goes with it: in UTC, and a whole day's as it is where the person is.
+    public static func page(of identifier: String, start: Date, repeats: Bool, allDay: Bool = false, in zone: TimeZone = .current) -> URL? {
+        guard let name = identifier.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_.:"))) else { return nil }
+        let moment = allDay ? start.addingTimeInterval(Double(zone.secondsFromGMT(for: start))) : start
+        let day = repeats ? moment.formatted(Date.ISO8601FormatStyle(dateSeparator: .omitted, timeSeparator: .omitted)) + "/" : ""
+        return URL(string: "ical://ekevent/\(day)\(name)?method=show&options=more")
     }
 
     /// The place, unless it only says where the call is.
@@ -108,12 +121,34 @@ public struct Agenda: Sendable {
         }
     }
 
-    /// When it is: the day unless it is already said, then the time.
+    /// When it is: the day unless it is already said, then the time. Longer than a day, it says which day it ends.
     public func when(_ event: AgendaEvent, now: Date, withDay: Bool = true) -> String {
-        let time = event.allDay ? "All day" : event.end > event.start
-            ? "\(clock(event.start)) – \(clock(event.end))" : clock(event.start)
+        let today = calendar.startOfDay(for: now), long = event.end.timeIntervalSince(event.start) > 86400
+        let time: String
+        if event.allDay {
+            // It ends at midnight, or a second before.
+            let last = event.end.addingTimeInterval(-1)
+            time = long && calendar.startOfDay(for: last) != today ? "All day until \(brief(last, now: now))" : "All day"
+        } else if event.start < today, event.end > now {
+            time = "until \(calendar.isDate(event.end, inSameDayAs: now) ? "" : brief(event.end, now: now) + " ")\(clock(event.end))"
+        } else if long {
+            time = "\(clock(event.start)) – \(brief(event.end, now: now)) \(clock(event.end))"
+        } else {
+            time = event.end > event.start ? "\(clock(event.start)) – \(clock(event.end))" : clock(event.start)
+        }
         // One that began earlier is today's.
-        return withDay ? "\(day(max(event.start, calendar.startOfDay(for: now)), now: now)) · \(time)" : time
+        return withDay ? "\(day(max(event.start, today), now: now)) · \(time)" : time
+    }
+
+    /// A day inside a sentence, as short as it can be.
+    private func brief(_ date: Date, now: Date) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        switch days {
+        case 0: return "today"
+        case 1: return "tomorrow"
+        case 2 ... 6: return date.formatted(style.weekday(.abbreviated))
+        default: return date.formatted(style.day().month(.abbreviated))
+        }
     }
 
     private var style: Date.FormatStyle {

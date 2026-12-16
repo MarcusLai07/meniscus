@@ -30,7 +30,7 @@ public enum Geometry {
         NSScreen.screens.map { screen in
             let id = id(of: screen)
             let frame = global(screen.frame)
-            let fromWindow = barWindows.first { abs($0.minX - frame.minX) < 1 && abs($0.width - frame.width) < 1 }?.height
+            let fromWindow = barWindows.first { Layout.sits($0, on: frame) }?.height
             let inset = max(screen.frame.maxY - screen.visibleFrame.maxY, screen.safeAreaInsets.top)
             let height = fromWindow ?? previous.first { $0.id == id }?.barHeight ?? (inset > 0 ? inset : 24)
             var notch: ClosedRange<CGFloat>?

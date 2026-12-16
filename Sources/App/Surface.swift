@@ -133,7 +133,7 @@ final class Surface {
     private var windowsKnown = false
     /// Bars that macOS has given a background of its own, once it has stayed for a moment: windows pass
     /// behind a bar whenever desktops slide.
-    private var backed: Set<CGFloat> = []
+    private var backed: [CGRect] = []
     private var settling: DispatchWorkItem?
     private var battery: BatterySample?
     private var history: [BatterySample] = []
@@ -149,6 +149,9 @@ final class Surface {
     init(theme: Theme, clock: ClockModel) {
         self.theme = theme
         self.clock = clock
+        panel.onKind = { [weak self] kind in
+            if kind != .calendar { self?.clock.rest() }
+        }
         panel.onClose = { [weak self] in
             self?.layout(animated: false)
             self?.onPanelClosed()
@@ -261,9 +264,9 @@ final class Surface {
     private func content(_ kind: PanelKind, on snapshot: BarSnapshot) -> AnyView {
         switch kind {
         case .calendar:
-            AnyView(ClockPanel(theme: theme, model: clock, openCalendar: { [weak self] in
+            AnyView(ClockPanel(theme: theme, model: clock, openCalendar: { [weak self] event in
                 self?.panel.close()
-                NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
+                CalendarReader.open(event)
             }, join: { [weak self] in self?.onAction(.join($0), snapshot) }))
         case .hidden:
             AnyView(EmptyView())
@@ -288,7 +291,7 @@ final class Surface {
             let display = snapshot.display
             let bar = bars[display.id] ?? makeBar(display.id)
             bar.snapshot = snapshot
-            let theme = backed.contains { abs($0 - display.frame.minX) < 1 } ? self.theme.withoutBackdrop : self.theme
+            let theme = backed.contains { Layout.sits($0, on: display.frame) } ? self.theme.withoutBackdrop : self.theme
             bar.theme = theme
 
             // The system's bar window says where this bar is. Without one, the bar is away.
@@ -435,7 +438,7 @@ final class Surface {
             let shown = music?.look == .pill ? music : nil
             // Most wanted first.
             let widgets = [state.microphone || state.camera ? [LightsView.width(state)] : [], DesktopStrip.widths(tiles),
-                           shown.map { MusicPillView.widths($0.playback.song) } ?? []]
+                           shown.map { MusicPillView.widths($0.line) } ?? []]
             // Without a cover while there should be one, the menus are still being read.
             let sure = menus.drawn == nil || cover != nil
             if sure { bar.homes.settle(edge: menusEnd + bar.theme.gap, longer: bar.homes.start == nil ? Self.longerNames(than: cover?.titles.first?.name) : 0) }

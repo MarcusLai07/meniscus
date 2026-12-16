@@ -20,7 +20,7 @@ became part of the clock. New code and a new look; Menubar's Timeline was only a
 - Near the pointer the marks grow and take the theme's colours. On an event, or within 10 pt of one, a card opens beside the
   ruler: title, time, how long until it starts, place, and **Join** for a video call. Time to get from the ruler to the card
   is 0.25 s.
-- A click opens Calendar. A right-click moves it to the other edge, makes it solid, hides it, or opens Settings.
+- A click opens Calendar, at the event under the pointer if there is one. A right-click moves it to the other edge, makes it solid, hides it, or opens Settings.
 - It shows the calendars chosen in Settings › Clock, and says so when it isn't allowed to read them.
 
 Settings › Widgets has the edge (`timeline`: off, left, right; left by default) and, with more than one display, which
@@ -32,7 +32,8 @@ Settings › Widgets has the edge (`timeline`: off, left, right; left by default
   minutes left in place of the date, with a small camera button when there is a call to join. The title is in the tooltip:
   the pill is as wide as the real items under it, so there is no room for one. Settings › Clock turns it off (`clockCue`).
 - In the clock's panel an event with a call can be joined from an hour before until it is over. Picking today shows the
-  whole day from now on, with what is over dimmed above a line for now.
+  whole day from now on, with what is over dimmed above a line for now. An event of more than a day says which day it
+  ends, and a click on any event opens Calendar at it.
 
 ## 3. Calls
 
@@ -57,6 +58,8 @@ Run on 2026-12-16 on the laptop's display, with made-up events (`FLUID_EVENTS=sa
 - **Stage Manager's strip** of recent apps is at the left edge too and covers part of the ruler, as any window would. The
   right edge is clear of it.
 - **Cost:** 0.8% of one core at rest for the whole app.
+
+A link to an event that doesn't exist opens Calendar without a complaint (2026-12-17).
 
 Looked at only in pictures: the right edge and the countdown on the bar. Not tried: the person's own events, which need
 menubar-fluid opened as an app of its own, joining a call, and a second display.

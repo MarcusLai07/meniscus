@@ -26,10 +26,29 @@ public struct RGBA: Hashable, Sendable {
     }
 
     /// Black or white, whichever reads better on this colour.
-    public var ink: RGBA { luminance > 0.55 ? RGBA(0x000000) : RGBA(0xFFFFFF) }
+    public var ink: RGBA {
+        let white = RGBA(0xFFFFFF), black = RGBA(0x000000)
+        return contrast(with: white) > contrast(with: black) ? white : black
+    }
 
-    /// Relative brightness, 0 for black to 1 for white (Rec. 709 weights, no gamma).
-    public var luminance: Double { 0.2126 * red + 0.7152 * green + 0.0722 * blue }
+    /// How well one reads on the other, from 1 for not at all to 21: WCAG's contrast, which asks for 4.5 for text
+    /// and 3 for large text.
+    public func contrast(with other: RGBA) -> Double {
+        let (one, two) = (light, other.light)
+        return (max(one, two) + 0.05) / (min(one, two) + 0.05)
+    }
+
+    /// How much light it gives, 0 for black to 1 for white.
+    private var light: Double {
+        func part(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+        return 0.2126 * part(red) + 0.7152 * part(green) + 0.0722 * part(blue)
+    }
+
+    /// Text on a button of these colours: white as on macOS's own, or black where white wouldn't read on one of them.
+    static func ink(on colours: [RGBA]) -> RGBA {
+        let white = RGBA(0xFFFFFF)
+        return colours.allSatisfy { $0.contrast(with: white) >= 3.5 } ? white : RGBA(0x000000)
+    }
 
     public func faded(_ alpha: Double) -> RGBA {
         var copy = self
@@ -107,16 +126,16 @@ public struct Palette: Hashable, Sendable, Identifiable {
         Palette("classic", "Classic", 0x1C1C1E, 0x2C2C2E, 0xF5F5F7, 0xA1A1A6, 0x0A84FF, glow: [0x22D3EE, 0x8B5CF6, 0xFF3EA5]),
         Palette("notch", "Black", 0x000000, 0x1C1C1E, 0xFFFFFF, 0x98989D, 0x30D158, glow: [0x30D158, 0x64D2FF, 0xBF5AF2], .flat),
         Palette("mono", "Mono", 0x161616, 0x2E2E30, 0xF5F5F7, 0xA1A1A6, 0xD1D1D6, glow: [0xFFFFFF, 0xB0B0B5, 0x77777C]),
-        Palette("nord", "Nord", 0x2E3440, 0x434C5E, 0xECEFF4, 0xAEB6C5, 0x88C0D0, glow: [0x88C0D0, 0x5E81F4, 0xB48EAD], .solid),
+        Palette("nord", "Nord", 0x2E3440, 0x434C5E, 0xECEFF4, 0xB5BDCB, 0x88C0D0, glow: [0x88C0D0, 0x5E81F4, 0xB48EAD], .solid),
         Palette("ocean", "Ocean", 0x0B1B2B, 0x173552, 0xE3F1FF, 0x8FB0CC, 0x3FA9F5, glow: [0x5EEAD4, 0x3FA9F5, 0x6366F1]),
-        Palette("tokyo", "Tokyo Night", 0x1A1B26, 0x2F344D, 0xC0CAF5, 0x8F98C0, 0x7AA2F7, glow: [0x7DCFFF, 0x7AA2F7, 0xBB9AF7]),
-        Palette("catppuccin", "Catppuccin", 0x1E1E2E, 0x45475A, 0xCDD6F4, 0xA6ADC8, 0xCBA6F7, glow: [0x89DCEB, 0xCBA6F7, 0xF38BA8], .solid),
+        Palette("tokyo", "Tokyo Night", 0x1A1B26, 0x2F344D, 0xC0CAF5, 0x949DC5, 0x7AA2F7, glow: [0x7DCFFF, 0x7AA2F7, 0xBB9AF7]),
+        Palette("catppuccin", "Catppuccin", 0x1E1E2E, 0x45475A, 0xCDD6F4, 0xAFB7D3, 0xCBA6F7, glow: [0x89DCEB, 0xCBA6F7, 0xF38BA8], .solid),
         Palette("dracula", "Dracula", 0x282A36, 0x44475A, 0xF8F8F2, 0xB4B7CF, 0xBD93F9, glow: [0x8BE9FD, 0xBD93F9, 0xFF79C6]),
         Palette("synthwave", "Synthwave", 0x241B2F, 0x3D2F57, 0xFFFFFF, 0xB6A9D6, 0xFF7EDB, glow: [0x36F9F6, 0xB967FF, 0xFF7EDB], .neon),
         Palette("rose", "Rosé Pine", 0x191724, 0x2F2B45, 0xE0DEF4, 0x9D98BA, 0xEB6F92, glow: [0x9CCFD8, 0xC4A7E7, 0xEB6F92]),
         Palette("ember", "Ember", 0x1C1412, 0x3A2822, 0xF6E9E2, 0xC7A99C, 0xFF7A3D, glow: [0xFFD166, 0xFF7A3D, 0xEF2D56]),
-        Palette("gruvbox", "Gruvbox", 0x282828, 0x504945, 0xEBDBB2, 0xA89984, 0xFABD2F, glow: [0xFABD2F, 0xFE8019, 0xFB4934], .solid),
-        Palette("everforest", "Everforest", 0x2D353B, 0x475258, 0xD3C6AA, 0x9DA9A0, 0xA7C080, glow: [0xDBBC7F, 0xA7C080, 0x7FBBB3]),
+        Palette("gruvbox", "Gruvbox", 0x282828, 0x3C3836, 0xEBDBB2, 0xBDAE93, 0xFABD2F, glow: [0xFABD2F, 0xFE8019, 0xFB4934], .solid),
+        Palette("everforest", "Everforest", 0x2D353B, 0x3D484D, 0xD3C6AA, 0xADB7AC, 0xA7C080, glow: [0xDBBC7F, 0xA7C080, 0x7FBBB3]),
         Palette("phosphor", "Phosphor", 0x050805, 0x0F2414, 0x33FF66, 0x1F9E42, 0x33FF66, glow: [0xB6FF3C, 0x33FF66, 0x00E5B0], .outline),
     ]
 
@@ -268,6 +287,7 @@ public struct Theme: Hashable, Sendable, Identifiable {
     /// Behind text and marks on a see-through piece, so that they read on any desktop: the clearer, the stronger.
     public var shade: RGBA { panelFill.faded(isClear ? 0.9 - 0.6 * opacity : 0) }
 
-    /// Text on the accent colour: black or white, whichever reads better.
-    public var onAccent: RGBA { accent.ink }
+    /// Text on the accent colour, and on the glow that runs across a button.
+    public var onAccent: RGBA { .ink(on: [accent]) }
+    public var onGlow: RGBA { .ink(on: glow) }
 }

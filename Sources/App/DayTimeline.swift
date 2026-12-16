@@ -18,7 +18,8 @@ final class DayTimelineModel: ObservableObject {
     @Published var pointer: CGFloat?
     /// The events under the pointer.
     @Published var hovered: [AgendaEvent] = []
-    var openCalendar: () -> Void = {}
+    /// At an event, if one is under the pointer.
+    var openCalendar: (AgendaEvent?) -> Void = { _ in }
     var join: (MeetingLink) -> Void = { _ in }
     var setEdge: (TimelineEdge) -> Void = { _ in }
     var setOpacity: (Double) -> Void = { _ in }
@@ -67,7 +68,7 @@ struct DayRulerView: View {
         }
         .background(Island(theme: theme, radius: 14, glass: true))
         .contentShape(Rectangle())
-        .onTapGesture { model.openCalendar() }
+        .onTapGesture { model.openCalendar(model.hovered.first) }
         .contextMenu { menu }
         .animation(Motion.spring, value: clock.today)
         .accessibilityElement(children: .contain)
@@ -146,13 +147,13 @@ struct DayRulerView: View {
     }
 
     @ViewBuilder private var menu: some View {
-        Button("Open Calendar") { model.openCalendar() }
+        Button("Open Calendar") { model.openCalendar(nil) }
         Divider()
         Button(leading ? "Move to the Right Edge" : "Move to the Left Edge") { model.setEdge(leading ? .right : .left) }
         Picker("Opacity", selection: Binding(get: { model.theme.opacity }, set: model.setOpacity)) {
             ForEach(BarMenu.opacities, id: \.self) { Text($0.formatted(.percent)).tag($0) }
         }
-        .pickerStyle(.menu)
+        .pickerStyle(.menu).disabled(BarMenu.staysSolid)
         Button("Hide Timeline") { model.setEdge(.off) }
         Button("Settings…") { model.openSettings() }
     }
@@ -160,10 +161,8 @@ struct DayRulerView: View {
     /// "9" or "14", as the person's clock counts.
     private static func name(_ date: Date) -> String {
         let hour = Calendar.current.component(.hour, from: date)
-        return half ? "\((hour + 11) % 12 + 1)" : "\(hour)"
+        return ClockWords.now.halves ? "\((hour + 11) % 12 + 1)" : "\(hour)"
     }
-
-    private static let half = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
 }
 
 /// The ruler's marks, longer near the pointer. One shape, so that it moves as one.
@@ -268,7 +267,7 @@ struct JoinButton: View {
     var body: some View {
         Button(action: action) {
             Label("Join", systemImage: "video.fill").font(.system(size: 10.5, weight: .bold))
-                .foregroundStyle(Color(theme.glow[1].ink))
+                .foregroundStyle(Color(theme.onGlow))
                 .padding(.horizontal, 9).frame(height: 20)
                 .background(Capsule().fill(Neon.sweep(theme)))
                 .contentShape(Capsule())
@@ -334,19 +333,21 @@ final class DayTimeline {
         let whole = events.filter(\.allDay)
         let found = y < top - 4 && !whole.isEmpty ? whole : DayRuler.hit(day.blocks(events), at: y - top).map(\.event)
         if model.pointer == nil { withAnimation(Motion.spring) { model.pointer = y - top } } else { model.pointer = y - top }
-        if model.hovered != found { model.hovered = found }
+        let same = model.hovered == found && card.isVisible
+        if !same { model.hovered = found }
         guard !found.isEmpty || clock.access != .allowed else { return card.hide() }
         let middle = found.isEmpty ? y : y < top - 4 ? 14 : top + (day.y(found[0].start) + day.y(found[0].end)) / 2
-        show(around: ruler.target.minY + min(max(middle, y - 40), y + 40))
+        show(around: ruler.target.minY + min(max(middle, y - 40), y + 40), same: same)
     }
 
-    private func show(around y: CGFloat) {
-        let host = HostingView(rootView: DayCardView(model: model, clock: clock))
-        let height = host.fittingSize.height, rail = ruler.target
-        host.sizingOptions = []
+    /// `same`: the card already shows these events and only has to follow the pointer.
+    private func show(around y: CGFloat, same: Bool) {
+        let host = same ? nil : HostingView(rootView: DayCardView(model: model, clock: clock))
+        let height = host?.fittingSize.height ?? card.target.height, rail = ruler.target
+        host?.sizingOptions = []
         let x = edge == .left ? rail.maxX + 8 : rail.minX - 8 - DayCardView.width
         let frame = CGRect(x: x, y: min(max(y - height / 2, rail.minY), rail.maxY - height).rounded(), width: DayCardView.width, height: height.rounded(.up))
-        if card.contentView == nil || card.target.size != frame.size || !card.isVisible {
+        if let host {
             card.contentView = PointerView(host) { [weak self] inside in if inside == nil { self?.leaveSoon() } else { self?.leaving?.cancel() } }
         }
         card.move(to: frame, animated: card.isVisible)

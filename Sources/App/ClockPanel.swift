@@ -78,7 +78,12 @@ final class ClockModel: ObservableObject {
         if trial { return today = events }
         guard reader.access == .allowed else { return today = [] }
         let start = Calendar.current.startOfDay(for: Date())
-        reader.events(from: start, to: start.addingTimeInterval(2 * 86400), without: off) { [weak self] events in self?.today = events }
+        reader.events(from: start, to: start.addingTimeInterval(2 * 86400), without: off) { [weak self] events in self?.put(events, in: \.today) }
+    }
+
+    /// Only what differs: every view that looks on is drawn again otherwise.
+    private func put<Value: Equatable>(_ value: Value, in path: ReferenceWritableKeyPath<ClockModel, Value>) {
+        if self[keyPath: path] != value { self[keyPath: path] = value }
     }
 
     /// The weeks the month shows, and the month after today for what comes next.
@@ -90,14 +95,17 @@ final class ClockModel: ObservableObject {
         reload()
     }
 
+    /// The panel closed: only today's events are followed from here on.
+    func rest() { range = nil }
+
     func reload() {
         guard let reader, !trial else { return }
-        access = reader.access
-        calendars = reader.calendars
+        put(reader.access, in: \.access)
+        put(reader.calendars, in: \.calendars)
         readToday()
         guard let range else { return }
         reader.events(from: range.start, to: range.end, without: off) { [weak self] events in
-            if self?.range == range { self?.events = events }
+            if self?.range == range { self?.put(events, in: \.events) }
         }
     }
 
@@ -132,7 +140,8 @@ struct ClockPanel: View {
 
     var theme: Theme
     @ObservedObject var model: ClockModel
-    var openCalendar: () -> Void
+    /// At an event, if one was clicked.
+    var openCalendar: (AgendaEvent?) -> Void
     var join: (MeetingLink) -> Void = { _ in }
     @State private var month = Date()
     /// The day whose events are listed; none for what comes next.
@@ -152,7 +161,7 @@ struct ClockPanel: View {
                     grid
                 }
                 TimelineView(.everyMinute) { context in list(now: context.date) }
-                PanelButton(title: "Open Calendar", theme: theme, action: openCalendar)
+                PanelButton(title: "Open Calendar", theme: theme) { openCalendar(nil) }
             }
         }
         .onAppear { model.show(month) }
@@ -167,10 +176,7 @@ struct ClockPanel: View {
             Text(month.formatted(.dateTime.month(.wide).year())).font(.system(size: 14, weight: .semibold)).contentTransition(.opacity)
             Spacer()
             if picked != nil || !agenda.calendar.isDate(month, equalTo: Date(), toGranularity: .month) {
-                Button {
-                    picked = nil
-                    turn(to: Date())
-                } label: {
+                Button { turn(to: Date()) } label: {
                     Text("Today").font(.system(size: 11, weight: .medium)).padding(.horizontal, 8).frame(height: 18)
                         .background(Capsule().fill(Color(theme.text).opacity(0.1))).contentShape(Capsule())
                 }
@@ -191,6 +197,8 @@ struct ClockPanel: View {
     }
 
     private func turn(to next: Date) {
+        // Only the events around the month that shows are there to list.
+        picked = nil
         withAnimation(Motion.spring) { month = next }
         model.show(next)
     }
@@ -209,11 +217,11 @@ struct ClockPanel: View {
 
     private func cell(_ day: Date) -> some View {
         let calendar = agenda.calendar, today = calendar.isDateInToday(day), here = calendar.isDate(day, equalTo: month, toGranularity: .month)
-        let chosen = picked.map { calendar.isDate($0, inSameDayAs: day) } ?? false
+        let chosen = picked.map { calendar.isDate($0, inSameDayAs: day) } ?? false, events = agenda.events(on: day, model.events).count
         return Button { picked = chosen ? nil : day } label: {
             VStack(spacing: 1) {
                 Text("\(calendar.component(.day, from: day))").font(.system(size: 12, weight: today ? .bold : .regular).monospacedDigit())
-                    .foregroundStyle(Color(today ? theme.glow[1].ink : theme.text))
+                    .foregroundStyle(Color(today ? theme.onGlow : theme.text))
                     .frame(width: 22, height: 20)
                     .background {
                         if today { Capsule().fill(Neon.sweep(theme)).shadow(color: Color(theme.glow[1]).opacity(0.9), radius: 5) }
@@ -231,6 +239,9 @@ struct ClockPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)) + (today ? ", today" : ""))
+        .accessibilityValue(events == 0 ? "" : events == 1 ? "1 event" : "\(events) events")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     // MARK: What comes next
@@ -317,13 +328,14 @@ struct ClockPanel: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(theme.text).opacity(next ? 0.09 : 0.05)))
         .opacity(event.end <= now && !event.allDay ? 0.5 : 1)
         .contentShape(Rectangle())
-        .onTapGesture(perform: openCalendar)
-        .accessibilityAction(named: "Open Calendar", openCalendar)
+        .onTapGesture { openCalendar(event) }
+        .help("Show in Calendar")
+        .accessibilityAction(named: "Show in Calendar") { openCalendar(event) }
     }
 
     /// Plain beside a button that is filled already.
     private func badge(_ text: String, plain: Bool) -> some View {
-        Text(text).font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Color(plain ? theme.secondaryText : theme.glow[1].ink))
+        Text(text).font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(Color(plain ? theme.secondaryText : theme.onGlow))
             .padding(.horizontal, plain ? 0 : 6).padding(.vertical, 2)
             .background { if !plain { Capsule().fill(Neon.sweep(theme)) } }
             .fixedSize()

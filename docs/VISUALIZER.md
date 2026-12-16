@@ -17,6 +17,8 @@ Menubar's Aurora was only a reference for what it does; the drawing and the list
 - With macOS's Reduce motion it stays still and nothing is listened to.
 
 Settings › Widgets has the choice (`visualizer`: off, aurora, curtain). It is off until the person turns it on.
+When it can't move, the same place says why: Reduce motion, a program that isn't packed, or nothing but silence since it was
+started, which is also what a no to macOS's question looks like.
 
 ## 2. The sound
 

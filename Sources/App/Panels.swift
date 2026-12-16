@@ -5,13 +5,45 @@ import AppKit
 import BarModel
 import SwiftUI
 
-/// One panel at a time, under the pill that opened it. A click anywhere else closes it.
+/// Says when the person is done with an open panel: a click elsewhere, or Escape. Our own pieces on the bar
+/// don't count, since what they do decides about the panel.
+final class Dismissal {
+    private var monitors: [Any] = []
+
+    func watch(_ panel: NSWindow, _ done: @escaping () -> Void) {
+        stop()
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        // A global monitor only sees what goes to other apps, a local one only what goes to us.
+        monitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: clicks) { _ in done() },
+            NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { if $0.keyCode == 53 { done() } },
+            // While Settings or the player has the keyboard. The panel's own window sees to its keys itself.
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak panel] event in
+                if event.keyCode == 53, event.window !== panel { done() }
+                return event
+            },
+            NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak panel] event in
+                if event.window !== panel, (event.window?.level.rawValue ?? 0) < Tile.covers { done() }
+                return event
+            },
+        ].compactMap { $0 }
+    }
+
+    func stop() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+    }
+}
+
+/// One panel at a time, under the pill that opened it.
 final class DropPanel {
     let tile = Tile(level: 26, clickThrough: false)
-    private(set) var kind: PanelKind?
+    private(set) var kind: PanelKind? { didSet { if kind != oldValue { onKind(kind) } } }
     private(set) var owner: UInt32?
     var onClose: () -> Void = {}
-    private var monitor: Any?
+    /// Another panel opened in its place, or none is open any more.
+    var onKind: (PanelKind?) -> Void = { _ in }
+    private let dismissal = Dismissal()
 
     /// As tall as what is in it: in a shorter window its edge would be cut off above and below (seen live 2026-12-16).
     static func size<Content: View>(_ content: Content, width: CGFloat) -> CGSize {
@@ -34,12 +66,7 @@ final class DropPanel {
             context.duration = 0.18
             tile.animator().alphaValue = 1
         }
-        if monitor == nil {
-            // Global monitors only see clicks that go to other apps, never ours.
-            monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                self?.close()
-            }
-        }
+        dismissal.watch(tile) { [weak self] in self?.close() }
     }
 
     func replace(_ content: AnyView) {
@@ -50,8 +77,7 @@ final class DropPanel {
         guard kind != nil else { return }
         kind = nil
         owner = nil
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        dismissal.stop()
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.14
             tile.animator().alphaValue = 0

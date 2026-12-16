@@ -8,6 +8,8 @@ import SwiftUI
 
 enum WorkspacesAction {
     case go(Int)
+    /// The tile of the desktop that shows already.
+    case stay
     case missionControl, hide, settings, quit
 }
 
@@ -28,7 +30,7 @@ final class WorkspacesModel: ObservableObject {
     var lit: Int? { aim ?? tiles.first(where: \.showing)?.id }
 
     func go(to id: Int) {
-        guard tiles.first(where: { $0.id == id })?.showing == false else { return }
+        guard tiles.first(where: { $0.id == id })?.showing == false else { return act(.stay) }
         aim = id
         keepAim()
         act(.go(id))

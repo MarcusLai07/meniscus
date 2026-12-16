@@ -20,8 +20,8 @@ enum PanelPictures {
         for theme in Theme.all {
             for (name, access) in [("events", CalendarReader.Access.allowed), ("ask", .unasked)] where name == "events" || theme.id == "classic" {
                 let model = ClockModel(access: access, sample: access == .allowed ? AgendaEvent.samples(now) : [])
-                draw(ClockPanel(theme: theme, model: model, openCalendar: {}), ClockPanel.size, folder, "clock-\(name)-\(theme.id)")
-                if name == "events" { draw(ClockPanel(theme: theme, model: model, openCalendar: {}, picked: now), ClockPanel.size, folder, "clock-today-\(theme.id)") }
+                draw(ClockPanel(theme: theme, model: model, openCalendar: { _ in }), ClockPanel.size, folder, "clock-\(name)-\(theme.id)")
+                if name == "events" { draw(ClockPanel(theme: theme, model: model, openCalendar: { _ in }, picked: now), ClockPanel.size, folder, "clock-today-\(theme.id)") }
             }
             let powers = [("out", PowerReading(system: 9.4, adapter: nil, battery: -9.4, charging: false, temperature: 33.3, cycles: 75), sample(55)),
                           ("both", PowerReading(system: 27.7, adapter: .init(watts: 13.5, limit: 15), battery: -14.2, charging: false, temperature: 33.3, cycles: 75), sample(80, plugged: true)),

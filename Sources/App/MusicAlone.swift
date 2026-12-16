@@ -94,7 +94,7 @@ enum MusicAlone {
     }
 
     private static func mainDisplay() -> DisplayInfo? {
-        Geometry.displays(barWindows: WindowWatch.read().bars, previous: []).first
+        Geometry.displays(barWindows: WindowWatch.read().state.bars, previous: []).first
     }
 
     private static func placePill(_ music: Music) {
@@ -107,7 +107,7 @@ enum MusicAlone {
             })
             pill = tile
         }
-        tile.move(to: CGRect(x: display.frame.minX + 40, y: display.barRect.maxY + 6, width: MusicPillView.widths(music.model.playback.song)[0],
+        tile.move(to: CGRect(x: display.frame.minX + 40, y: display.barRect.maxY + 6, width: MusicPillView.widths(music.model.line)[0],
                              height: display.barHeight - 6), animated: tile.isVisible)
         tile.show()
     }
@@ -278,7 +278,7 @@ enum MusicAlone {
         func say() -> String {
             let p = music.model.playback
             return "playing \(p.playing), at \(String(format: "%.1f", p.position(now: Date()))) of \(Int(p.song?.length ?? 0)), title \(p.song != nil), ad \(p.ad), "
-                + "cover \(music.model.cover != nil), awake \(music.model.awake), trouble \(music.model.trouble ?? "none")"
+                + "cover \(music.model.cover != nil), awake \(music.model.awake), trouble \(music.model.trouble?.title ?? "none")"
         }
 
         music.look = .card

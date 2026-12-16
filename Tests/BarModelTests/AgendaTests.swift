@@ -83,7 +83,37 @@ import Testing
         #expect(agenda.day(at(28), now: at(16)).contains("28"))
         #expect(agenda.day(at(14), now: at(16)).contains("14"))
         // One that began earlier is today's.
-        #expect(agenda.when(event("a", at(14), at(18), allDay: true), now: at(16, 8)) == "Today · All day")
+        #expect(agenda.when(event("a", at(14), at(18), allDay: true), now: at(16, 8)) == "Today · All day until tomorrow")
         #expect(agenda.when(event("a", at(17, 10), at(17, 11)), now: at(16, 8), withDay: false) == "10:00 – 11:00")
+        // Into the night is still that evening's.
+        #expect(agenda.when(event("a", at(16, 22), at(17, 2)), now: at(16, 8)) == "Today · 22:00 – 02:00")
+        // The next morning, only its end is still to come.
+        #expect(agenda.when(event("a", at(16, 18), at(17, 16)), now: at(17, 8)) == "Today · until 16:00")
+    }
+
+    @Test("Over several days, the day it ends is named")
+    func severalDays() {
+        let trip = event("a", at(17, 10), at(19, 16))
+        #expect(agenda.when(trip, now: at(16, 8)) == "Tomorrow · 10:00 – Sat 16:00")
+        #expect(agenda.when(trip, now: at(17, 12)) == "Today · 10:00 – Sat 16:00")
+        #expect(agenda.when(trip, now: at(18, 8)) == "Today · until tomorrow 16:00")
+        #expect(agenda.when(trip, now: at(19, 8)) == "Today · until 16:00")
+        #expect(agenda.when(trip, now: at(19, 18), withDay: false) == "10:00 – today 16:00")
+        #expect(agenda.when(trip, now: at(21, 18), withDay: false) == "10:00 – 19 Dec 16:00")
+        let leave = event("a", at(17), at(20), allDay: true)
+        #expect(agenda.when(leave, now: at(16, 8)) == "Tomorrow · All day until Sat")
+        #expect(agenda.when(leave, now: at(18, 8)) == "Today · All day until tomorrow")
+        #expect(agenda.when(leave, now: at(19, 8)) == "Today · All day")
+    }
+
+    @Test("Calendar is told which event, and of one that repeats which day")
+    func linksToCalendar() {
+        #expect(AgendaEvent.page(of: "AB-12", start: at(17, 10, 30), repeats: false)?.absoluteString == "ical://ekevent/AB-12?method=show&options=more")
+        #expect(AgendaEvent.page(of: "AB-12", start: at(17, 10, 30), repeats: true)?.absoluteString == "ical://ekevent/20261217T103000Z/AB-12?method=show&options=more")
+        // A whole day is told by its date where the person is: in UTC this one would begin the day before.
+        let tokyo = TimeZone(identifier: "Asia/Tokyo")!, midnight = at(16, 15)
+        #expect(AgendaEvent.page(of: "AB-12", start: midnight, repeats: true, allDay: true, in: tokyo)?.absoluteString == "ical://ekevent/20261217T000000Z/AB-12?method=show&options=more")
+        // Nothing in an identifier can end the path early.
+        #expect(AgendaEvent.page(of: "a/b?c#d e", start: at(17), repeats: false)?.absoluteString == "ical://ekevent/a%2Fb%3Fc%23d%20e?method=show&options=more")
     }
 }

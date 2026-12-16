@@ -55,6 +55,6 @@ plugging the second screen in again while the app runs.
 | --- | --- | --- |
 | `DesktopsFile`, `DesktopsState` | `BarModel/Desktops.swift` | What macOS's file says, put together with the windows on screen ([research/015](../research/015-desktops.md)). Pure, tested. |
 | `DesktopRoute`, `DesktopStrip` | `BarModel/Desktops.swift` | The next shortcut on the way, and the tiles' sizes. Pure, tested. |
-| `DesktopsWatch` | `Engine` | Reads on macOS's notices, and every 3 s for what has none; presses the shortcuts. |
+| `DesktopsWatch` | `Engine` | Reads on macOS's notices, when `WindowWatch` sees windows come, go or move (once a second at most), for some seconds after Mission Control closes, and every 30 s for the rest; presses the shortcuts. |
 | `WorkspacesModel`, `WorkspacesView` | `App/Workspaces.swift` | One bar's tiles. |
 | `WorkspacesAlone` | `App` | `--workspaces`: the tiles below the bar, beside another menu bar manager. |

@@ -13,9 +13,25 @@ enum MusicAction {
     case drag(CGSize)
     case drop
     case look(MusicLook)
-    case sound, soundClose, volume(Double), equalizer(Equalizer), soundPermission
+    case sound, soundClose, volume(Double), mute, equalizer(Equalizer), soundPermission
     case signIn, signInCopy(String), signInBrowser, signInHere, signInCancel, signOut
     case reload, settings, quit
+}
+
+/// Why nothing plays, and what helps.
+enum MusicTrouble: Equatable {
+    case offline, unreachable, stuck, signedOut
+
+    var title: String {
+        switch self {
+        case .offline: "No internet connection"
+        case .unreachable: "Couldn’t load YouTube Music"
+        case .stuck: "The song didn’t start"
+        case .signedOut: "Signed out"
+        }
+    }
+
+    var advice: String { self == .signedOut ? "Open the player to sign in" : "Press Play to try again" }
 }
 
 final class MusicModel: ObservableObject {
@@ -28,7 +44,7 @@ final class MusicModel: ObservableObject {
     @Published var loading = false
     /// Next and previous need a loaded page.
     @Published var awake = false
-    @Published var trouble: String?
+    @Published var trouble: MusicTrouble?
     /// 0 to 1.
     @Published var volume = 1.0
     @Published var equalizer = Equalizer()
@@ -42,6 +58,9 @@ final class MusicModel: ObservableObject {
     @Published var visible = true
     var hasSettings = true
     var act: (MusicAction) -> Void = { _ in }
+
+    /// What the pill says: the song, or what is wrong.
+    var line: String? { trouble?.title ?? playback.song?.title }
 }
 
 enum MusicSize {
@@ -131,7 +150,7 @@ struct MusicView: View {
             .frame(width: 36, height: 30)
             .contentShape(Rectangle())
         }
-        .buttonStyle(MusicButtonStyle(theme: model.theme))
+        .buttonStyle(HoverButtonStyle(theme: model.theme))
         .accessibilityLabel(model.playback.playing ? "Pause" : "Play")
         button("forward.fill", "Next", .next, enabled: model.awake)
     }
@@ -142,30 +161,11 @@ struct MusicView: View {
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(MusicButtonStyle(theme: model.theme))
+        .buttonStyle(HoverButtonStyle(theme: model.theme))
         .opacity(enabled ? 1 : 0.35)
         .disabled(!enabled)
         .help(name)
         .accessibilityLabel(name)
-    }
-}
-
-struct MusicButtonStyle: ButtonStyle {
-    var theme: Theme
-    func makeBody(configuration: Configuration) -> some View { Label(configuration: configuration, theme: theme) }
-
-    private struct Label: View {
-        var configuration: Configuration
-        var theme: Theme
-        @State private var over = false
-
-        var body: some View {
-            configuration.label
-                .background(RoundedRectangle(cornerRadius: min(theme.radius, 8), style: .continuous)
-                    .fill(Color(theme.text).opacity(configuration.isPressed ? 0.2 : over ? 0.1 : 0)))
-                .onHover { over = $0 }
-                .animation(Motion.spring, value: over)
-        }
     }
 }
 
@@ -175,8 +175,8 @@ struct MusicTitles: View {
 
     var body: some View {
         let song = model.playback.song
-        let title = model.trouble ?? song?.title ?? "YouTube Music"
-        let under = model.trouble != nil ? "Press Play to try again" : model.playback.ad ? "Ad" : song?.artist ?? "Nothing played yet"
+        let title = model.line ?? "YouTube Music"
+        let under = model.trouble?.advice ?? (model.playback.ad ? "Ad" : song?.artist ?? "Nothing played yet")
         Text(title).font(.system(size: small ? 12 : 13, weight: .semibold)).lineLimit(1)
         Text(under).font(.system(size: small ? 11 : 12)).foregroundStyle(Color(model.theme.secondaryText)).lineLimit(1)
     }
@@ -267,9 +267,9 @@ struct MusicPillView: View {
     var open: () -> Void
 
     /// The widths it can take on the bar, widest first: with the title, and without.
-    static func widths(_ song: Song?) -> [CGFloat] {
+    static func widths(_ title: String?) -> [CGFloat] {
         let small = 6 + cover + 2 + button + 2
-        guard let title = song?.title, !title.isEmpty else { return [small] }
+        guard let title, !title.isEmpty else { return [small] }
         let text = min((title as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 1, longestTitle)
         return [small + 6 + text, small]
     }
@@ -283,7 +283,7 @@ struct MusicPillView: View {
                 Button(action: open) {
                     HStack(spacing: 6) {
                         MusicCover(image: model.cover, theme: theme, size: Self.cover)
-                        if proxy.size.width > small + 6, let title = model.playback.song?.title {
+                        if proxy.size.width > small + 6, let title = model.line {
                             Text(title).font(Font(Self.font)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -293,7 +293,9 @@ struct MusicPillView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(model.trouble.map { "\($0.title). \($0.advice)." } ?? model.playback.song.map { "\($0.title), \($0.artist)" } ?? "YouTube Music")
                 .accessibilityLabel("YouTube Music")
+                .accessibilityValue(model.line ?? "")
                 Button { model.act(.toggle) } label: {
                     Image(systemName: model.loading ? "ellipsis" : model.playback.playing ? "pause.fill" : "play.fill")
                         .font(.system(size: 11))

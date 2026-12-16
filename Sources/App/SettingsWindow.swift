@@ -47,6 +47,8 @@ struct SettingsState: Equatable {
     var timelineDisplay = ""
     var displays: [DisplayChoice] = []
     var visualizer = VisualizerLook.off
+    var hindrance: Visualizer.Hindrance?
+    var login: LoginItem?
     var look = Look()
 }
 
@@ -64,6 +66,7 @@ final class SettingsModel: ObservableObject {
     var setTimelineDisplay: (String) -> Void = { _ in }
     var setVisualizer: (VisualizerLook) -> Void = { _ in }
     var setLook: (Look) -> Void = { _ in }
+    var setLogin: (Bool) -> Void = { _ in }
     var allowCapture: () -> Void = {}
 }
 
@@ -138,6 +141,14 @@ struct SettingsView: View {
                     Text("Aurora").tag(VisualizerLook.aurora)
                     Text("Curtain").tag(VisualizerLook.curtain)
                 }
+                if let hindrance = model.state.hindrance {
+                    Label(hindrance.text, systemImage: "exclamationmark.triangle").font(.callout)
+                    if hindrance == .silence {
+                        Button("Privacy Settings…") {
+                            if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(pane) }
+                        }
+                    }
+                }
             } header: {
                 Text("Visualizer")
             } footer: {
@@ -198,6 +209,14 @@ private struct LookPage: View {
                 Text(solid ? "Everything stays solid while Reduce transparency is on in System Settings."
                     : "Opacity is for the bar and the Timeline. The panels that open from the bar stay solid.")
                     .footnote()
+            }
+            if let login = model.state.login {
+                Section("When You Log In") {
+                    Toggle("Open menubar-fluid", isOn: Binding(get: { login != .off }, set: model.setLogin))
+                    if login == .refused {
+                        LabeledContent("It is turned off in System Settings.") { Button("Login Items…", action: LoginItem.openSettings) }
+                    }
+                }
             }
         }
         .formStyle(.grouped)
@@ -310,7 +329,12 @@ private struct IconsPage: View {
             .help(item.hidden ? "Show on the bar" : "Hide")
             .accessibilityLabel(item.hidden ? "Show \(item.name)" : "Hide \(item.name)")
             if !item.hidden {
-                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).opacity(item.movable ? 1 : 0).accessibilityHidden(true)
+                if item.movable {
+                    Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).frame(width: 16).accessibilityHidden(true)
+                } else {
+                    let reason = "Its app has several icons and no names for them, so this one stays where it is."
+                    Image(systemName: "pin").foregroundStyle(.tertiary).frame(width: 16).help(reason).accessibilityLabel(reason)
+                }
             }
         }
         .frame(height: 32)

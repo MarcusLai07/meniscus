@@ -21,7 +21,7 @@ final class MusicPage: NSObject {
     let holder = NSView()
     var onReport: (Playback) -> Void = { _ in }
     /// Something the person should know; nil once it is over.
-    var onTrouble: (String?) -> Void = { _ in }
+    var onTrouble: (MusicTrouble?) -> Void = { _ in }
     /// The page's process ended by itself.
     var onCrash: () -> Void = {}
 
@@ -51,6 +51,8 @@ final class MusicPage: NSObject {
     private var loading: Task<Void, Never>?
 
     var isLoaded: Bool { web != nil }
+    /// The last page asked for didn't come, so there is nothing to see.
+    private(set) var hasFailed = false
     var isOnItsWay: Bool { loading != nil || web?.isLoading == true }
 
     init(trial: Bool, trialLevel: Double = 0) {
@@ -70,6 +72,7 @@ final class MusicPage: NSObject {
 
     func open(_ url: URL) {
         let web = loadedWeb()
+        hasFailed = false
         loading?.cancel()
         loading = Task {
             await prepare()
@@ -101,6 +104,7 @@ final class MusicPage: NSObject {
         web.stopLoading()
         web.removeFromSuperview()
         self.web = nil
+        hasFailed = false
         loading?.cancel()
         loading = nil
         hasMedia = false
@@ -343,7 +347,8 @@ extension MusicPage: WKNavigationDelegate, WKUIDelegate {
         if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain", error.code == 102 { return }
         print("music: \(error.localizedDescription)")
-        onTrouble(error.code == NSURLErrorNotConnectedToInternet ? "No internet connection" : "Couldn’t load YouTube Music")
+        hasFailed = true
+        onTrouble(error.code == NSURLErrorNotConnectedToInternet ? .offline : .unreachable)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { onCrash() }

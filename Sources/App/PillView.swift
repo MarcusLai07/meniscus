@@ -19,6 +19,8 @@ enum PillAction {
     case style(BarStyle)
     case opacity(Double)
     case appMenus(AppMenus)
+    /// A click on bar that only looks empty, which closes what is open.
+    case nothing
     /// Opens YouTube Music, also when its own pill has no room on the bar.
     case music
     case settings
@@ -61,8 +63,9 @@ struct PillView: View {
                 }
                 if state.showsControlCenter {
                     segment(.controlCenter, open: false) {
-                        Image(systemName: "switch.2").font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "switch.2").font(.system(size: 12, weight: .semibold)).accessibilityLabel("Control Center")
                     }
+                    .help("Control Center")
                 }
                 if state.showsClock {
                     ClockSegment(clock: clock, theme: theme, join: { model.act(.join($0)) }) { cue in
@@ -94,7 +97,7 @@ struct PillView: View {
                 )
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(theme: model.state.theme, radius: 12, inset: 3))
     }
 }
 
@@ -112,7 +115,7 @@ private struct ClockSegment<Content: View>: View {
                 content(cue)
                 if let link = cue?.event.link {
                     Button { join(link) } label: {
-                        Image(systemName: "video.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(Color(theme.glow[1].ink))
+                        Image(systemName: "video.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(Color(theme.onGlow))
                             .frame(width: 22, height: 16).background(Capsule().fill(Neon.sweep(theme)))
                             .frame(maxHeight: .infinity).contentShape(Rectangle())
                     }
@@ -185,22 +188,10 @@ struct ClockText: View {
 
     var theme: Theme
     var cue: Cue?
-    private static let weekday = formatter("EEE")
-    private static let day = formatter("MMMd")
-    private static let time = formatter("jmm")
-
-    private static func formatter(_ template: String) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate(template)
-        return formatter
-    }
 
     private static func text(_ date: Date, weekday: Bool, day: Bool) -> String {
-        var parts: [String] = []
-        if weekday { parts.append(Self.weekday.string(from: date)) }
-        if day { parts.append(Self.day.string(from: date)) }
-        parts.append(time.string(from: date))
-        return parts.joined(separator: " ")
+        let words = ClockWords.now
+        return [weekday ? words.weekday : nil, day ? words.day : nil, words.time].compactMap { $0?.string(from: date) }.joined(separator: " ")
     }
 
     var body: some View {
@@ -244,7 +235,7 @@ struct NotificationButton: View {
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(theme: theme, radius: 6, inset: 3))
         .help("Notification Center")
         .accessibilityLabel("Notification Center")
     }

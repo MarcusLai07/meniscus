@@ -89,6 +89,12 @@ final class MusicSignIn {
         return true
     }
 
+    /// The copy ran out and nothing newer came.
+    func askToRenew() {
+        model.trouble = nil
+        offer(trouble: "The sign-in ran out. Choose it again to renew it.")
+    }
+
     func cancel() {
         guard model.signIn?.copying != true else { return }
         close()
@@ -220,9 +226,9 @@ final class MusicSignIn {
                 waiting = nil
                 guard source != nil, page.isLoaded, model.signIn == nil else { return }
                 if model.browsing {
-                    offer(trouble: "The sign-in ran out. Choose it again to renew it.")
+                    askToRenew()
                 } else {
-                    model.trouble = "Signed out. Open to sign in"
+                    model.trouble = .signedOut
                 }
             }
             waiting = giveUp
@@ -272,7 +278,7 @@ struct SignInView: View {
                     Button { model.act(.signInCancel) } label: {
                         Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).frame(width: 28, height: 28).contentShape(Rectangle())
                     }
-                    .buttonStyle(MusicButtonStyle(theme: theme))
+                    .buttonStyle(HoverButtonStyle(theme: theme))
                     .accessibilityLabel("Cancel")
                 }
                 Text(offer.profiles.isEmpty

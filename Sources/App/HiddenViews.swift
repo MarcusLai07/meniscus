@@ -58,7 +58,9 @@ struct HiddenCoverView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Hidden items")
+        .help("Hidden icons")
+        .accessibilityLabel("Hidden icons")
+        .accessibilityValue(state.open ? "open" : "closed")
         .contextMenu { BarMenu(theme: theme, menus: state.menus, act: { model.act($0) }) }
         .animation(Motion.spring, value: state)
     }
@@ -102,8 +104,9 @@ struct RevealView: View {
             }
             ForEach(entries) { entry in
                 Button { press(entry.id) } label: { label(entry) }
-                    .buttonStyle(RevealButtonStyle(theme: theme))
+                    .buttonStyle(HoverButtonStyle(theme: theme, radius: 5))
                     .help(entry.name)
+                    .accessibilityLabel(entry.name)
             }
         }
         .padding(Self.padding)
@@ -128,19 +131,6 @@ struct RevealView: View {
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color(theme.secondaryText))
                 .frame(width: Self.iconWidth, height: barHeight)
         }
-    }
-}
-
-struct RevealButtonStyle: ButtonStyle {
-    var theme: Theme
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color(theme.accent).opacity(configuration.isPressed ? 0.35 : 0))
-            )
-            .contentShape(Rectangle())
     }
 }
 
@@ -184,6 +174,8 @@ struct LightsView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .background(Island(theme: theme))
+            .accessibilityElement()
+            .accessibilityLabel(state.microphone && state.camera ? "Microphone and camera in use" : state.camera ? "Camera in use" : "Microphone in use")
         }
         .animation(Motion.spring, value: state)
     }

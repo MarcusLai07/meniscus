@@ -77,7 +77,7 @@ Stage 1 keeps the parts as files in three targets rather than a target each:
 
 | Target | Pure? | Holds |
 | --- | --- | --- |
-| `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill, the menus cover and the backdrop shapes go), `Arrange` (wishes, covers over hidden items, the free gaps and the widget slot, 4.4), `Order` (which item to move next, 4.9), `Ink` (item pictures in the theme's colour, 4.8), `AppMenu` (menu entries, shortcuts, alternates), `Theme`, `BatteryHistory`. No AppKit; tested in `Tests/BarModelTests` |
+| `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill, the menus cover and the backdrop shapes go), `Arrange` (wishes, covers over hidden items, the free gaps and the widget slot, 4.4), `Order` (which item to move next, 4.9), `Ink` (item pictures in the theme's colour, 4.8), `AppMenu` (menu entries, shortcuts, alternates), `Theme`, `BatteryHistory`, `Kept` (what is known of each running app). No AppKit; tested in `Tests/BarModelTests` |
 | `Engine` | no | `Observer` (scans and signals → snapshots and the front app's menu titles), `MenuReader` (titles and entries), `MenuSelection` (the highlighted title), `WindowWatch` (bar windows, Mission Control, open menus), `Actuator` (presses and forwarded clicks), `Mover` (one Command-drag, 4.9), `Capture` (pictures of items, 2d), `PrivacyWatch` (microphone and camera in use, 2e), `BatteryRecorder`, `Geometry` |
 | `App` | no | `Surface` (tiles per display: backdrop, pill, menus cover, covers over hidden items, the widget, re-placing, hiding), the pill and its panels, the cover and its "⋯" menu (`AppMenusMenu`), the reveal bar (`HiddenViews`), `SettingsWindow`, `Gatherer` (when an item may be moved, 4.9) |
 | `FluidAX` | no | Accessibility helpers shared with the tools |
@@ -142,15 +142,23 @@ struct BarSnapshot { var time: Date; var display: DisplayInfo; var focused: Bool
   150 and 600 ms after an app activates, and after a click on a bar): app
   activation, focus moving to another display, active Space change, screen parameter
   change, `AXCreated` or `AXUIElementDestroyed` on an app or its extras bar, app launch
-  and quit.
-- **Timers:** re-read known frames (8.5 ms) about every 2 s, because items give no move
-  events. A full scan (about 18 ms) runs less often and after app launches. Both run off
-  the main thread with a short timeout per app, because one pass in 15 took a second
-  (005 E). Run faster (about 100 ms) only while something animates or the user interacts.
-- **Window list poll** (0.3 ms a read, 005 E), a few times a second: Mission Control
+  and quit. A click anywhere else than on a bar or on another display reads nothing.
+- **Timers:** re-read known frames (8.5 ms) every 2 s, because items give no move
+  events, and not while no bar shows. A full scan (about 18 ms) runs every 10 s and after app
+  launches. Both run off the main thread with a short timeout per app, because one pass in 15
+  took a second (005 E). Which apps can have items is asked once per app and remembered
+  (`Kept`): asking for all of them took 15 ms each time ([research/019](../research/019-what-the-app-asks-too-often.md)).
+  An app without any is asked again 0.5, 2.5, 8 and 20 s after it starts, since some put their icon on the bar late and
+  nothing tells. All of them are asked again 8 and 25 s after we start, for a login, and once a
+  minute, on the 10 s timer and so never while someone waits for an app to come to the front.
+- **Window list poll** (0.3 ms a read, 005 E), five times a second: Mission Control
   (`ExposeShieldWindow` from WindowManager), open menus of items, the recording dot, and
   with auto-hide on, the Window Server `Menubar` window (on screen only while the bar
-  shows; 60 Hz while it slides or may slide away, 006 A, 008 C).
+  shows; 60 Hz while it slides or, if bars can hide and the pointer is at the top of a display, may
+  slide away, 006 A, 008 C; which bars can hide is one setting for all displays). It rests while the display sleeps. When it sees ordinary windows come, go or move it tells
+  the desktops' tiles, which used to look by themselves every 3 s.
+- **Displays one above the other** have bars with the same left edge, so a bar belongs to a display
+  by its height on the desk as well (`Layout.sits`). Tested in the model; no such desk was at hand.
 - **Where a bar is** (`Layout.barPlace`): home, away (hidden, or a full-screen Space without
   one), or passing: sliding sideways with its Space (008 A). Surface leaves its windows alone
   while a bar passes, because the system carries them, and reads the window list afresh before
@@ -190,7 +198,8 @@ real bar and "never lose an item" has a natural fallback: wherever we have not d
 something trustworthy, the real item shows.
 
 **See-through** ([research/017](../research/017-see-through-bar.md)): the look's opacity, 0 to 1, goes for every piece. A cover
-must still hide what is under it, so it has macOS's glass behind its colour, and the backdrop has a hole of the cover's size. When
+must still hide what is under it, so it has macOS's glass behind its colour, with what the glass does to colours taken back
+([research/020](../research/020-glass-on-any-wallpaper.md)), and the backdrop has a hole of the cover's size. When
 an ordinary window is behind the bar, macOS fills its own bar, which hides the backdrop; then nothing is drawn behind the real items,
 so the arrow beside them doesn't look cut off.
 
@@ -234,7 +243,12 @@ person allows it; the panel has the button that makes macOS ask. A process start
 would ask in the terminal's name, so it doesn't ask and says why. Opened as an app, menubar-fluid
 waits for Accessibility rather than quitting, and starts its bar once that is allowed. Which events
 a day has, what comes next and how that is said are `Agenda`'s, which is pure. The clock ticks once
-a second, and stops when the panel closes.
+a second, and stops when the panel closes. A click on an event opens Calendar at it, with the kind of link Calendar
+declares for itself (`ical://ekevent/…`), which needs no permission.
+
+**Closing a panel.** A click anywhere else closes it, on our own pieces too, and so does Escape. Only Settings and the
+player can have the keyboard, so otherwise the key is just overheard, and the app in front gets it as well. The music pill's
+play and pause button leaves an open panel alone.
 
 ### 4.4 Widgets that move out of the way (the LeftBar rule)
 
@@ -260,7 +274,8 @@ for copies of themselves. `WindowWatch` now leaves the Dock's windows out.
 
 One shared spring for every change of position, size, opacity and theme. Tiles
 animate between plans; nothing jumps. Surface owns animation, and the planner only says
-where things should end up.
+where things should end up. With Reduce motion on, everything goes to its place at once (`Motion`). What can be clicked on the
+pill and in the reveal bar gets lighter under the pointer (`HoverButtonStyle`).
 
 ### 4.6 Acting on the real bar
 

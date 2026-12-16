@@ -24,37 +24,18 @@ public final class PrivacyWatch {
     private var reported = false
 
     private let queue = DispatchQueue(label: "menubar-fluid.privacy")
-    private var audioDevices: [AudioObjectID] = []
-    private var cameraDevices: [CMIOObjectID] = []
-    private var audioListener: AudioObjectPropertyListenerBlock?
-    private var cameraListener: CMIOObjectPropertyListenerBlock?
+    private let microphones = HAL.Runs()
+    /// The cameras followed so far: once and for good, as in `HAL.Runs`.
+    private var cameras: Set<CMIOObjectID> = []
 
     public init() {}
 
     public func start() {
-        let audio: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.reread() }
-        let camera: CMIOObjectPropertyListenerBlock = { [weak self] _, _ in self?.reread() }
-        audioListener = audio
-        cameraListener = camera
-        var list = Self.audioAddress(kAudioHardwarePropertyDevices, scope: kAudioObjectPropertyScopeGlobal)
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &list, queue, audio)
+        var list = HAL.address(kAudioHardwarePropertyDevices)
+        AudioObjectAddPropertyListenerBlock(HAL.system, &list, queue) { [weak self] _, _ in self?.reread() }
         var cameras = Self.cameraAddress(CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices))
-        CMIOObjectAddPropertyListenerBlock(CMIOObjectID(kCMIOObjectSystemObject), &cameras, queue, camera)
+        CMIOObjectAddPropertyListenerBlock(CMIOObjectID(kCMIOObjectSystemObject), &cameras, queue) { [weak self] _, _ in self?.reread() }
         queue.async { self.reread() }
-    }
-
-    public func stop() {
-        queue.sync {
-            var list = Self.audioAddress(kAudioHardwarePropertyDevices, scope: kAudioObjectPropertyScopeGlobal)
-            if let audioListener {
-                AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &list, queue, audioListener)
-            }
-            var cameras = Self.cameraAddress(CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices))
-            if let cameraListener {
-                CMIOObjectRemovePropertyListenerBlock(CMIOObjectID(kCMIOObjectSystemObject), &cameras, queue, cameraListener)
-            }
-            listen(audio: [], cameras: [])
-        }
     }
 
     // MARK: On the queue
@@ -62,12 +43,17 @@ public final class PrivacyWatch {
     private func reread() {
         // Not devices joined from others: one that holds a microphone runs it too, and it counts by itself. Ours, which hear
         // what the Mac plays, lit this light with no microphone in use (seen live 2026-12-16).
-        let microphones = Self.audioDeviceIDs().filter {
+        let microphones = HAL.devices().filter {
             Self.hasInput($0) && HAL.read($0, kAudioDevicePropertyTransportType, UInt32(0)) != kAudioDeviceTransportTypeAggregate
         }
         let cameras = Self.cameraDeviceIDs()
-        listen(audio: microphones, cameras: cameras)
-        let next = State(microphone: microphones.contains { Self.audioRunning($0) },
+        self.microphones.follow(microphones, on: queue) { [weak self] in self?.reread() }
+        self.cameras.formIntersection(cameras)
+        var address = Self.cameraAddress(CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere))
+        for camera in cameras where self.cameras.insert(camera).inserted {
+            CMIOObjectAddPropertyListenerBlock(camera, &address, queue) { [weak self] _, _ in self?.reread() }
+        }
+        let next = State(microphone: microphones.contains { HAL.read($0, kAudioDevicePropertyDeviceIsRunningSomewhere, UInt32(0)) != 0 },
                          camera: cameras.contains { Self.cameraRunning($0) })
         DispatchQueue.main.async {
             guard next != self.state || !self.reported else { return }
@@ -77,62 +63,12 @@ public final class PrivacyWatch {
         }
     }
 
-    /// Listens to each device's flag, so a device plugged in or out re-registers.
-    private func listen(audio: [AudioObjectID], cameras: [CMIOObjectID]) {
-        if audio != audioDevices, let audioListener {
-            for device in audioDevices {
-                var address = Self.audioAddress(kAudioDevicePropertyDeviceIsRunningSomewhere, scope: kAudioObjectPropertyScopeGlobal)
-                AudioObjectRemovePropertyListenerBlock(device, &address, queue, audioListener)
-            }
-            for device in audio {
-                var address = Self.audioAddress(kAudioDevicePropertyDeviceIsRunningSomewhere, scope: kAudioObjectPropertyScopeGlobal)
-                AudioObjectAddPropertyListenerBlock(device, &address, queue, audioListener)
-            }
-            audioDevices = audio
-        }
-        if cameras != cameraDevices, let cameraListener {
-            for device in cameraDevices {
-                var address = Self.cameraAddress(CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere))
-                CMIOObjectRemovePropertyListenerBlock(device, &address, queue, cameraListener)
-            }
-            for device in cameras {
-                var address = Self.cameraAddress(CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere))
-                CMIOObjectAddPropertyListenerBlock(device, &address, queue, cameraListener)
-            }
-            cameraDevices = cameras
-        }
-    }
-
     // MARK: Core Audio
 
-    private static func audioAddress(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope)
-        -> AudioObjectPropertyAddress
-    {
-        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
-    }
-
-    private static func audioDeviceIDs() -> [AudioObjectID] {
-        var address = audioAddress(kAudioHardwarePropertyDevices, scope: kAudioObjectPropertyScopeGlobal)
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr
-        else { return [] }
-        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr
-        else { return [] }
-        return ids
-    }
-
     private static func hasInput(_ device: AudioObjectID) -> Bool {
-        var address = audioAddress(kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
         return AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr && size > 0
-    }
-
-    private static func audioRunning(_ device: AudioObjectID) -> Bool {
-        var address = audioAddress(kAudioDevicePropertyDeviceIsRunningSomewhere, scope: kAudioObjectPropertyScopeGlobal)
-        var running: UInt32 = 0
-        var size = UInt32(MemoryLayout<UInt32>.size)
-        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &running) == noErr && running != 0
     }
 
     // MARK: Core Media IO

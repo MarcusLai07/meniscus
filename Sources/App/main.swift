@@ -16,6 +16,21 @@ application.setActivationPolicy(.prohibited)
 let controller = MainActor.assumeIsolated { AppController() }
 application.delegate = controller
 
+// Never seen on the bar, since only an ordinary app shows its menus there, but its shortcuts work wherever the keyboard
+// is ours: the settings window and the player. ⌘Q is left out, as it would be meant for the app in front.
+application.mainMenu = {
+    let main = NSMenu()
+    func add(_ title: String, _ items: [(String, Selector, String)]) {
+        let menu = NSMenu(title: title)
+        for (name, action, key) in items { menu.addItem(withTitle: name, action: action, keyEquivalent: key) }
+        main.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = menu
+    }
+    add("menubar-fluid", [("Close", #selector(NSWindow.performClose(_:)), "w")])
+    add("Edit", [("Undo", Selector(("undo:")), "z"), ("Redo", Selector(("redo:")), "Z"), ("Cut", #selector(NSText.cut(_:)), "x"),
+                 ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")])
+    return main
+}()
+
 // Quit cleanly on Ctrl-C or kill, so the battery history is saved.
 var signalSources: [DispatchSourceSignal] = []
 for number in [SIGINT, SIGTERM] {

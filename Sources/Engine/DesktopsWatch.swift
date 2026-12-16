@@ -17,14 +17,19 @@ public final class DesktopsWatch {
     private let queue = DispatchQueue(label: "menubar-fluid.desktops", qos: .userInitiated)
     /// Owned by `queue`.
     private var state = DesktopsState()
-    private var regular: [pid_t: Bool] = [:]
+    private var regular = Kept<pid_t, Bool>()
     private var again: DispatchWorkItem?
 
     private var timer: Timer?
+    private let interval: TimeInterval
+    private var moved: DispatchWorkItem?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var target: (id: Int, presses: Int, since: Date)?
 
-    public init() {}
+    /// `interval`: how often to look for what nothing announces.
+    public init(every interval: TimeInterval = 3) {
+        self.interval = interval
+    }
 
     // MARK: Following
 
@@ -38,7 +43,13 @@ public final class DesktopsWatch {
             // The file follows some seconds later.
             self?.read(after: [0, 0.4, 2, 4, 7])
         }
-        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification,
+        observers.append((workspace, workspace.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            // One that takes the front may have a place in the Dock from now on.
+            let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+            self?.queue.async { if let pid { self?.regular.forget(pid) } }
+            self?.read(after: [0.1, 0.8])
+        }))
+        for name in [NSWorkspace.didLaunchApplicationNotification,
                      NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didHideApplicationNotification,
                      NSWorkspace.didUnhideApplicationNotification] {
             listen(workspace, name) { [weak self] in self?.read(after: [0.1, 0.8]) }
@@ -55,6 +66,8 @@ public final class DesktopsWatch {
 
     public func stop() {
         tick(false)
+        moved?.cancel()
+        moved = nil
         for (centre, observer) in observers { centre.removeObserver(observer) }
         observers = []
         target = nil
@@ -62,13 +75,30 @@ public final class DesktopsWatch {
         tiles = []
     }
 
-    /// For what nothing announces: a window opened, closed or moved, a desktop added in Mission Control.
+    /// Mission Control closed, where desktops are added and removed and windows put on others.
+    public func desktopsMayHaveChanged() {
+        if timer != nil { read(after: [0, 2, 4, 7]) }
+    }
+
+    /// A window opened, closed or moved. While one is dragged it comes without a pause, so one reading a second does.
+    public func windowsMoved() {
+        guard moved == nil, timer != nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.moved = nil
+            self?.read(after: [0])
+        }
+        moved = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    /// For what nothing announces: a window closed on a desktop that isn't showing, and everything where no one
+    /// calls `windowsMoved` and `desktopsMayHaveChanged`.
     private func tick(_ on: Bool) {
         timer?.invalidate()
         timer = nil
         guard on else { return }
-        let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in self?.read(after: [0]) }
-        timer.tolerance = 0.5
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.read(after: [0]) }
+        timer.tolerance = interval / 6
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -114,6 +144,7 @@ public final class DesktopsWatch {
         let desktop = Int(CGWindowLevelForKey(.desktopWindow))
         let displays = Self.displays().map { (name: Self.name(of: $0, in: file.desktops) ?? "", frame: CGDisplayBounds($0)) }
         var all: [DesktopWindow] = [], onScreen: Set<Int> = []
+        regular.keep(only: Set(windows.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t }))
         for window in windows {
             guard let id = window[kCGWindowNumber as String] as? Int, let pid = window[kCGWindowOwnerPID as String] as? pid_t,
                   let layer = window[kCGWindowLayer as String] as? Int else { continue }
@@ -137,11 +168,9 @@ public final class DesktopsWatch {
 
     /// Apps with a place in the Dock, as opposed to background ones and menu bar ones.
     private func isRegular(_ pid: pid_t) -> Bool {
-        if let known = regular[pid] { return known }
-        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
-        // Some only say so a moment after they start.
-        if app.activationPolicy == .regular { regular[pid] = true }
-        return regular[pid] == true
+        regular.value(for: pid, now: ProcessInfo.processInfo.systemUptime) {
+            NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular ? true : nil
+        } != nil
     }
 
     private static func file() -> DesktopsFile {

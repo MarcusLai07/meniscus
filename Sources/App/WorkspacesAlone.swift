@@ -57,7 +57,7 @@ enum WorkspacesAlone {
     }
 
     private static func place(_ tiles: [DesktopTile]) {
-        let displays = Geometry.displays(barWindows: WindowWatch.read().bars, previous: [])
+        let displays = Geometry.displays(barWindows: WindowWatch.read().state.bars, previous: [])
         for (id, strip) in strips where !displays.contains(where: { $0.id == id }) { strip.tile.hide() }
         let theme = preferences.look.theme
         for display in displays {
@@ -79,7 +79,7 @@ enum WorkspacesAlone {
             case let .go(id): watch.go(to: id)
             case .missionControl: DesktopsWatch.openMissionControl()
             case .quit: NSApp.terminate(nil)
-            case .hide, .settings: break
+            case .stay, .hide, .settings: break
             }
         }
         tile.contentView = HostingView(rootView: WorkspacesView(model: model))

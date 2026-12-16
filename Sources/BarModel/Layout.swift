@@ -220,10 +220,14 @@ public enum Layout {
         case away
     }
 
+    /// Whether a bar is a display's own: at its top, or sliding in or out just above that. Another display can
+    /// be above with the same left edge.
+    public static func sits(_ bar: CGRect, on display: CGRect) -> Bool {
+        abs(bar.minX - display.minX) < 1 && abs(bar.width - display.width) < 1
+            && bar.minY > display.minY - bar.height - 1 && bar.minY < display.minY + 1
+    }
+
     public static func barPlace(of display: CGRect, bars: [CGRect], displays: [CGRect]) -> BarPlace {
-        func sits(_ bar: CGRect, on frame: CGRect) -> Bool {
-            abs(bar.minX - frame.minX) < 1 && abs(bar.width - frame.width) < 1
-        }
         if let bar = bars.first(where: { sits($0, on: display) }) { return .home(dy: bar.minY - display.minY) }
         let passing = bars.contains { bar in
             abs(bar.width - display.width) < 1 && abs(bar.minY - display.minY) < 1 && !displays.contains { sits(bar, on: $0) }

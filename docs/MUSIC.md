@@ -75,6 +75,9 @@ Google's page opens in the player and the person types there. Google may refuse 
   player watches the browser's cookie file while its page is loaded, and takes each renewal over.
 - **The copy never renews or ends itself.** It is the same session as the browser's: renewing could push
   the browser out, and the site's "Sign out" would. Both addresses are blocked, and signing out here only forgets the copy.
+- **When something is wrong** the player and the pill say what and what to do: no connection, YouTube Music can't be
+  reached, a song that won't start, or signed out. A page that failed to load is loaded again on the next
+  Play or browse, and opening the player signed out shows the list of profiles.
 - After a restart the key comes without a question only if the person chose Always Allow. That holds for one
   build: an app signed the same way each time keeps it. Otherwise the player asks to choose the profile again,
   once the old copy has run out.
@@ -83,6 +86,7 @@ Google's page opens in the player and the person types there. Google may refuse 
 opens a panel; by itself it doesn't load the site.
 
 - **The volume is the site's own**, kept here and set again for each song. Until it is touched here, the site's stays.
+  The small speaker mutes, and brings back the last volume that stayed for a second.
 - **The equalizer** has ten bands and five presets. WebKit lets no page shape streamed sound, so the app takes the
   sound of its own player with a Core Audio tap ([research/013](../research/013-shaping-the-sound.md)). macOS asks
   once, for "System Audio Recording". Nothing but our own helper is tapped, and nothing is kept.

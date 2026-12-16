@@ -51,6 +51,31 @@ struct Lid: View {
     }
 }
 
+/// A button on one of our pieces: lighter under the pointer, and more so while it is pressed.
+struct HoverButtonStyle: ButtonStyle {
+    var theme: Theme
+    var radius: CGFloat?
+    /// Kept free above and below.
+    var inset: CGFloat = 0
+
+    func makeBody(configuration: Configuration) -> some View { Label(configuration: configuration, style: self) }
+
+    private struct Label: View {
+        var configuration: Configuration
+        var style: HoverButtonStyle
+        @State private var over = false
+
+        var body: some View {
+            configuration.label
+                .background(RoundedRectangle(cornerRadius: style.radius ?? min(style.theme.radius, 8), style: .continuous)
+                    .fill(Color(style.theme.text).opacity(configuration.isPressed ? 0.2 : over ? 0.1 : 0)).padding(.vertical, style.inset))
+                .contentShape(Rectangle())
+                .onHover { over = $0 }
+                .animation(Motion.spring, value: over)
+        }
+    }
+}
+
 /// macOS's own glass, or its blur before there was any. Drawn live by the window server: nothing is
 /// captured.
 private struct Glass: NSViewRepresentable {

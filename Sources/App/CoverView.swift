@@ -3,6 +3,7 @@
 // like the bar. While the keyboard is in the bar (Control-F2) or a menu is open, it shows the
 // highlighted title where the real one sits underneath (007 H).
 
+import AppKit
 import BarModel
 import SwiftUI
 
@@ -116,7 +117,8 @@ struct CoverView: View {
     @ViewBuilder private func stretch(_ state: CoverState, _ size: CGSize) -> some View {
         let start = state.theme.opaqueBar || state.theme.isClear ? 0 : max((state.island?.maxX ?? 0) - 14, 0)
         if stretches(state), size.width > start {
-            Stretch(theme: state.theme, fades: .trailing).at(CGRect(x: start, y: 0, width: size.width - start, height: size.height))
+            Stretch(theme: state.theme, fades: .trailing).contentShape(Rectangle()).onTapGesture { model.act(.nothing) }
+                .at(CGRect(x: start, y: 0, width: size.width - start, height: size.height))
         }
     }
 
@@ -174,6 +176,8 @@ struct BarMenu: View {
 
     /// Settings has every step between.
     static let opacities = [1, 0.8, 0.6, 0.4, 0.2, 0]
+    /// System Settings › Accessibility › Reduce transparency wins over the opacity.
+    static var staysSolid: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
 
     var body: some View {
         Menu("Colours") {
@@ -186,6 +190,7 @@ struct BarMenu: View {
         Menu("Opacity") {
             ForEach(Self.opacities, id: \.self) { option in pick(option.formatted(.percent), chosen: option == theme.opacity) { act(.opacity(option)) } }
         }
+        .disabled(Self.staysSolid)
         Menu("App Menus") {
             ForEach(AppMenus.allCases, id: \.self) { option in pick(option.name, chosen: option == menus) { act(.appMenus(option)) } }
         }

@@ -573,6 +573,19 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Layout.barPlace(of: wide, bars: [CGRect(x: 1920, y: 0, width: 1920, height: 30)], displays: [wide, twin]) == .away)
     }
 
+    @Test func displaysOneAboveTheOtherKeepTheirOwnBars() {
+        let low = CGRect(x: 0, y: 0, width: 1920, height: 1080), high = CGRect(x: 0, y: -1080, width: 1920, height: 1080)
+        let lowBar = CGRect(x: 0, y: 0, width: 1920, height: 30), highBar = CGRect(x: 0, y: -1080, width: 1920, height: 30)
+        func place(_ display: CGRect, _ bars: CGRect...) -> Layout.BarPlace { Layout.barPlace(of: display, bars: bars, displays: [low, high]) }
+        #expect(place(low, highBar, lowBar) == .home(dy: 0))
+        #expect(place(high, highBar, lowBar) == .home(dy: 0))
+        #expect(place(low, highBar) == .away)
+        #expect(place(high, lowBar) == .away)
+        // The lower one sliding out crosses the foot of the upper display.
+        #expect(place(low, highBar, lowBar.offsetBy(dx: 0, dy: -12)) == .home(dy: -12))
+        #expect(place(high, lowBar.offsetBy(dx: 0, dy: -12)) == .away)
+    }
+
     /// The wide bar's items with the named ones moved to the left end, as a read there.
     func gathered(_ owners: String...) -> [RawItem] {
         // far, wifi, vpn, tool, battery, controlcenter, clock: repacked from the right.
@@ -937,6 +950,13 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
 
     @Test func textOnTheAccentReads() {
         #expect(Theme.classic.onAccent == RGBA(0xFFFFFF))
+        #expect(Theme.named("rose").onAccent == RGBA(0x000000))
+        #expect(abs(RGBA(0xFFFFFF).contrast(with: RGBA(0x000000)) - 21) < 0.01)
+        for theme in Theme.all {
+            // On a button the glow runs across, its worst colour counts.
+            for colour in theme.glow { #expect(theme.onGlow.contrast(with: colour) >= 4.5, "\(theme.name)") }
+            #expect(theme.onAccent.contrast(with: theme.accent) >= 3.5, "\(theme.name)")
+        }
         #expect(Theme.nord.onAccent == RGBA(0x000000))
         #expect(Theme.all.filter(\.opaqueBar).map(\.id) == ["notch", "nord", "catppuccin", "gruvbox", "phosphor"])
     }
@@ -945,8 +965,8 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         for palette in Palette.all {
             for style in BarStyle.allCases {
                 let theme = Theme(palette, style: style)
-                #expect(abs(theme.text.luminance - theme.pillFill.luminance) > 0.4, "\(palette.id) \(style)")
-                #expect(abs(theme.secondaryText.luminance - theme.pillFill.luminance) > 0.25, "\(palette.id) \(style)")
+                #expect(theme.text.contrast(with: theme.pillFill) >= 4.5, "\(palette.id) \(style)")
+                #expect(theme.secondaryText.contrast(with: theme.pillFill) >= 4.5, "\(palette.id) \(style) \(theme.secondaryText.contrast(with: theme.pillFill))")
                 // Every piece of the bar has the pill's colour, or none of its own.
                 #expect([theme.menusFill, theme.itemsFill].allSatisfy { $0 == theme.pillFill || (style == .flat && $0 == nil) })
             }
@@ -980,8 +1000,8 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
 
     @Test func twoColoursMakeAWholePalette() {
         let dark = Look(palette: "custom", style: .solid, base: RGBA(0x101828), accent: RGBA(0xFF0000)).theme
-        #expect(dark.barFill == RGBA(0x101828) && dark.text.luminance > 0.8)
-        #expect(Look(palette: "custom", base: RGBA(0xFAF4E8)).theme.text.luminance < 0.2)
+        #expect(dark.barFill == RGBA(0x101828) && dark.text.contrast(with: RGBA(0x000000)) > 15)
+        #expect(Look(palette: "custom", base: RGBA(0xFAF4E8)).theme.text.contrast(with: RGBA(0xFFFFFF)) > 12)
         #expect(dark.glow[1] == RGBA(0xFF0000) && Set(dark.glow).count == 3)
     }
 

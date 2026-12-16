@@ -87,7 +87,8 @@ Decided (2026-12-13):
   front app's menus. How we read and open them is research item 13.
 - **Changed 2026-12-16: the app's name and File stay out**, and the "⋯" has the rest. The Apple logo
   and the titles are drawn in the theme on one piece. Settings › Look also offers only the "⋯", or
-  all the real titles. Where a cover has nothing on it, it looks like the bar (research 016).
+  all the real titles. Where a cover has nothing on it, it looks like the bar (research 016, 020).
+- **Open at login** (2026-12-17) is a switch in Settings › Look, off until the person turns it on. Only the packed app has it.
 
 ## 3. Inventory of what Menubar does today
 

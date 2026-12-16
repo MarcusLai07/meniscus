@@ -87,10 +87,18 @@ public final class CalendarReader {
                 AgendaEvent(id: "\(event.calendarItemIdentifier) \(event.startDate.timeIntervalSince1970)", title: event.title ?? "",
                             start: event.startDate, end: event.endDate, allDay: event.isAllDay, color: Self.color(event.calendar?.cgColor),
                             place: event.location?.split(separator: "\n").first.map(String.init),
-                            link: MeetingLink.find(in: [event.url?.absoluteString, event.location, event.notes]))
+                            link: MeetingLink.find(in: [event.url?.absoluteString, event.location, event.notes]),
+                            page: AgendaEvent.page(of: event.calendarItemIdentifier, start: event.startDate, repeats: event.hasRecurrenceRules || event.isDetached,
+                                                   allDay: event.isAllDay))
             }
             DispatchQueue.main.async { done(events) }
         }
+    }
+
+    /// Calendar, at an event if there is one.
+    public static func open(_ event: AgendaEvent?) {
+        if let page = event?.page, NSWorkspace.shared.open(page) { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
     }
 
     private static func color(_ color: CGColor?) -> RGBA {

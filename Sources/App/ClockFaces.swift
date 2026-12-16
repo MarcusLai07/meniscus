@@ -36,25 +36,13 @@ struct DigitalClock: View {
     var face: ClockFace
     var date: Date
 
-    private static let time = formatter("jmm")
-    private static let half = formatter("a")
-    private static let hasHalf = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
-
-    private static func formatter(_ template: String) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate(template)
-        // AM and PM are set apart, smaller.
-        if template == "jmm" { (formatter.amSymbol, formatter.pmSymbol) = ("", "") }
-        return formatter
-    }
-
     var body: some View {
-        let seconds = Calendar.current.component(.second, from: date)
+        let seconds = Calendar.current.component(.second, from: date), words = ClockWords.now
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .lastTextBaseline, spacing: 5) {
-                figures(Self.time.string(from: date).trimmingCharacters(in: .whitespaces))
+                figures(words.figures.string(from: date).trimmingCharacters(in: .whitespaces))
                 VStack(alignment: .leading, spacing: 0) {
-                    if Self.hasHalf { Text(Self.half.string(from: date)).font(.system(size: 10, weight: .bold)) }
+                    if words.halves { Text(words.half.string(from: date)).font(.system(size: 10, weight: .bold)) }
                     if face != .minimal {
                         Text(String(format: "%02d", seconds)).font(.system(size: 14, weight: .medium, design: face == .retro ? .monospaced : .rounded).monospacedDigit())
                             .contentTransition(.numericText(value: Double(seconds)))
@@ -66,7 +54,7 @@ struct DigitalClock: View {
             Text(date.formatted(.dateTime.weekday(.wide))).font(.system(size: 13, weight: .semibold, design: design))
             Text(date.formatted(.dateTime.day().month(.wide))).font(.system(size: 12, design: design)).foregroundStyle(Color(theme.secondaryText))
         }
-        .animation(.easeOut(duration: 0.2), value: seconds)
+        .animation(Motion.isReduced ? nil : .easeOut(duration: 0.2), value: seconds)
         .fixedSize()
     }
 

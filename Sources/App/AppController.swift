@@ -21,6 +21,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let selection = MenuSelection()
     private var keyMonitor: Any?
     private var menuOwners: Set<pid_t> = []
+    private var missionControl = false
     /// The "⋯" menu last opened. Menu items hold their target weakly, so it is kept here
     /// until the next one, in case AppKit sends the chosen action after the menu closes.
     private var appMenus: AppMenusMenu?
@@ -31,7 +32,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var music: Music?
     private lazy var timeline = DayTimeline(clock: clock)
     private lazy var visualizer = Visualizer()
-    private let desktops = DesktopsWatch()
+    /// Told of windows by `windows`, so it looks by itself only now and then.
+    private let desktops = DesktopsWatch(every: 30)
     /// Pictures of items for the settings window, from its last capture.
     private var settingsPictures: [ItemID: CGImage] = [:]
     /// A hidden item shown while its menu is open (D4): back under its cover once a menu has
@@ -119,7 +121,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         surface.onMenus = { [weak self] snapshot, cover in self?.openMenus(on: snapshot, cover: cover) }
         surface.onTitle = { [weak self] snapshot, index in self?.openTitle(index, on: snapshot) }
-        surface.onReveal = { [weak self] snapshot, run in self?.reveal(on: snapshot, under: run) }
+        surface.onReveal = { [weak self] snapshot, run in
+            self?.foldMusic()
+            if self?.surface.revealOpen == snapshot.display.id { self?.surface.closePanel() } else { self?.reveal(on: snapshot, under: run) }
+        }
         // FLUID_MUSIC_TRIAL=1: a silent page in a session that is thrown away, to try it.
         let music = Music(defaults: defaults, trial: ProcessInfo.processInfo.environment["FLUID_MUSIC_TRIAL"] == "1")
         self.music = music
@@ -138,7 +143,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         desktops.onStuck = { NSSound.beep() }
         surface.onWorkspaces = { [weak self] in self?.handle($0) }
         followDesktops()
-        timeline.model.openCalendar = { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app")) }
+        timeline.model.openCalendar = CalendarReader.open
         timeline.model.openSettings = { [weak self] in self?.openSettings() }
         timeline.model.setEdge = { [weak self] in self?.set(timeline: $0) }
         timeline.model.setOpacity = { [weak self] opacity in self?.change { $0.opacity = opacity } }
@@ -163,6 +168,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if self?.settings.isOpen == true { self?.refreshSettings() }
         }
         windows.onChange = { [weak self] state in self?.windowsChanged(state) }
+        windows.onWindows = { [weak self] in self?.desktops.windowsMoved() }
         gatherer.ourWindows = { [weak self] in self?.surface.allWindows ?? [] }
         gatherer.others = { [weak self] in self?.windows.state.others ?? [] }
         // Not while a menu, a panel, Mission Control or the settings window is open, and only
@@ -195,7 +201,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.surface.update(battery: self.battery.latest, history: self.battery.history.samples)
         }
 
-        displays = Geometry.displays(barWindows: WindowWatch.read().bars, previous: [])
+        displays = Geometry.displays(barWindows: WindowWatch.read().state.bars, previous: [])
         windows.update(displays: displays.map(\.frame))
         windows.start()
         observer.start(displays: displays)
@@ -250,6 +256,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func followVisualizer() {
+        visualizer.onHindrance = { [weak self] in
+            if self?.settings.isOpen == true { self?.refreshSettings() }
+        }
         visualizer.theme = surface.theme
         visualizer.look = visualizerLook
     }
@@ -263,10 +272,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func handle(_ action: WorkspacesAction) {
         switch action {
         case let .go(id):
-            surface.closePanel()
-            foldMusic()
+            closePanels()
             desktops.go(to: id)
-        case .missionControl: DesktopsWatch.openMissionControl()
+        case .stay:
+            closePanels()
+        case .missionControl:
+            closePanels()
+            DesktopsWatch.openMissionControl()
         case .hide:
             defaults.set(false, forKey: "workspaces")
             followDesktops()
@@ -278,7 +290,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// `--plan`: read the bar once, print what would be drawn where, and quit. Draws nothing.
     private func printPlan() {
-        let state = WindowWatch.read()
+        let state = WindowWatch.read().state
         displays = Geometry.displays(barWindows: state.bars, previous: [])
         let theme = defaults.theme
         func short(_ r: CGRect) -> String { "x \(Int(r.minX))–\(Int(r.maxX)) y \(Int(r.minY)) h \(Int(r.height))" }
@@ -323,7 +335,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     let tiles = DesktopsWatch.tiles(desktops, on: d.id)
                     let strip = Arrange.place(widgets: [DesktopStrip.widths(tiles)], in: free, snapshot: snapshot, theme: theme)[0]
                     print("  workspaces (\(tiles.count) desktops, \(DesktopStrip.widths(tiles).map { Int($0) }) pt) \(strip.map(short) ?? "nowhere: waits")")
-                    let sizes = MusicPillView.widths(Song(title: String(repeating: "Title ", count: 10), artist: ""))
+                    let sizes = MusicPillView.widths(String(repeating: "Title ", count: 10))
                     let music = Arrange.place(widgets: [sizes], in: free, snapshot: snapshot, theme: theme)[0]
                     print("  music pill (long title, \(sizes.map { Int($0) }) pt) \(music.map(short) ?? "nowhere: waits")")
                 } else {
@@ -398,7 +410,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
-        observer.start(displays: Geometry.displays(barWindows: WindowWatch.read().bars, previous: []))
+        observer.start(displays: Geometry.displays(barWindows: WindowWatch.read().state.bars, previous: []))
     }
 
     /// `--lights`: prints whether a microphone or a camera is in use, and every change for 20 s.
@@ -415,13 +427,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         selection.stop()
         gatherer.stop()
         if letOut != nil || gatherer.expanded != nil { actuator.closeOverflowNow() }
-        privacy.stop()
         battery.stop()
         observer.stop()
         windows.stop()
     }
 
     private func windowsChanged(_ state: WindowState) {
+        if missionControl, !state.missionControl { desktops.desktopsMayHaveChanged() }
+        missionControl = state.missionControl
         surface.update(windows: state)
         let frames = displays.map(\.frame)
         let shown = displays.filter { Layout.barPlace(of: $0.frame, bars: state.bars, displays: frames) != .away }
@@ -461,14 +474,16 @@ final class AppController: NSObject, NSApplicationDelegate {
             foldMusic()
             surface.toggle(.calendar, on: snapshot)
         case .controlCenter:
+            closePanels()
             open(.controlCenter, on: snapshot)
         case .notificationCenter:
+            closePanels()
             // A press on the Clock doesn't open Notification Center; a real click does (003 C).
             if let clock = snapshot.item(.clock) {
                 actuator.click(at: CGPoint(x: clock.frame.midX, y: clock.frame.midY), through: surface.allWindows)
             }
         case let .join(link):
-            surface.closePanel()
+            closePanels()
             NSWorkspace.shared.open(link.url)
         case let .theme(id):
             change { $0.palette = id }
@@ -480,6 +495,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             defaults.set(choice.rawValue, forKey: "appMenus")
             surface.menus = choice
             if settings.isOpen { refreshSettings() }
+        case .nothing:
+            closePanels()
         case .music:
             openMusic(on: snapshot)
         case .settings:
@@ -508,6 +525,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         if music?.look == .pill { music?.fold() }
     }
 
+    private func closePanels() {
+        surface.closePanel()
+        foldMusic()
+    }
+
     /// From a right-click menu on the bar. While the player is off this turns the pill on,
     /// since the bar is where it was asked for.
     private func openMusic(on snapshot: BarSnapshot) {
@@ -533,7 +555,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard let bar = observer.menuBars[id] ?? (snapshot.focused ? observer.frontBar : nil),
               bar.titles.count > 1
         else { return }
-        surface.closePanel()
+        closePanels()
         let menu = AppMenusMenu(bar: bar, after: cover.titles.count, actuator: actuator)
         appMenus = menu
         menu.onSearch = { [weak self] in
@@ -648,7 +670,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Opens a hidden item's menu: the item comes out from under its cover while the menu is
     /// open, since the menu opens at the item's real place (D4).
     private func pressHidden(_ id: ItemID, on display: UInt32) {
-        surface.closePanel()
+        closePanels()
         guard let snapshot = observer.snapshots.first(where: { $0.display.id == display }),
               let item = snapshot.items.first(where: { $0.id == id }) else { return }
         recover()
@@ -671,6 +693,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         followOverflow()
     }
 
+    private static func appleName(_ name: String) -> String { appleNames[name] ?? name.capitalized }
+
     /// Apple's items give no title of their own, only an identifier.
     private static let appleNames = [
         "now-playing": "Now Playing", "wifi": "Wi-Fi", "focusmode": "Focus", "airdrop": "AirDrop",
@@ -681,7 +705,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func name(of item: Item) -> (app: String, detail: String, joined: String) {
         let app = NSRunningApplication(processIdentifier: item.pid)?.localizedName ?? item.id.owner
         if case let .apple(name) = item.kind {
-            let title = item.title.isEmpty ? Self.appleNames[name] ?? name.capitalized : item.title
+            let title = item.title.isEmpty ? Self.appleName(name) : item.title
             return (title, "Apple", title)
         }
         let detail = item.title == app ? "" : item.title
@@ -689,6 +713,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func openSettings() {
+        closePanels()
         let model = settings.model
         model.setHidden = { [weak self] id, hidden in
             guard let self else { return }
@@ -753,6 +778,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.followVisualizer()
             self?.refreshSettings()
         }
+        model.setLogin = { [weak self] on in
+            LoginItem.set(on)
+            self?.refreshSettings()
+        }
         model.allowCapture = { [weak self] in
             Capture.requestAccess()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.refreshSettings(capture: true) }
@@ -786,8 +815,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         let order = Order.arranged(rows.map(\.id), by: wishes.order)
         rows.sort { order.firstIndex(of: $0.id)! < order.firstIndex(of: $1.id)! }
         for id in wishes.hidden.sorted(by: { $0.description < $1.description }) where !seen.contains(id) {
-            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id.owner)
-            let name = url.map { FileManager.default.displayName(atPath: $0.path) } ?? id.owner
+            var url: URL?, name = id.owner
+            if case let .apple(apple) = Identity.kind(of: id) {
+                name = Self.appleName(apple)
+            } else if let found = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id.owner) {
+                (url, name) = (found, FileManager.default.displayName(atPath: found.path))
+            }
             rows.append(SettingsItem(id: id, name: name, detail: "", icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) },
                                      picture: nil, pictureWidth: 22, hidden: true, onBar: false, movable: false))
         }
@@ -797,7 +830,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                              captureAllowed: Capture.allowed, music: musicLook, workspaces: showWorkspaces,
                                              timeline: timelineEdge,
                                              timelineDisplay: screens.first { $0.id == display }?.id ?? screens.first?.id ?? "", displays: screens,
-                                             visualizer: visualizerLook, look: defaults.look)
+                                             visualizer: visualizerLook, hindrance: visualizer.hindrance, login: LoginItem.now, look: defaults.look)
 
         // Pictures from the focused bar, where positions are read.
         guard capture, let focused = ordered.first(where: \.focused) else { return }
@@ -814,7 +847,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Opens the real menu under the drawn logo (0) or title: with a press on the bar with focus, or
     /// with a click on the real one, which also moves focus there.
     private func openTitle(_ index: Int, on snapshot: BarSnapshot) {
-        surface.closePanel()
+        closePanels()
         let span = index == 0 ? snapshot.menus.map { $0.lowerBound...($0.lowerBound + 30) }
             : index <= snapshot.titles.count ? snapshot.titles[index - 1].span : nil
         guard let span else { return }

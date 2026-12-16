@@ -27,6 +27,7 @@ final class MusicWindow: NSPanel {
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = true
         animationBehavior = .none
+        allowsToolTipsWhenApplicationIsInactive = true
         box.wantsLayer = true
         box.layer?.masksToBounds = true
         box.layer?.cornerCurve = .continuous
@@ -42,6 +43,10 @@ final class MusicWindow: NSPanel {
         split(browsing: false)
     }
 
+    /// Escape where the site has no use for it, or ⌘W.
+    var onDone: () -> Void = {}
+    override func cancelOperation(_: Any?) { onDone() }
+    override func performClose(_: Any?) { onDone() }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -93,7 +98,7 @@ final class Music {
     let account: MusicSignIn
     let sound: MusicSound
     let keys = MusicKeys()
-    private var covering: AnyCancellable?
+    private var covering: AnyCancellable?, troubled: AnyCancellable?
     /// Opened for the sound alone: smaller, and without loading the site.
     private var soundOnly = false
     /// Holds the page while nobody browses: on screen, so it isn't slowed down, but 1×1 and clear.
@@ -104,7 +109,7 @@ final class Music {
     private var sleepTimer: Timer?
     private var loadingTimeout: DispatchWorkItem?
     private var coverTask: Task<Void, Never>?
-    private var outside: Any?
+    private let dismissal = Dismissal()
     private var grabbed: (pointer: NSPoint, origin: NSPoint)?
     /// Where the pill is, while its panel is open.
     private var anchor: (pill: CGRect, display: DisplayInfo)?
@@ -126,11 +131,14 @@ final class Music {
         parking.alphaValue = 0
         covering = model.$signIn.combineLatest(model.$soundShown).map { $0 != nil || $1 }.removeDuplicates()
             .sink { [weak self] shown in self?.window.cover(shown) }
+        window.onDone = { [weak self] in self?.fold() }
         page.onReport = { [weak self] in self?.heard($0) }
-        page.onTrouble = { [weak self] text in
-            self?.model.trouble = text
-            if text != nil { self?.stopLoading() }
+        page.onTrouble = { [weak self] trouble in
+            self?.model.trouble = trouble
+            if trouble != nil { self?.stopLoading() }
         }
+        // It is told before the model has it.
+        troubled = model.$trouble.removeDuplicates().dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.onPill() } }
         keys.onPlay = { [weak self] in
             guard let self, !self.model.playback.playing, !self.model.loading else { return }
             self.toggle()
@@ -194,7 +202,7 @@ final class Music {
         account.stop()
         sound.stop()
         keys.stop()
-        if let outside { NSEvent.removeMonitor(outside) }
+        dismissal.stop()
         page.unload()
     }
 
@@ -232,6 +240,7 @@ final class Music {
         case .sound: model.soundShown ? closeSound() : openSound()
         case .soundClose: closeSound()
         case let .volume(volume): sound.set(volume: volume)
+        case .mute: sound.mute()
         case let .equalizer(equalizer): sound.set(equalizer)
         case .soundPermission:
             if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(pane) }
@@ -262,12 +271,14 @@ final class Music {
             model.loading = true
             let timeout = DispatchWorkItem { [weak self] in
                 self?.stopLoading()
-                self?.model.trouble = "The song didn’t start"
+                self?.model.trouble = .stuck
             }
             loadingTimeout?.cancel()
             loadingTimeout = timeout
             DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: timeout)
             page.open(last)
+        } else if model.browsing, page.hasFailed {
+            page.openHome()
         } else {
             browse()
         }
@@ -416,7 +427,9 @@ final class Music {
         if model.browsing, soundOnly { fold(animated: false) }
         guard !model.browsing, look != .off else { return }
         if look == .pill, anchor == nil { return }
-        if !page.isLoaded, !soundOnly { page.openHome() }
+        // Opening the page forgets what was wrong.
+        let signedOut = model.trouble == .signedOut
+        if !page.isLoaded || page.hasFailed, !soundOnly { page.openHome() }
         model.browsing = true
         window.split(browsing: true)
         window.take(page.holder)
@@ -435,8 +448,7 @@ final class Music {
                 context.duration = 0.18
                 window.animator().alphaValue = 1
             }
-            // Global monitors only see clicks that go to other apps, never ours.
-            outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            dismissal.watch(window) { [weak self] in
                 MainActor.assumeIsolated {
                     // Signing in happens elsewhere: in the browser, and in macOS's question.
                     guard let self, self.model.signIn == nil else { return }
@@ -447,6 +459,7 @@ final class Music {
             window.orderFrontRegardless()
             settle(animated: true)
         }
+        if signedOut, !soundOnly { account.askToRenew() }
         noteIdle()
     }
 
@@ -456,8 +469,7 @@ final class Music {
         model.browsing = false
         model.soundShown = false
         soundOnly = false
-        if let outside { NSEvent.removeMonitor(outside) }
-        outside = nil
+        dismissal.stop()
         window.hasShadow = false
         let wasKey = window.isKeyWindow
         if look == .card {

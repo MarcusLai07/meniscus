@@ -6,6 +6,10 @@ import Engine
 import SwiftUI
 
 final class Tile: NSPanel {
+    /// The level of the covers, just above macOS's bar. What lies on them and the panels are one higher, and
+    /// everything of ours on the desktop is below.
+    static let covers = 25
+
     /// Where the tile belongs, in global top-left coordinates.
     private(set) var target: CGRect = .zero
 
@@ -20,6 +24,8 @@ final class Tile: NSPanel {
         hidesOnDeactivate = false
         // Panels fade in and out by default, which would lag behind the bar.
         animationBehavior = .none
+        // We are never the front app, and tooltips are off then.
+        allowsToolTipsWhenApplicationIsInactive = true
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         // Every Space change moves our windows; putting each back from its own screen
         // notification holds (research 005 D).
@@ -45,7 +51,7 @@ final class Tile: NSPanel {
     private func place(animated: Bool) {
         let frame = Geometry.appKit(target)
         guard frame != self.frame else { return }
-        if animated, isVisible {
+        if animated, isVisible, !Motion.isReduced {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Motion.duration
                 context.timingFunction = Motion.curve
@@ -74,13 +80,6 @@ final class Tile: NSPanel {
 /// A hosting view that takes the first click, since our windows never become key.
 final class HostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
-/// One motion language for everything that moves (docs/ENGINE.md 4.5).
-enum Motion {
-    static let spring = Animation.spring(response: 0.36, dampingFraction: 0.86)
-    static let duration = 0.32
-    static let curve = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
 }
 
 extension Color {

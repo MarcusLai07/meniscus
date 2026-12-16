@@ -14,6 +14,9 @@ final class MusicSound {
     private let model: MusicModel
     /// Set by the person here; until then the site's own volume stays.
     private var chosen: Double?
+    /// What unmuting goes back to: the last volume that stayed for a second, so not one on the way down to nothing.
+    private var loud = 0.5
+    private var settled: DispatchWorkItem?
     private var rest: DispatchWorkItem?
 
     init(defaults: UserDefaults, page: MusicPage, model: MusicModel) {
@@ -23,6 +26,7 @@ final class MusicSound {
         shaper = SoundShaper(silent: page.trial)
         chosen = (defaults.object(forKey: "musicVolume") as? Double).map { min(max($0, 0), 1) }
         model.volume = chosen ?? 1
+        if model.volume > 0 { loud = model.volume }
         model.equalizer = defaults.data(forKey: "musicEqualizer").flatMap { try? JSONDecoder().decode(Equalizer.self, from: $0) } ?? Equalizer()
         shaper.apply(model.equalizer)
         shaper.onState = { [weak model] state in MainActor.assumeIsolated { model?.shaping = state } }
@@ -31,8 +35,21 @@ final class MusicSound {
     func set(volume: Double) {
         model.volume = min(max(volume, 0), 1)
         chosen = model.volume
+        settled?.cancel()
+        if model.volume > 0 {
+            let work = DispatchWorkItem { [weak self] in self.map { $0.loud = $0.model.volume } }
+            settled = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+        }
         defaults.set(model.volume, forKey: "musicVolume")
         page.setVolume(model.volume)
+    }
+
+    /// Silent, or back to how loud it was.
+    func mute() {
+        guard model.volume > 0 else { return set(volume: loud) }
+        loud = model.volume
+        set(volume: 0)
     }
 
     func set(_ equalizer: Equalizer) {
@@ -79,13 +96,16 @@ struct SoundView: View {
                 Button { model.act(.soundClose) } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).frame(width: 28, height: 28).contentShape(Rectangle())
                 }
-                .buttonStyle(MusicButtonStyle(theme: theme))
+                .buttonStyle(HoverButtonStyle(theme: theme))
                 .accessibilityLabel("Close")
             }
             HStack(spacing: 10) {
-                Button { model.act(.volume(0)) } label: { Image(systemName: "speaker.fill").frame(width: 18) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Mute")
+                Button { model.act(.mute) } label: {
+                    Image(systemName: model.volume == 0 ? "speaker.slash.fill" : "speaker.fill").frame(width: 24, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(HoverButtonStyle(theme: theme))
+                .help(model.volume == 0 ? "Unmute" : "Mute")
+                .accessibilityLabel(model.volume == 0 ? "Unmute" : "Mute")
                 LevelBar(value: model.volume, theme: theme, name: "Volume") { model.act(.volume($0)) }
                 Text("\(Int((model.volume * 100).rounded()))%").monospacedDigit().frame(width: 40, alignment: .trailing)
             }
@@ -122,7 +142,7 @@ struct SoundView: View {
                 HStack(spacing: 8) {
                     Text(note).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    if model.shaping == .listening || model.shaping == .unheard {
+                    if [.listening, .unheard].contains(model.shaping) {
                         Button("Open Settings") { model.act(.soundPermission) }.buttonStyle(.plain).underline()
                     }
                 }
@@ -136,12 +156,22 @@ struct SoundView: View {
         .padding(EdgeInsets(top: 14, leading: 20, bottom: 12, trailing: 20))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(theme.panelFill))
+        .task(id: model.shaping) {
+            waited = false
+            guard model.shaping == .listening, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+            waited = true
+        }
     }
 
+    /// Music that is heard takes a moment to come through. Only after that is there something to say.
+    @State private var waited = false
+
     private var note: String? {
-        guard model.equalizer.on else { return nil }
+        // Muted, nothing comes through either.
+        guard model.equalizer.on, model.volume > 0 else { return nil }
         if !SoundShaper.isPossible { return "The equalizer works in the packed app only: scripts/app.sh makes it." }
         switch model.shaping {
+        case .listening where !waited: return nil
         case .listening, .unheard: return "macOS has to allow “System Audio Recording” for menubar-fluid. Until then the music plays as it is."
         case .failed: return "This output can’t be shaped. The music plays as it is."
         case .off, .shaping: return nil

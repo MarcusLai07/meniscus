@@ -33,11 +33,13 @@ struct BatteryView: View {
                 }
                 HistoryCurve(points: history.map { ($0.time, Double($0.percent)) }, top: 100, span: Self.span, color: theme.glow[0], theme: theme)
                     .frame(height: 46)
+                hours
                 PowerFlow(power: power, percent: latest?.percent ?? 0, theme: theme)
                 row("cpu", "System", power.map { watts($0.system) } ?? "–", note: peak)
                 HistoryCurve(points: history.map { ($0.time, $0.watts) }, span: Self.span, color: theme.glow[2], theme: theme)
                     .frame(height: 40)
-                row("thermometer.medium", "Battery temperature", power?.temperature.map { String(format: "%.1f °C", $0) } ?? "–", note: hottest)
+                hours
+                row("thermometer.medium", "Battery temperature", power?.temperature.map { degrees($0) } ?? "–", note: hottest)
                 row("heart.fill", "Battery health", health.map { "\($0)%" } ?? "–", note: power?.cycles.map { "\($0) cycles" })
                 PanelButton(title: "Battery Settings…", theme: theme, action: openSettings).padding(.top, 3)
             }
@@ -63,28 +65,49 @@ struct BatteryView: View {
         }
     }
 
+    /// What the curves above go over, close under them.
+    private var hours: some View {
+        HStack {
+            Text("\(Int(Self.span / 3600)) hours ago")
+            Spacer()
+            Text("now")
+        }
+        .font(.system(size: 9)).foregroundStyle(Color(theme.secondaryText)).padding(.top, -8)
+        .accessibilityHidden(true)
+    }
+
+    private var full: Bool { latest.map { $0.pluggedIn && !$0.charging && $0.percent >= 100 } ?? false }
+
+    /// macOS goes on saying so for a while when the adapter is too weak for the Mac and the battery helps out.
+    private var charging: Bool { latest?.charging == true && power.map { $0.battery > -0.5 } ?? true }
+
     private var status: String {
         guard let latest else { return "No reading yet" }
-        if latest.charging { return "Charging" }
-        return latest.pluggedIn ? "Plugged in" : "On battery"
+        if charging { return "Charging" }
+        return full ? "Fully charged" : latest.pluggedIn ? "Plugged in" : "On battery"
     }
 
     private var remaining: String? {
-        guard let latest else { return nil }
-        guard let minutes = latest.minutesLeft else { return latest.pluggedIn && !latest.charging ? "not charging" : nil }
+        guard let latest, !full else { return nil }
+        guard let minutes = latest.minutesLeft else { return latest.pluggedIn && !charging ? "not charging" : nil }
         let time = String(format: "%d:%02d", minutes / 60, minutes % 60)
-        if latest.charging { return "\(time) to full" }
+        if charging { return "\(time) to full" }
         return latest.pluggedIn ? "not charging" : "\(time) left"
     }
 
-    private var peak: String? {
-        history.count > 1 ? history.map(\.watts).max().map { "peak \(watts($0))" } : nil
+    /// The history has one value a minute, so what is shown beside the peak can be above all of them.
+    private func peak(_ earlier: [Double], _ now: Double?) -> Double? {
+        earlier.count > 1 ? (earlier + [now].compactMap { $0 }).max() : nil
     }
 
-    private var hottest: String? {
-        let all = history.compactMap(\.temperature)
-        return all.count > 1 ? all.max().map { String(format: "peak %.0f°", $0) } : nil
-    }
+    private var peak: String? { peak(history.map(\.watts), power?.system).map { "peak \(watts($0))" } }
+    private var hottest: String? { peak(history.compactMap(\.temperature), power?.temperature).map { "peak \(degrees($0))" } }
+}
+
+/// Celsius or Fahrenheit, as the person chose in System Settings.
+private func degrees(_ celsius: Double) -> String {
+    Measurement(value: celsius, unit: UnitTemperature.celsius)
+        .formatted(.measurement(width: .abbreviated, usage: .general, numberFormatStyle: .number.precision(.fractionLength(1))))
 }
 
 private func watts(_ value: Double) -> String { String(format: "%.1f W", value) }
