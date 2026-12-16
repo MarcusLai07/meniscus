@@ -1,8 +1,8 @@
 # menubar-fluid: spec (draft)
 
-Status: draft. Items marked **?** wait on a decision from Marcus. Nothing here is
-built. Update this file as decisions are made; don't let it drift from the code
-once there is code.
+Status: draft. Items marked **?** wait on a decision from Marcus. What is
+built is in [docs/ENGINE.md](docs/ENGINE.md#6-stages). Update this file as decisions
+are made; don't let it drift from the code.
 
 ## 1. Purpose
 
@@ -18,8 +18,8 @@ Menubar's settings and saved layouts.
 - A new repo with its own engine. No PlatformRuntimeKit (see README clean-room rule).
 - Per-item hiding is wanted. Note that macOS hides by owning app, so "per item"
   means the best the engine can do; the engine research (§5) says how close it gets.
-- The current Menubar stays the daily driver. menubar-fluid goes on the live bar
-  only for tests, and rarely.
+- The current Menubar stays the daily driver while menubar-fluid is on trial. Test
+  copies run on the live bar in its place, by the rules in [AGENTS.md](AGENTS.md).
 - The functionality is being reworked, not ported one for one.
 - **The bar manager comes first.** The engine (hide, order, reveal) is the
   product; widgets sit on top of it.
