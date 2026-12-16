@@ -24,6 +24,8 @@ enum PillAction {
     /// Opens YouTube Music, also when its own pill has no room on the bar.
     case music
     case settings
+    /// Installs the newer version that is out, and restarts.
+    case update
     case quit
 }
 

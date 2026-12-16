@@ -45,6 +45,6 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 
 identity=${MENISCUS_IDENTITY:-$(security find-identity -v -p codesigning | grep -o '"Apple Development[^"]*"' | head -1 | tr -d '"')}
-codesign --force --timestamp=none --sign "${identity:--}" "$app" 2>/dev/null
+codesign --force --timestamp=none --sign "${identity:--}" "$app" 2> .build/sign.log || { cat .build/sign.log >&2; exit 1; }
 codesign --verify --strict "$app"
 echo "Packed $app"

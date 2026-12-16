@@ -88,7 +88,9 @@ Decided (2026-12-13):
 - **Changed 2026-12-16: the app's name and File stay out**, and the "⋯" has the rest. The Apple logo
   and the titles are drawn in the theme on one piece. Settings › Look also offers only the "⋯", or
   all the real titles. Where a cover has nothing on it, it looks like the bar (research 016, 020).
-- **Open at login** (2026-12-17) is a switch in Settings › Look, off until the person turns it on. Only the packed app has it.
+- **Open at login** (2026-12-17) is a switch in Settings › General, off until the person turns it on. Only the packed app has it.
+- **Updates** (2026-12-17): it offers its own releases, in the right-click menu and Settings › General, and installs one at a click
+  ([docs/UPDATES.md](docs/UPDATES.md)). It reaches the private repository with the GitHub CLI's sign-in.
 
 ## 3. Inventory of what Menubar does today
 

@@ -42,12 +42,14 @@ public final class BatteryRecorder {
         }
     }
 
+    /// Nothing is saved if nothing was begun: the file would lose the day it holds.
     public func stop() {
-        timer?.invalidate()
-        timer = nil
+        guard let timer else { return }
+        timer.invalidate()
+        self.timer = nil
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .defaultMode) }
         source = nil
-        if available { save() }
+        save()
     }
 
     private func sample() {

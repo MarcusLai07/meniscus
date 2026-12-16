@@ -173,6 +173,9 @@ struct BarMenu: View {
     var theme: Theme
     var menus: AppMenus
     var act: (PillAction) -> Void
+    @ObservedObject private var updates = Updates.shared
+
+    init(theme: Theme, menus: AppMenus, act: @escaping (PillAction) -> Void) { (self.theme, self.menus, self.act) = (theme, menus, act) }
 
     /// Settings has every step between.
     static let opacities = [1, 0.8, 0.6, 0.4, 0.2, 0]
@@ -180,6 +183,10 @@ struct BarMenu: View {
     static var staysSolid: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
 
     var body: some View {
+        if let release = updates.state.offer {
+            Button("Update to \(release.version.description) and Restart") { act(.update) }
+            Divider()
+        }
         Menu("Colours") {
             ForEach(Palette.all) { option in pick(option.name, chosen: option.id == theme.id) { act(.theme(option.id)) } }
             if theme.id == "custom" { pick("Custom", chosen: true) { act(.settings) } }

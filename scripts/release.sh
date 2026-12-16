@@ -3,7 +3,7 @@
 # app's own private repository.
 #
 #   scripts/release.sh 0.2.0                # the notes list the commits since the last release
-#   scripts/release.sh 0.2.0 notes.md       # these notes instead
+#   scripts/release.sh 0.2.0 .build/notes.md   # these notes instead, from a place git ignores
 #   scripts/release.sh 0.2.0 --dry-run      # only packs and zips, into .build/release
 #
 # Needs main checked out with nothing uncommitted, the GitHub CLI signed in to the repository's
@@ -30,9 +30,9 @@ if [ -z "$dry" ]; then
     ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null || stop "$tag is there already"
     newest=$(printf '%s\n%s\n' "$(cat VERSION)" "$version" | sort -V | tail -1)
     [ "$newest" = "$version" ] || stop "$version is older than $(cat VERSION)"
-    GH_TOKEN=$(gh auth token --user "$owner") || stop "sign in as $owner with: gh auth login"
-    export GH_TOKEN
-    gh repo view "$repo" --json name > /dev/null || stop "can't reach $repo"
+    # Given to gh alone, not to everything that is built and tested below.
+    token=$(gh auth token --user "$owner") || stop "sign in as $owner with: gh auth login"
+    GH_TOKEN=$token gh repo view "$repo" --json name > /dev/null || stop "can't reach $repo"
 fi
 
 # The version goes back if anything fails before it is committed.
@@ -44,6 +44,12 @@ swift test 2>&1 | tail -1 | grep passed || stop "the tests fail"
 scripts/app.sh
 app=.build/app/Meniscus.app
 codesign -dvv "$app" 2>&1 | grep -q '^Authority=Apple Development' || stop "the app isn't signed with a certificate"
+# What the installed copy will ask of it (docs/UPDATES.md). Another certificate, a renewed one included, may not do.
+installed=/Applications/Meniscus.app
+if [ -d "$installed" ]; then
+    wanted=$(codesign -d -r- "$installed" 2> /dev/null | sed -n 's/^designated => //p')
+    codesign --verify --strict -R="$wanted" "$app" || stop "the installed copy would refuse this one, as it is signed another way"
+fi
 built=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 [ "$built" = "$version" ] || stop "the app says it is $built"
 
@@ -64,4 +70,4 @@ git diff --quiet -- VERSION || git commit -q -m "Meniscus $version" -- VERSION
 trap - EXIT
 git tag -a "$tag" -m "Meniscus $version"
 git push -q origin main "$tag"
-gh release create "$tag" "$zip" --repo "$repo" --title "Meniscus $version" --notes-file "$notes"
+GH_TOKEN=$token gh release create "$tag" "$zip" --repo "$repo" --title "Meniscus $version" --notes-file "$notes"

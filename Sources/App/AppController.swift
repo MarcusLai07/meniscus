@@ -93,6 +93,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             PanelPictures.save(to: CommandLine.arguments.dropFirst(index + 1).first ?? ".")
             return NSApp.terminate(nil)
         }
+        if CommandLine.arguments.contains("--update") { return Updates.printLatest() }
         if !AXIsProcessTrusted(), CalendarReader.opensItself { return waitForAccess() }
         guard AXIsProcessTrusted() else {
             print("""
@@ -215,6 +216,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         themeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.readPreferences() }
         }
+        Updates.shared.onTrouble = { [weak self] in
+            self?.settings.model.page = .general
+            self?.openSettings()
+        }
+        Updates.shared.start()
         print("Meniscus running: theme \(surface.theme.name), \(displays.count) display(s), battery \(battery.available ? "yes" : "no")")
     }
 
@@ -501,6 +507,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             openMusic(on: snapshot)
         case .settings:
             openSettings()
+        case .update:
+            Updates.shared.install()
         case .quit:
             NSApp.terminate(nil)
         }

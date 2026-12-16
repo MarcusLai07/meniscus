@@ -1,5 +1,5 @@
-// The settings window: how the bar looks, the icons on it, the clock and its calendars, and the
-// widgets, a small page each. The process is `accessory` only while it is open (docs/ENGINE.md 3), so
+// The settings window: how the bar looks, the icons on it, the clock and its calendars, the widgets,
+// and the app itself, a small page each. The process is `accessory` only while it is open (docs/ENGINE.md 3), so
 // the window can be used like any other; it goes back to background-only when it closes.
 
 import AppKit
@@ -27,7 +27,7 @@ struct SettingsItem: Identifiable, Equatable {
 }
 
 enum SettingsPage: String, CaseIterable {
-    case look = "Look", icons = "Icons", clock = "Clock", widgets = "Widgets"
+    case look = "Look", icons = "Icons", clock = "Clock", widgets = "Widgets", general = "General"
 }
 
 struct DisplayChoice: Equatable, Identifiable {
@@ -75,6 +75,7 @@ struct SettingsView: View {
 
     @ObservedObject var model: SettingsModel
     @ObservedObject var clock: ClockModel
+    var updates: Updates
 
     var body: some View {
         VStack(spacing: 0) {
@@ -88,6 +89,7 @@ struct SettingsView: View {
             case .icons: IconsPage(model: model)
             case .clock: ClockPage(clock: clock, theme: model.state.look.theme)
             case .widgets: widgets
+            case .general: GeneralPage(model: model, updates: updates)
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
@@ -209,14 +211,6 @@ private struct LookPage: View {
                 Text(solid ? "Everything stays solid while Reduce transparency is on in System Settings."
                     : "Opacity is for the bar and the Timeline. The panels that open from the bar stay solid.")
                     .footnote()
-            }
-            if let login = model.state.login {
-                Section("When You Log In") {
-                    Toggle("Open Meniscus", isOn: Binding(get: { login != .off }, set: model.setLogin))
-                    if login == .refused {
-                        LabeledContent("It is turned off in System Settings.") { Button("Login Items…", action: LoginItem.openSettings) }
-                    }
-                }
             }
         }
         .formStyle(.grouped)
@@ -435,6 +429,69 @@ private struct ClockPage: View {
     }
 }
 
+// MARK: General
+
+private struct GeneralPage: View {
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var updates: Updates
+
+    var body: some View {
+        Form {
+            if let login = model.state.login {
+                Section("When You Log In") {
+                    Toggle("Open Meniscus", isOn: Binding(get: { login != .off }, set: model.setLogin))
+                    if login == .refused {
+                        LabeledContent("It is turned off in System Settings.") { Button("Login Items…", action: LoginItem.openSettings) }
+                    }
+                }
+            }
+            if let version = updates.version {
+                Section {
+                    LabeledContent("This is Meniscus \(version)") {
+                        if updates.state.isBusy { ProgressView().controlSize(.small) }
+                        Button("Check Now") { updates.look(byHand: true) }.disabled(updates.state.isBusy)
+                    }
+                    found
+                } header: {
+                    Text("Updates")
+                } footer: {
+                    Text("It looks once a day on its own page on GitHub, with the GitHub CLI’s sign-in, which it doesn’t keep. "
+                        + "An update restarts Meniscus, so music in its player stops. The version before goes to the Trash.")
+                        .footnote()
+                }
+            } else {
+                Section("Updates") { Text("Only the packed app can update itself.").foregroundStyle(.secondary) }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var found: some View {
+        switch updates.state {
+        case .unknown, .checking: EmptyView()
+        case let .latest(time): Text("Nothing newer was out on \(time.formatted(.dateTime.day().month().hour().minute())).").foregroundStyle(.secondary)
+        case let .offered(release): offer(release)
+        case let .installing(release): Text("Getting Meniscus \(release.version)…").foregroundStyle(.secondary)
+        case let .failed(reason, release):
+            Label(reason, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
+            if let release { offer(release) }
+        }
+    }
+
+    @ViewBuilder private func offer(_ release: Release) -> some View {
+        LabeledContent("Meniscus \(release.version) is out") {
+            Button("Update and Restart", action: updates.install).buttonStyle(.borderedProminent)
+        }
+        if !release.notes.isEmpty { Text(Self.plain(release.notes)).font(.callout).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
+    }
+
+    /// Notes are Markdown: bold and links are drawn, and a list keeps its lines.
+    private static func plain(_ notes: String) -> AttributedString {
+        let lines = notes.replacing("\r\n", with: "\n").replacing(#/(?m)^[-*] /#, with: "• ").replacing(#/(?m)^\#+ /#, with: "")
+        return (try? AttributedString(markdown: lines, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(lines)
+    }
+}
+
 private extension View {
     /// The notes under a section, which a form would set to the right.
     func footnote() -> some View {
@@ -455,13 +512,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     init(clock: ClockModel) { self.clock = clock }
 
-    func show() {
+    @MainActor func show() {
         if window == nil {
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.size),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Meniscus"
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView(model: model, clock: clock))
+            window.contentView = NSHostingView(rootView: SettingsView(model: model, clock: clock, updates: .shared))
             window.delegate = self
             window.center()
             self.window = window

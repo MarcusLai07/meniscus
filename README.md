@@ -40,16 +40,16 @@ private: sign in to GitHub as its owner. Quit Menubar first, as only one of the 
 
 It asks for Accessibility, which it needs, and waits until it's allowed. Screen Recording, Calendars and System Audio
 Recording are asked for by the parts that use them. All of them last across updates, as every release is
-signed with the same certificate. The app doesn't update itself: quit it, put it in the
-Trash, and install the next release.
+signed with the same certificate. Later releases it installs itself: from 0.2.0 on it
+offers them in the right-click menu and in Settings › General ([docs/UPDATES.md](docs/UPDATES.md)).
 
 ## Release
 
 ```sh
-scripts/release.sh 0.2.0 notes.md   # from main, with nothing uncommitted
+scripts/release.sh 0.2.0 .build/notes.md   # from main, with nothing uncommitted
 ```
 
-It runs the tests, packs the app, tags the commit, pushes, and puts the zip on GitHub. Without `notes.md` the notes list the
+It runs the tests, packs the app, tags the commit, pushes, and puts the zip on GitHub. Without a file the notes list the
 commits since the last release; with `--dry-run` it only packs and zips. The version is in `VERSION`, and the icon in
 `Icon/AppIcon.icon`, which Xcode's Icon Composer opens.
 
@@ -85,6 +85,7 @@ swift run meniscus --plan  # read the bar once and print what would be drawn whe
 swift run meniscus --menus [BUNDLE-ID]  # read an app's menus as "⋯" would, as counts
 swift run meniscus --pictures [DIR]  # picture the bar's items as the reveal bar would
 swift run meniscus --lights  # whether a microphone or camera is in use, for 20 s
+.build/app/Meniscus.app/Contents/MacOS/Meniscus --update  # whether a newer release is out, after scripts/app.sh
 swift run meniscus         # on the live bar; quit with Ctrl-C or the right-click menu
                                 #   of the pill or a cover, which also picks the theme,
                                 #   chooses how many app menus show, and opens

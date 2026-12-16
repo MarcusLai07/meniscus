@@ -88,7 +88,16 @@ enum PanelPictures {
         settings.state.look = Look(palette: "custom")
         for page in SettingsPage.allCases {
             settings.page = page
-            draw(SettingsView(model: settings, clock: clock).background(Color(NSColor.windowBackgroundColor)), SettingsView.size, folder, "settings-\(page.rawValue.lowercased())")
+            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: .latest(Date()), version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)),
+                 SettingsView.size, folder, "settings-\(page.rawValue.lowercased())")
+        }
+        settings.state.login = .refused
+        let release = Release(version: Version("0.3.0")!, notes: "**New**\n- A widget for the weather, with the week ahead in a panel that opens below it.\n- Icons keep their order when a display is unplugged.\n\n**Fixed**\n- The clock no longer skips a second.",
+                              zip: URL(filePath: "/"), size: 1, digest: "")
+        let states: [(String, UpdateState)] = [("offered", .offered(release)), ("installing", .installing(release)), ("failed", .failed("The GitHub CLI isn’t signed in as Somebody. Sign in with: gh auth login", release))]
+        for (name, state) in states {
+            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: state, version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)),
+                 SettingsView.size, folder, "update-\(name)")
         }
         print("saved to \(folder.path); calendars: \(CalendarReader().access)")
     }
