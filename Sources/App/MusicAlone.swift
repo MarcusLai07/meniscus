@@ -44,7 +44,7 @@ enum MusicAlone {
         self.music = music
         preferences = defaults
         music.model.hasSettings = false
-        music.theme = defaults.look.theme
+        music.theme = defaults.theme
         music.onPill = { placePill(music) }
         music.onOpen = {
             guard let tile = pill, let display = mainDisplay() else { return }
@@ -85,7 +85,7 @@ enum MusicAlone {
             return
         }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            MainActor.assumeIsolated { music.theme = preferences.look.theme }
+            MainActor.assumeIsolated { music.theme = preferences.theme }
         }
         let saved = store.string(forKey: "musicLook").flatMap(MusicLook.init)
         let look = arguments.first.flatMap(MusicLook.init) ?? saved ?? .card

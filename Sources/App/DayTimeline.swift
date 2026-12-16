@@ -14,10 +14,6 @@ enum TimelineEdge: String, CaseIterable {
 final class DayTimelineModel: ObservableObject {
     @Published var theme = Theme.classic
     @Published var edge = TimelineEdge.left
-    /// How solid the ruler is. The desktop shows through anything less than one.
-    @Published var opacity = DayTimelineModel.usualOpacity
-    /// Enough that the hours read on a light wallpaper too.
-    static let usualOpacity = 0.4
     /// How far down the ruler the pointer is, while it is on it or on the card.
     @Published var pointer: CGFloat?
     /// The events under the pointer.
@@ -43,8 +39,6 @@ struct DayRulerView: View {
     @ObservedObject var clock: ClockModel
     /// Another moment than now, for pictures.
     var at: Date?
-    /// System Settings › Accessibility › Reduce transparency.
-    @Environment(\.accessibilityReduceTransparency) private var solid
 
     /// The ruler and the events for a moment: the view and the pointer go by the same.
     static func read(_ clock: ClockModel, now: Date, height: CGFloat) -> (top: CGFloat, ruler: DayRuler, events: [AgendaEvent]) {
@@ -71,7 +65,7 @@ struct DayRulerView: View {
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
         }
-        .background(Island(theme: theme, radius: 14, opacity: solid ? 1 : model.opacity))
+        .background(Island(theme: theme, radius: 14, glass: true))
         .contentShape(Rectangle())
         .onTapGesture { model.openCalendar() }
         .contextMenu { menu }
@@ -81,9 +75,7 @@ struct DayRulerView: View {
     }
 
     private var leading: Bool { model.edge != .right }
-    private var glass: Bool { model.opacity < 1 && !solid }
-    /// The clearer the ruler, the darker the shadow its hours and marks stand out by.
-    private var shade: Color { .black.opacity(glass ? 0.8 - 0.6 * model.opacity : 0) }
+    private var glass: Bool { model.theme.isClear }
 
     /// A place across the ruler, counted from the screen's edge inwards.
     private func x(_ from: CGFloat, _ width: CGFloat) -> CGFloat { leading ? from : Self.width - from - width }
@@ -106,7 +98,7 @@ struct DayRulerView: View {
                 RadialGradient(colors: [.black, .clear], center: .center, startRadius: 0, endRadius: 44)
                     .frame(width: 88, height: 88).offset(y: (model.pointer ?? 0) - 44).opacity(model.pointer == nil ? 0 : 1)
             })
-            .shadow(color: shade, radius: 1)
+            .legible(model.theme)
             .frame(width: Self.marks, height: ruler.height)
             .offset(x: x(Self.gap + Self.labels + 2, Self.marks))
             .animation(Motion.spring, value: model.pointer == nil)
@@ -119,7 +111,7 @@ struct DayRulerView: View {
             if index % each == 0, abs(ruler.y(hour) - ruler.y(now)) > 9 {
                 Text(Self.name(hour)).font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(Color(glass ? model.theme.text : model.theme.secondaryText)).opacity(hour < now ? (glass ? 0.7 : 0.55) : 1)
-                    .shadow(color: shade, radius: 1.5)
+                    .legible(model.theme)
                     .frame(width: Self.labels, height: 12, alignment: leading ? .trailing : .leading)
                     .offset(x: x(Self.gap, Self.labels) - (leading ? 2 : -2), y: ruler.y(hour) - 6)
             }
@@ -157,8 +149,8 @@ struct DayRulerView: View {
         Button("Open Calendar") { model.openCalendar() }
         Divider()
         Button(leading ? "Move to the Right Edge" : "Move to the Left Edge") { model.setEdge(leading ? .right : .left) }
-        Picker("Opacity", selection: Binding(get: { model.opacity }, set: model.setOpacity)) {
-            ForEach([1, 0.8, 0.6, 0.4, 0.2, 0], id: \.self) { Text($0.formatted(.percent)).tag($0) }
+        Picker("Opacity", selection: Binding(get: { model.theme.opacity }, set: model.setOpacity)) {
+            ForEach(BarMenu.opacities, id: \.self) { Text($0.formatted(.percent)).tag($0) }
         }
         .pickerStyle(.menu)
         Button("Hide Timeline") { model.setEdge(.off) }

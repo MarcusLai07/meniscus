@@ -13,6 +13,11 @@ final class DropPanel {
     var onClose: () -> Void = {}
     private var monitor: Any?
 
+    /// As tall as what is in it: in a shorter window its edge would be cut off above and below (seen live 2026-12-16).
+    static func size<Content: View>(_ content: Content, width: CGFloat) -> CGSize {
+        CGSize(width: width, height: NSHostingView(rootView: content.frame(width: width)).fittingSize.height.rounded(.up))
+    }
+
     func show(_ kind: PanelKind, owner: UInt32, frame: CGRect, content: AnyView) {
         self.kind = kind
         self.owner = owner

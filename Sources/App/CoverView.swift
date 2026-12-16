@@ -73,14 +73,16 @@ struct CoverView: View {
             let size = proxy.size
             ZStack(alignment: .topLeading) {
                 stretch(state, size)
-                if let island = state.island { Island(theme: theme, fill: theme.menusFill).at(island) }
+                if let island = state.island {
+                    if stretches(state) { Island(theme: theme, fill: theme.menusFill).at(island) } else { Lid(theme: theme, fill: theme.menusFill).at(island) }
+                }
                 title(0, at: logo(state)) {
-                    AppleLogo(theme: theme).accessibilityLabel("Apple menu")
+                    AppleLogo(theme: theme).legible(theme).accessibilityLabel("Apple menu")
                 }
                 ForEach(Array(state.titles.enumerated()), id: \.offset) { index, entry in
                     title(index + 1, at: row(entry.span.lowerBound, entry.span.upperBound, state)) {
                         Text(entry.name).font(.system(size: 13, weight: index == 0 ? .bold : .regular)).lineLimit(1).fixedSize()
-                            .foregroundStyle(Color(theme.text))
+                            .foregroundStyle(Color(theme.text)).legible(theme)
                     }
                 }
                 if let frame = state.button { button(state, frame) }
@@ -107,10 +109,13 @@ struct CoverView: View {
         .animation(Motion.spring, value: state)
     }
 
-    /// From under the piece to the cover's end. Where only the logo is covered, its piece covers it.
+    /// Where only the logo is covered, its piece covers it, if it has one and the bar has no colour.
+    private func stretches(_ state: CoverState) -> Bool { state.button != nil || state.island == nil || state.theme.barFill != nil }
+
+    /// From under the piece to the cover's end, or all of it where the piece is see-through.
     @ViewBuilder private func stretch(_ state: CoverState, _ size: CGSize) -> some View {
-        let start = state.theme.opaqueBar ? 0 : max((state.island?.maxX ?? 0) - 14, 0)
-        if state.button != nil || state.theme.opaqueBar, size.width > start {
+        let start = state.theme.opaqueBar || state.theme.isClear ? 0 : max((state.island?.maxX ?? 0) - 14, 0)
+        if stretches(state), size.width > start {
             Stretch(theme: state.theme, fades: .trailing).at(CGRect(x: start, y: 0, width: size.width - start, height: size.height))
         }
     }
@@ -138,7 +143,7 @@ struct CoverView: View {
         let theme = state.theme
         return Button { model.open() } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 13, weight: .bold)).legible(theme)
                 .opacity(state.dimmed ? 0.55 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
@@ -167,6 +172,9 @@ struct BarMenu: View {
     var menus: AppMenus
     var act: (PillAction) -> Void
 
+    /// Settings has every step between.
+    static let opacities = [1, 0.8, 0.6, 0.4, 0.2, 0]
+
     var body: some View {
         Menu("Colours") {
             ForEach(Palette.all) { option in pick(option.name, chosen: option.id == theme.id) { act(.theme(option.id)) } }
@@ -174,6 +182,9 @@ struct BarMenu: View {
         }
         Menu("Bar Style") {
             ForEach(BarStyle.allCases, id: \.self) { option in pick(option.name, chosen: option == theme.style) { act(.style(option)) } }
+        }
+        Menu("Opacity") {
+            ForEach(Self.opacities, id: \.self) { option in pick(option.formatted(.percent), chosen: option == theme.opacity) { act(.opacity(option)) } }
         }
         Menu("App Menus") {
             ForEach(AppMenus.allCases, id: \.self) { option in pick(option.name, chosen: option == menus) { act(.appMenus(option)) } }

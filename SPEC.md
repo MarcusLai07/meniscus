@@ -44,7 +44,7 @@ Wanted, in Marcus's words:
   gaps and colours, not just a tint. The reference gallery shows Classic,
   Catppuccin, Gruvbox, Léman, Nord, Notch and Phosphor. Since 2026-12-16 a look is colours times a
   style: fourteen palettes or two colours of one's own, drawn as Islands, Neon, Solid, Outline or
-  Flat, and every part of the bar is drawn the same way.
+  Flat, and every part of the bar is drawn the same way. One opacity makes the bar and the Timeline see-through.
 - **Hide every system component and replace it with ours.**
 - **One combined status pill** at the right holding battery, date and time, and
   Control Center, in a single piece.
@@ -116,7 +116,7 @@ proposals to confirm.
 | Desktop widgets framework (Desk): placement, edit mode, layouts per display set | 5.0k | **Keep, rework** |
 | Service Status, Connection, Timeline widgets | in Desk | **Keep**; Timeline designed fresh ([design](docs/TIMELINE.md)) |
 | YouTube Music player (Encore) | 5.9k | **Keep, designed fresh, first** ([design](docs/MUSIC.md)) |
-| Visualizer and Aurora (Metal) | 0.6k+ | **Keep** |
+| Visualizer and Aurora (Metal) | 0.6k+ | **Keep**, designed fresh ([design](docs/VISUALIZER.md)) |
 | Live wallpaper | 1.5k | **Keep** |
 | Workspaces (Spaces strip) and Mic & Camera lights | 1.1k | **Keep, via LeftBar**; Workspaces designed fresh ([design](docs/WORKSPACES.md)) |
 | LeftBar (widgets on the left of the bar) | 0.5k | **Rework**: follow what blocks it |

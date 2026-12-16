@@ -305,6 +305,7 @@ struct MusicPillView: View {
                 .accessibilityLabel(model.playback.playing ? "Pause" : "Play")
             }
             .foregroundStyle(Color(theme.text))
+            .legible(theme)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(theme.accent).opacity(model.browsing ? 0.35 : 0)))
             .background(Island(theme: theme))

@@ -107,6 +107,8 @@ final class Surface {
         /// Where the longest menus seen here ended.
         var reach: CGFloat = 0
         var snapshot: BarSnapshot?
+        /// The theme, as far as this bar can show it.
+        var theme = Theme.classic
         var pillFrame: CGRect?
         var coverPlan: MenusCover?
 
@@ -129,6 +131,10 @@ final class Surface {
     private var snapshots: [BarSnapshot] = []
     private var windows = WindowState()
     private var windowsKnown = false
+    /// Bars that macOS has given a background of its own, once it has stayed for a moment: windows pass
+    /// behind a bar whenever desktops slide.
+    private var backed: Set<CGFloat> = []
+    private var settling: DispatchWorkItem?
     private var battery: BatterySample?
     private var history: [BatterySample] = []
     private let panel = DropPanel()
@@ -217,6 +223,16 @@ final class Surface {
         self.windows = windows
         windowsKnown = true
         if windows.missionControl { panel.close() }
+        settling?.cancel()
+        if windows.backed != backed {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.backed = self.windows.backed
+                self.layout(animated: true)
+            }
+            settling = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        }
         layout(animated: false)
     }
 
@@ -233,11 +249,12 @@ final class Surface {
         let id = snapshot.display.id
         if panel.kind == kind, panel.owner == id { return panel.close() }
         guard let pill = bars[id]?.pillFrame else { return }
-        let size = kind == .calendar ? ClockPanel.size : BatteryView.size
+        let content = content(kind, on: snapshot)
+        let size = kind == .calendar ? ClockPanel.size : DropPanel.size(content, width: BatteryView.width)
         let display = snapshot.display.frame
         let x = min(max(pill.maxX - size.width, display.minX + 6), display.maxX - size.width - 6)
         let frame = CGRect(x: x, y: snapshot.display.barRect.maxY + 6, width: size.width, height: size.height)
-        panel.show(kind, owner: id, frame: frame, content: content(kind, on: snapshot))
+        panel.show(kind, owner: id, frame: frame, content: content)
         layout(animated: false)
     }
 
@@ -271,6 +288,8 @@ final class Surface {
             let display = snapshot.display
             let bar = bars[display.id] ?? makeBar(display.id)
             bar.snapshot = snapshot
+            let theme = backed.contains { abs($0 - display.frame.minX) < 1 } ? self.theme.withoutBackdrop : self.theme
+            bar.theme = theme
 
             // The system's bar window says where this bar is. Without one, the bar is away.
             let barNow = Layout.barPlace(of: display.frame, bars: windows.bars, displays: snapshots.map(\.display.frame))
@@ -304,11 +323,14 @@ final class Surface {
                 local.rect = shape.rect.offsetBy(dx: -barRect.minX, dy: -barRect.minY)
                 return local
             }
-            let holes = theme.opaqueBar ? [] : runs.map { $0.rect.offsetBy(dx: -barRect.minX, dy: -barRect.minY) }
+            // See-through, a cover draws the bar's own colour as well, over glass that takes on the desktop's.
+            let apple = cover ?? Plan.appleCover(snapshot, theme: theme)
+            let covers = runs.map(\.rect) + (theme.isClear ? [apple?.rect, pill].compactMap { $0 } : [])
+            let holes = theme.opaqueBar ? [] : covers.map { $0.offsetBy(dx: -barRect.minX, dy: -barRect.minY) }
             bar.backdropModel.apply(BackdropState(theme: theme, shapes: shapes, holes: holes))
             bar.backdrop.move(to: barRect.offsetBy(dx: 0, dy: dy), animated: false)
             bar.backdrop.show()
-            place(cover ?? Plan.appleCover(snapshot, theme: theme), on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
+            place(apple, on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
             place(runs, pieces: backdrop.filter { $0.role == .items }.map(\.rect), on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
             placeWidgets(on: bar, snapshot: calm, cover: cover, pill: pill, dy: dy, animated: animated && !sliding)
 
@@ -344,7 +366,7 @@ final class Surface {
             shown = CoverHighlight(title: highlight.title, rect: local(rect), bold: highlight.bold)
         }
         bar.coverModel.apply(CoverState(
-            theme: theme,
+            theme: bar.theme,
             dimmed: !snapshot.focused,
             open: menusOpen == snapshot.display.id,
             apple: local(cover.apple),
@@ -386,7 +408,7 @@ final class Surface {
             var still = Transaction()
             still.disablesAnimations = !tile.isVisible
             withTransaction(still) {
-                model.apply(HiddenCoverState(theme: theme, dimmed: !snapshot.focused,
+                model.apply(HiddenCoverState(theme: bar.theme, dimmed: !snapshot.focused,
                                              open: revealOpen == display, menus: menus,
                                              handle: run.handle.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY),
                                              pieces: pieces.filter { $0.intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY) }))
@@ -404,21 +426,21 @@ final class Surface {
     /// always there, then the lights (2e) and the music pill, with its title where that fits. Each has
     /// a home it stays in, and returns to when something was in the way.
     private func placeWidgets(on bar: Bar, snapshot: BarSnapshot, cover: MenusCover?, pill: CGRect?, dy: CGFloat, animated: Bool) {
-        var state = LightsState(theme: theme, microphone: lights.microphone, camera: lights.camera)
+        var state = LightsState(theme: bar.theme, microphone: lights.microphone, camera: lights.camera)
         if alwaysShowLights, !state.microphone, !state.camera { (state.microphone, state.camera) = (true, true) }
         let tiles = desktops.isEmpty ? [] : DesktopsWatch.tiles(desktops, on: snapshot.display.id)
         var rects: [CGRect?] = [nil, nil, nil]
-        if let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: theme) {
-            let free = Arrange.freeSpans(snapshot, theme: theme, menusEnd: menusEnd, pill: pill, others: windows.others)
+        if let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: bar.theme) {
+            let free = Arrange.freeSpans(snapshot, theme: bar.theme, menusEnd: menusEnd, pill: pill, others: windows.others)
             let shown = music?.look == .pill ? music : nil
             // Most wanted first.
             let widgets = [state.microphone || state.camera ? [LightsView.width(state)] : [], DesktopStrip.widths(tiles),
                            shown.map { MusicPillView.widths($0.playback.song) } ?? []]
             // Without a cover while there should be one, the menus are still being read.
             let sure = menus.drawn == nil || cover != nil
-            if sure { bar.homes.settle(edge: menusEnd + theme.gap, longer: bar.homes.start == nil ? Self.longerNames(than: cover?.titles.first?.name) : 0) }
+            if sure { bar.homes.settle(edge: menusEnd + bar.theme.gap, longer: bar.homes.start == nil ? Self.longerNames(than: cover?.titles.first?.name) : 0) }
             rects = Arrange.place(widgets: widgets, homes: bar.homes.homes(of: widgets, first: 1), start: bar.homes.start,
-                                  in: free, snapshot: snapshot, theme: theme)
+                                  in: free, snapshot: snapshot, theme: bar.theme)
             if sure { bar.homes.learn(widgets, at: rects, first: 1) }
         }
         if let rect = rects[0] {
@@ -429,7 +451,7 @@ final class Surface {
             bar.widget.hide()
         }
         if let rect = rects[1] {
-            bar.desktopsModel.apply(tiles, theme: theme, width: rect.width)
+            bar.desktopsModel.apply(tiles, theme: bar.theme, width: rect.width)
             bar.desktops.move(to: rect.offsetBy(dx: 0, dy: dy), animated: animated && bar.desktops.isVisible)
             bar.desktops.show()
         } else {

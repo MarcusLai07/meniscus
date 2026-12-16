@@ -17,6 +17,7 @@ enum PillAction {
     /// A palette, by its `id`.
     case theme(String)
     case style(BarStyle)
+    case opacity(Double)
     case appMenus(AppMenus)
     /// Opens YouTube Music, also when its own pill has no room on the bar.
     case music
@@ -73,9 +74,10 @@ struct PillView: View {
             }
             .padding(.horizontal, 4)
             .foregroundStyle(Color(theme.text))
+            .legible(theme)
             .opacity(state.dimmed ? 0.55 : 1)
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .background(Island(theme: theme))
+            .background(Lid(theme: theme))
             .contentShape(Rectangle())
             .contextMenu { BarMenu(theme: theme, menus: state.menus, act: { model.act($0) }) }
         }
@@ -237,7 +239,7 @@ struct NotificationButton: View {
         Button(action: action) {
             Image(systemName: "bell.fill")
                 .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(Color(theme.secondaryText))
+                .foregroundStyle(Color(theme.isClear ? theme.text : theme.secondaryText))
                 .frame(width: 13)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())

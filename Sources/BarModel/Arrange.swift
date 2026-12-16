@@ -103,6 +103,8 @@ public enum Arrange {
             var edge = max(before >= 0 ? items[before].frame.maxX + theme.padding : bar.minX, snapshot.display.itemArea.lowerBound)
             if let menus = snapshot.menus { edge = max(edge, menus.upperBound) }
             lower = min(lower, max(lower - theme.padding, edge))
+            // Whole points, as its window has: the hole in the backdrop must be the same size.
+            (lower, upper) = (lower.rounded(), upper.rounded())
             let rect = CGRect(x: lower, y: bar.minY, width: upper - lower, height: bar.height)
             runs.append(HiddenRun(items: Array(items[index...end]), rect: rect, more: more, quiet: out.contains(items[index].id)))
             index = end + 1

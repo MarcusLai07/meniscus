@@ -33,6 +33,8 @@ struct Stretch: View {
                     end(.trailing)
                 }
             }
+            // The backdrop has a hole here: under the glass, its colour would come out too light.
+            if let fill = theme.barFill { Color(fill) }
         }
     }
 

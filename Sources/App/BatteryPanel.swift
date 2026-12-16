@@ -6,7 +6,7 @@ import Engine
 import SwiftUI
 
 struct BatteryView: View {
-    static let size = CGSize(width: 300, height: 366)
+    static let width: CGFloat = 300
     static let span: TimeInterval = 6 * 3600
 
     var theme: Theme
@@ -39,8 +39,7 @@ struct BatteryView: View {
                     .frame(height: 40)
                 row("thermometer.medium", "Battery temperature", power?.temperature.map { String(format: "%.1f °C", $0) } ?? "–", note: hottest)
                 row("heart.fill", "Battery health", health.map { "\($0)%" } ?? "–", note: power?.cycles.map { "\($0) cycles" })
-                Spacer(minLength: 0)
-                PanelButton(title: "Battery Settings…", theme: theme, action: openSettings)
+                PanelButton(title: "Battery Settings…", theme: theme, action: openSettings).padding(.top, 3)
             }
         }
         .task {

@@ -21,7 +21,8 @@ The widgets have begun with [YouTube Music](docs/MUSIC.md), as a desktop card or
 first round is written and was tried signed out, beside Menubar and on the live bar. The second is
 [Workspaces](docs/WORKSPACES.md): each desktop is a tile with the icons of its apps, and a click goes there.
 It ran on the live bar on 2026-12-16. The third is the [Timeline](docs/TIMELINE.md): today as a ruler down an edge of the
-desktop, with a card for each event; the clock counts down to the next one and has a button to join its call.
+desktop, with a card for each event; the clock counts down to the next one and has a button to join its call. The fourth is
+the [Visualizer](docs/VISUALIZER.md): light on the wallpaper, Aurora or Curtain, that moves to whatever the Mac plays.
 
 ## Goals
 
@@ -77,6 +78,9 @@ swift run menubar-fluid --workspaces [arrows]  # only the desktops' tiles (docs/
                                 #   the bar; `arrows` goes one desktop at a time
 swift run menubar-fluid --workspaces check DIR  # read the desktops once, as counts, and save pictures
                                 #   of the tiles in every theme
+.build/app/menubar-fluid.app/Contents/MacOS/menubar-fluid --visualizer [aurora|curtain]  # only the
+                                #   light on the desktop (docs/VISUALIZER.md), after scripts/app.sh; prints
+                                #   how loud bass, middle and treble are
 swift test                      # the pure model's tests
 swift run observe           # displays, top windows, status items, front app's menus
 swift run observe --attrs   # plus every Accessibility attribute of each item

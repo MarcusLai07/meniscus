@@ -30,6 +30,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private lazy var settings = SettingsWindow(clock: clock)
     private var music: Music?
     private lazy var timeline = DayTimeline(clock: clock)
+    private lazy var visualizer = Visualizer()
     private let desktops = DesktopsWatch()
     /// Pictures of items for the settings window, from its last capture.
     private var settingsPictures: [ItemID: CGImage] = [:]
@@ -68,14 +69,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private var showWorkspaces: Bool { defaults.object(forKey: "workspaces") as? Bool ?? true }
 
-    /// In steps of a twentieth, for a slider that stops at round numbers.
-    private var timelineOpacity: Double {
-        Self.step(defaults.object(forKey: "timelineOpacity") as? Double ?? DayTimelineModel.usualOpacity)
-    }
-
-    private static func step(_ opacity: Double) -> Double { (min(max(opacity, 0), 1) * 20).rounded() / 20 }
-
     private var timelineEdge: TimelineEdge { defaults.string(forKey: "timeline").flatMap(TimelineEdge.init) ?? .left }
+
+    /// Off until the person turns it on, since it hears what every app plays.
+    private var visualizerLook: VisualizerLook { defaults.string(forKey: "visualizer").flatMap(VisualizerLook.init) ?? .off }
 
     private var musicLook: MusicLook { defaults.string(forKey: "musicLook").flatMap(MusicLook.init) ?? .off }
 
@@ -86,6 +83,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         if let index = CommandLine.arguments.firstIndex(of: "--workspaces") {
             return WorkspacesAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--visualizer") {
+            return VisualizerAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
         }
         if let index = CommandLine.arguments.firstIndex(of: "--panels") {
             PanelPictures.save(to: CommandLine.arguments.dropFirst(index + 1).first ?? ".")
@@ -106,7 +106,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let index = CommandLine.arguments.firstIndex(of: "--pictures") { return savePictures(to: CommandLine.arguments.dropFirst(index + 1).first) }
         if CommandLine.arguments.contains("--lights") { return printLights() }
 
-        surface = Surface(theme: defaults.look.theme, clock: clock)
+        surface = Surface(theme: defaults.theme, clock: clock)
         surface.menus = appMenusShown
         surface.wishes = wishes
         // FLUID_LIGHTS=always shows the lights widget with nothing in use, to see where it goes.
@@ -141,8 +141,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         timeline.model.openCalendar = { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app")) }
         timeline.model.openSettings = { [weak self] in self?.openSettings() }
         timeline.model.setEdge = { [weak self] in self?.set(timeline: $0) }
-        timeline.model.setOpacity = { [weak self] in self?.set(timelineOpacity: $0) }
+        timeline.model.setOpacity = { [weak self] opacity in self?.change { $0.opacity = opacity } }
         followTimeline()
+        followVisualizer()
         privacy.onChange = { [weak self] state in self?.surface.update(lights: state) }
         selection.onChange = { [weak self] pid, index in self?.selectionChanged(pid: pid, index: index) }
         // Control-F2 moves the keyboard into the bar and ⇧⌘/ opens Help's search; either way
@@ -223,13 +224,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func readPreferences() {
-        surface.theme = defaults.look.theme
+        surface.theme = defaults.theme
         music?.theme = surface.theme
         music?.look = musicLook
         surface.menus = appMenusShown
         surface.wishes = wishes
         followDesktops()
         followTimeline()
+        followVisualizer()
         gatherer.gather = gatherHidden
         gatherer.update(wishes: wishes)
     }
@@ -243,18 +245,13 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func followTimeline() {
         if timeline.model.theme != surface.theme { timeline.model.theme = surface.theme }
-        if timeline.model.opacity != timelineOpacity { timeline.model.opacity = timelineOpacity }
         timeline.display = defaults.string(forKey: "timelineDisplay")
         timeline.edge = timelineEdge
     }
 
-    /// Called all along a drag of the slider, so only what it changes is brought up to date.
-    private func set(timelineOpacity opacity: Double) {
-        let opacity = Self.step(opacity)
-        guard opacity != timelineOpacity else { return }
-        defaults.set(opacity, forKey: "timelineOpacity")
-        followTimeline()
-        settings.model.state.timelineOpacity = opacity
+    private func followVisualizer() {
+        visualizer.theme = surface.theme
+        visualizer.look = visualizerLook
     }
 
     private func set(timeline edge: TimelineEdge) {
@@ -283,7 +280,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func printPlan() {
         let state = WindowWatch.read()
         displays = Geometry.displays(barWindows: state.bars, previous: [])
-        let theme = defaults.look.theme
+        let theme = defaults.theme
         func short(_ r: CGRect) -> String { "x \(Int(r.minX))–\(Int(r.maxX)) y \(Int(r.minY)) h \(Int(r.height))" }
         print("theme \(theme.name); bar windows \(state.bars.map(short)); Mission Control \(state.missionControl); others' windows on a bar \(state.others.map(short))")
         if let sample = BatteryRecorder.read() { print("battery \(sample.percent)% \(String(format: "%.1f", sample.watts)) W charging \(sample.charging)") }
@@ -414,6 +411,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         music?.stop()
+        visualizer.look = .off
         selection.stop()
         gatherer.stop()
         if letOut != nil || gatherer.expanded != nil { actuator.closeOverflowNow() }
@@ -476,6 +474,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             change { $0.palette = id }
         case let .style(style):
             change { $0.style = style }
+        case let .opacity(opacity):
+            change { $0.opacity = opacity }
         case let .appMenus(choice):
             defaults.set(choice.rawValue, forKey: "appMenus")
             surface.menus = choice
@@ -489,14 +489,18 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Called all along a drag of the opacity slider, so only what it changes is brought up to date.
     private func change(_ edit: (inout Look) -> Void) {
-        var look = defaults.look
+        let before = defaults.look
+        var look = before
         edit(&look)
+        guard look != before else { return }
         defaults.look = look
-        surface.theme = look.theme
-        music?.theme = look.theme
+        surface.theme = defaults.theme
+        music?.theme = surface.theme
         followTimeline()
-        if settings.isOpen { refreshSettings() }
+        followVisualizer()
+        settings.model.state.look = look
     }
 
     /// The panel under the music pill goes when another of our panels opens.
@@ -739,10 +743,14 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.refreshSettings()
         }
         model.setTimeline = { [weak self] in self?.set(timeline: $0) }
-        model.setTimelineOpacity = { [weak self] in self?.set(timelineOpacity: $0) }
         model.setTimelineDisplay = { [weak self] id in
             self?.defaults.set(id, forKey: "timelineDisplay")
             self?.followTimeline()
+            self?.refreshSettings()
+        }
+        model.setVisualizer = { [weak self] look in
+            self?.defaults.set(look.rawValue, forKey: "visualizer")
+            self?.followVisualizer()
             self?.refreshSettings()
         }
         model.allowCapture = { [weak self] in
@@ -788,9 +796,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         settings.model.state = SettingsState(items: rows, menus: appMenusShown, gatherHidden: gatherHidden,
                                              captureAllowed: Capture.allowed, music: musicLook, workspaces: showWorkspaces,
                                              timeline: timelineEdge,
-                                             timelineDisplay: screens.first { $0.id == display }?.id ?? screens.first?.id ?? "", timelineOpacity: timelineOpacity,
-                                             displays: screens,
-                                             look: defaults.look)
+                                             timelineDisplay: screens.first { $0.id == display }?.id ?? screens.first?.id ?? "", displays: screens,
+                                             visualizer: visualizerLook, look: defaults.look)
 
         // Pictures from the focused bar, where positions are read.
         guard capture, let focused = ordered.first(where: \.focused) else { return }

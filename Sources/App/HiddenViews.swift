@@ -40,14 +40,14 @@ struct HiddenCoverView: View {
                 ZStack(alignment: .topLeading) {
                     // Soft where it meets bare bar, not where a piece carries on. It ends under the arrow's
                     // piece: nearer to the icons that show, it would take on the dark behind them.
-                    let end = theme.opaqueBar ? nil : state.pieces.map(\.minX).filter { $0 > 0 }.max().map { $0 + min(theme.radius, 14) }
+                    let end = theme.opaqueBar || theme.isClear ? nil : state.pieces.map(\.minX).filter { $0 > 0 }.max().map { $0 + min(theme.radius, 14) }
                     Stretch(theme: theme, fades: state.pieces.contains { $0.minX < 0 } ? [] : .leading)
                         .frame(width: min(end ?? proxy.size.width, proxy.size.width))
                     // The backdrop's pieces lie under the real icons, so the parts of them that reach in
                     // here are drawn again, at the same place.
                     ForEach(Array(state.pieces.enumerated()), id: \.offset) { _, piece in Island(theme: theme, fill: theme.itemsFill).at(piece) }
                     Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color(state.open ? theme.accent : theme.secondaryText))
+                        .foregroundStyle(Color(state.open ? theme.accent : theme.isClear ? theme.text : theme.secondaryText)).legible(theme)
                         .opacity(state.handle.width == 0 ? 0 : state.dimmed ? 0.55 : 1)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .at(state.handle)

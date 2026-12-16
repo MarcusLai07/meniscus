@@ -28,14 +28,15 @@ enum PanelPictures {
                           ("in", PowerReading(system: 11.2, adapter: .init(watts: 58.6, limit: 70), battery: 46.1, charging: true, temperature: 35.8, cycles: 75), sample(62, charging: true)),
                           ("rest", PowerReading(system: 7.2, adapter: .init(watts: 7.7, limit: 15), battery: 0, charging: false, temperature: 34, cycles: 75), sample(80, plugged: true))]
             for (name, power, latest) in powers where name == "both" || theme.id == "tokyo" {
-                draw(BatteryView(theme: theme, latest: latest, history: history, sample: (power, 100)) {}, BatteryView.size, folder, "battery-\(name)-\(theme.id)")
+                let panel = BatteryView(theme: theme, latest: latest, history: history, sample: (power, 100)) {}
+                draw(panel, DropPanel.size(panel, width: BatteryView.width), folder, "battery-\(name)-\(theme.id)")
             }
             let pills = VStack(spacing: 6) {
                 ForEach([sample(100), sample(55), sample(34), sample(18), sample(72, charging: true), sample(80, plugged: true), sample(100, plugged: true)], id: \.self) { battery in
                     pill(theme, battery).frame(width: 211, height: 24)
                 }
             }
-            draw(pills.padding(8).background(Color(theme.barFill ?? RGBA(0x3A5FA0))), CGSize(width: 227, height: 190), folder, "pill-\(theme.id)")
+            draw(pills.padding(8).background(Color(theme.barFill ?? RGBA(0x3A5FA0))), CGSize(width: 227, height: 220), folder, "pill-\(theme.id)")
         }
         // The Timeline at both edges, with the pointer on a call and away; and the clock counting down.
         for palette in ["synthwave", "tokyo", "classic", "nord"] {
@@ -53,6 +54,14 @@ enum PanelPictures {
                 }
             }
             draw(cues.padding(8).background(Color(theme.barFill ?? RGBA(0x3A5FA0))), CGSize(width: 227, height: 100), folder, "cue-\(palette)")
+        }
+        // The Visualizer on a dark and a pale wallpaper, with a loud beat, soft treble and nothing.
+        let dark = [RGBA(0x1B2A5E), RGBA(0x4A74C8)], pale = [RGBA(0xF1ECE2), RGBA(0xBFD2E6)]
+        for look in [VisualizerLook.aurora, .curtain] {
+            light(look, sound(-1.2, -0.07), dark, folder, "light-\(look)-loud-dark")
+            light(look, sound(-1.2, -0.07), pale, folder, "light-\(look)-loud-pale")
+            light(look, sound(-5.2, 0.055), dark, folder, "light-\(look)-soft-dark")
+            light(look, nil, dark, folder, "light-\(look)-rest-dark")
         }
         for style in BarStyle.allCases {
             draw(VStack(spacing: 5) { ForEach(Palette.all) { BarPreview(theme: Theme($0, style: style)) } }.padding(6), CGSize(width: 420, height: 35 * Palette.all.count + 7), folder, "style-\(style)")
@@ -114,10 +123,29 @@ enum PanelPictures {
         .frame(width: 508, height: 30).clipped()
     }
 
+    /// Made-up loudness, so many tens at the bass and so many more with each band.
+    private static func sound(_ bass: Double, _ slope: Double) -> [Double] {
+        (0 ..< Spectrum.count).map { band in
+            let at = Double(band), uneven = 0.35 * (1 + sin(at * 1.7))
+            return pow(10, bass + slope * at - uneven)
+        }
+    }
+
+    private static func light(_ look: VisualizerLook, _ powers: [Double]?, _ wall: [RGBA], _ folder: URL, _ name: String) {
+        var moment = VisualizerMoment(look: look, time: 41, glow: Theme.named("synthwave").glow)
+        for _ in 0 ..< 60 { moment.spectrum.take(powers, after: 1 / 30) }
+        let size = CGSize(width: 1470, height: 956), height = look == .curtain ? 344 : size.height
+        guard let picture = VisualizerPainter.shared?.picture(moment, CGSize(width: size.width, height: height)) else { return }
+        draw(ZStack(alignment: .top) {
+            LinearGradient(colors: wall.map { Color($0) }, startPoint: .top, endPoint: .bottom)
+            Image(decorative: picture, scale: 1).padding(.top, look == .curtain ? 33 : 0)
+        }, size, folder, name)
+    }
+
     private static func timeline(_ theme: Theme, _ edge: TimelineEdge, _ now: Date, _ folder: URL, _ name: String) {
         let clock = ClockModel(access: .allowed, sample: AgendaEvent.samples(now)), model = DayTimelineModel(), height: CGFloat = 820
         // Glass isn't drawn off screen.
-        (model.theme, model.edge, model.opacity) = (theme, edge, 1)
+        (model.theme, model.edge) = (theme, edge)
         let (top, ruler, events) = DayRulerView.read(clock, now: now, height: height)
         let call = ruler.blocks(events).first { $0.event.link != nil && $0.event.start > now }!
         model.pointer = (call.top + call.bottom) / 2
@@ -138,6 +166,9 @@ enum PanelPictures {
 
     private static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
         let view = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
+        // What doesn't fit loses its edges.
+        let least = NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: size.width, height: 0)).height
+        if least > size.height + 0.5 { print("\(name) needs \(least) of height and gets \(size.height)") }
         view.sizingOptions = []
         view.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)

@@ -9,10 +9,10 @@ became part of the clock. New code and a new look; Menubar's Timeline was only a
 
 - Today from top to bottom, between the menu bar and the Dock, on the desktop: above its icons, below every window.
 - It covers 8 to 20 o'clock, and more when an event or now is earlier or later, but never another day.
-- It is clear glass with the theme's colour over it, so the desktop shows through. How much colour is a slider in Settings,
-  or a few steps in its right-click menu: from none to solid, where there is no glass either (`timelineOpacity`, 0 to 1,
-  kept in twentieths). It starts at two fifths, where the hours still read on a pale desktop. The clearer it is, the darker
-  the shadow behind the hours and marks. macOS's Reduce transparency makes it solid whatever is set.
+- It is clear glass with the theme's colour over it, so the desktop shows through. How much colour is the opacity of the
+  whole look (`opacity`, 0 to 1 in twentieths): a slider in Settings › Look, or a few steps in its right-click menu. At 1
+  there is no glass either. The clearer it is, the stronger the shadow behind the hours and marks. macOS's Reduce
+  transparency makes it solid whatever is set.
 - A mark at every quarter of an hour, the hour's number beside the long ones, and a line for now, moved each minute. Hours
   that are over are dimmer.
 - An event is a bar in its calendar's colour. Those at the same time share the width. One that is on glows, one that is over

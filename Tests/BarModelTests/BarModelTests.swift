@@ -953,6 +953,31 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         }
     }
 
+    @Test func opacityReachesEveryPieceOnce() {
+        for style in BarStyle.allCases {
+            let solid = Theme(.named("synthwave"), style: style), clear = Theme(.named("synthwave"), style: style, opacity: 0.4)
+            #expect(solid.tint(solid.pillFill) == solid.pillFill && !solid.isClear && solid.shade.alpha == 0)
+            #expect(!clear.opaqueBar && clear.barFill?.alpha == solid.barFill.map { _ in 0.4 })
+            // A piece of the bar's own colour would show twice as strong on it.
+            #expect(clear.tint(clear.pillFill).alpha == ([.outline, .flat].contains(style) ? 0 : 0.4), "\(style)")
+            #expect(clear.shade.alpha > 0.5)
+            // On a bar macOS has filled, the pieces over it stay and what is behind the items goes.
+            let filled = clear.withoutBackdrop
+            #expect(filled.barFill == nil && filled.itemsFill == nil && filled.menusFill == clear.menusFill)
+            #expect(filled.tint(filled.pillFill).alpha == 0.4)
+        }
+    }
+
+    @Test func opacityStopsAtRoundNumbers() {
+        #expect(Look(opacity: 0.4234).opacity == 0.4)
+        var look = Look()
+        #expect(look.opacity == 1)
+        look.opacity = 7
+        #expect(look.opacity == 1)
+        look.opacity = 0.049
+        #expect(look.opacity == 0.05)
+    }
+
     @Test func twoColoursMakeAWholePalette() {
         let dark = Look(palette: "custom", style: .solid, base: RGBA(0x101828), accent: RGBA(0xFF0000)).theme
         #expect(dark.barFill == RGBA(0x101828) && dark.text.luminance > 0.8)
@@ -995,5 +1020,58 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         let old = #"{"time":0,"percent":80,"watts":7.2,"charging":false,"pluggedIn":true}"#
         let sample = try JSONDecoder().decode(BatterySample.self, from: Data(old.utf8))
         #expect(sample.temperature == nil && sample.percent == 80)
+    }
+}
+
+@Suite struct SpectrumTests {
+    private func played(_ powers: [Double]?, for seconds: Double, from start: Spectrum = Spectrum()) -> Spectrum {
+        var spectrum = start
+        for _ in 0 ..< Int(seconds * 30) { spectrum.take(powers, after: 1.0 / 30) }
+        return spectrum
+    }
+
+    @Test func everyBandHasStepsOfItsOwn() {
+        for rate in [16000.0, 44100, 48000, 96000] {
+            let steps = Spectrum.steps(rate: rate, size: 2048)
+            #expect(steps.count == Spectrum.count)
+            #expect(steps.allSatisfy { !$0.isEmpty && $0.lowerBound >= 1 && $0.upperBound <= 1024 }, "\(rate)")
+            #expect(zip(steps, steps.dropFirst()).allSatisfy { $0.lowerBound <= $1.lowerBound })
+        }
+    }
+
+    @Test func quietMusicFillsItLikeLoudMusic() {
+        let loud = (0 ..< Spectrum.count).map { pow(10, -1 - Double($0) * 0.05) }, quiet = loud.map { $0 / 1000 }
+        let one = played(loud, for: 3), other = played(quiet, for: 3)
+        #expect(one.thirds[0] > 0.6 && one.presence > 0.95)
+        #expect(zip(one.bands, other.bands).allSatisfy { abs($0 - $1) < 0.02 })
+        #expect((one.bands + one.thirds).allSatisfy { (0 ... 1).contains($0) })
+    }
+
+    @Test func restsWhenNothingIsHeard() {
+        #expect(Spectrum().isResting)
+        // A hiss far below any music, and a tap that gives only zeros.
+        #expect(played([Double](repeating: 1e-9, count: Spectrum.count), for: 5).isResting)
+        let music = played([Double](repeating: 0.01, count: Spectrum.count), for: 2)
+        #expect(!music.isResting)
+        #expect(!played([Double](repeating: 0, count: Spectrum.count), for: 1, from: music).isResting)
+        #expect(played(nil, for: 10, from: music).isResting)
+    }
+
+    @Test func aBeatJumpsAndFallsOff() {
+        let soft = (0 ..< Spectrum.count).map { $0 < 8 ? 1e-5 : 1e-2 }, kick = (0 ..< Spectrum.count).map { _ in 1e-2 }
+        var spectrum = played(soft, for: 3)
+        #expect(spectrum.beat < 0.1)
+        spectrum = played(kick, for: 0.1, from: spectrum)
+        #expect(spectrum.beat > 0.4)
+        #expect(played(kick, for: 2, from: spectrum).beat < 0.1)
+    }
+
+    /// After the Mac slept, or with a clock set back.
+    @Test func anOddPauseChangesNothingMuch() {
+        var spectrum = played([Double](repeating: 0.01, count: Spectrum.count), for: 2)
+        let before = spectrum
+        spectrum.take([Double](repeating: 0.01, count: Spectrum.count), after: -40)
+        spectrum.take([Double](repeating: 0.01, count: Spectrum.count), after: 9000)
+        #expect(zip(before.bands, spectrum.bands).allSatisfy { abs($0 - $1) < 0.02 })
     }
 }

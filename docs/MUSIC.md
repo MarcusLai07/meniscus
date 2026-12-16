@@ -86,8 +86,8 @@ opens a panel; by itself it doesn't load the site.
 - **The equalizer** has ten bands and five presets. WebKit lets no page shape streamed sound, so the app takes the
   sound of its own player with a Core Audio tap ([research/013](../research/013-shaping-the-sound.md)). macOS asks
   once, for "System Audio Recording". Nothing but our own helper is tapped, and nothing is kept.
-- It is only active while music plays and a band is off the middle. **macOS shows its purple recording dot then.** That is
-  the person's privacy signal and stays.
+- It is only active while music plays and a band is off the middle. macOS most likely shows no recording
+  dot for it: one was seen here at first, but a screenshot lights it too ([research/018](../research/018-hearing-the-mac.md)).
 - If macOS says no, or the output can't be used, the music plays as it is and the panel says so.
 - **It needs the packed app** (`scripts/app.sh`). Started from a terminal, the player's sound and permissions
   count as the terminal's, which is why a sound controller didn't list it. It lists the packed app (Marcus, 2026-12-16). The packed app has a web

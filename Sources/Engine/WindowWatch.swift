@@ -15,6 +15,9 @@ public struct WindowState: Equatable {
     /// Windows other apps float over a bar, such as a now-playing island (seen live
     /// 2026-12-15 at layer 26). Widgets stay clear of them, and our covers sit below them.
     public var others: [CGRect] = []
+    /// Left edges of the bars with an ordinary window behind them. macOS then gives its bar a solid
+    /// background, which hides what we draw behind the real items (research 017).
+    public var backed: Set<CGFloat> = []
 
     public init(bars: [CGRect] = [], missionControl: Bool = false, menuOwners: Set<pid_t> = []) {
         self.bars = bars
@@ -106,7 +109,7 @@ public final class WindowWatch {
         let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]]) ?? []
         var state = WindowState()
-        var floating: [CGRect] = []
+        var floating: [CGRect] = [], ordinary: [CGRect] = []
         let own = ProcessInfo.processInfo.processIdentifier
         for window in list {
             let owner = window[kCGWindowOwnerName as String] as? String ?? ""
@@ -119,6 +122,8 @@ public final class WindowWatch {
             } else if owner == "WindowManager", layer == 19 || name == "ExposeShieldWindow",
                       bounds.width >= 300, bounds.height >= 300 {
                 state.missionControl = true
+            } else if layer == 0, bounds.width >= 40, window[kCGWindowAlpha as String] as? Double ?? 1 > 0 {
+                ordinary.append(bounds)
             } else if layer == 101, let pid = window[kCGWindowOwnerPID as String] as? pid_t {
                 state.menuOwners.insert(pid)
             } else if layer > 24, layer < 101, owner != "Window Server",
@@ -133,6 +138,7 @@ public final class WindowWatch {
         state.others = floating.filter { window in
             state.bars.contains { $0.intersection(window).height > $0.height / 2 && window.width < $0.width / 2 }
         }.sorted { $0.minX < $1.minX }
+        state.backed = Set(state.bars.filter { bar in ordinary.contains { $0.intersection(bar).height >= 4 } }.map(\.minX))
         state.bars.sort { $0.minX < $1.minX }
         return state
     }

@@ -155,16 +155,23 @@ public struct Look: Hashable, Sendable {
     public var style: BarStyle?
     public var base: RGBA
     public var accent: RGBA
+    /// How solid the bar's pieces and the Timeline are: 0 lets all of what is behind them through, 1 nothing.
+    public var opacity: Double { didSet { opacity = Self.step(opacity) } }
 
-    public init(palette: String = "classic", style: BarStyle? = nil, base: RGBA = RGBA(0x17132A), accent: RGBA = RGBA(0xFF5CAA)) {
+    public init(palette: String = "classic", style: BarStyle? = nil, base: RGBA = RGBA(0x17132A), accent: RGBA = RGBA(0xFF5CAA),
+                opacity: Double = 1) {
         self.palette = palette
         self.style = style
         self.base = base
         self.accent = accent
+        self.opacity = Self.step(opacity)
     }
 
+    /// In steps of a twentieth, for a slider that stops at round numbers.
+    private static func step(_ opacity: Double) -> Double { (min(max(opacity, 0), 1) * 20).rounded() / 20 }
+
     public var colours: Palette { palette == "custom" ? Palette(base: base, accent: accent) : .named(palette) }
-    public var theme: Theme { Theme(colours, style: style) }
+    public var theme: Theme { Theme(colours, style: style, opacity: opacity) }
 }
 
 public struct Theme: Hashable, Sendable, Identifiable {
@@ -177,9 +184,11 @@ public struct Theme: Hashable, Sendable, Identifiable {
     public var menusFill: RGBA?
     /// Shapes behind each group of real items; nil draws none.
     public var itemsFill: RGBA?
-    /// The status pill and the widgets. Always opaque: the pill hides Battery, Control Center and
-    /// Clock.
+    /// The status pill and the widgets.
     public var pillFill: RGBA
+    /// How solid the pieces and the bar's fill are. Pieces that hide something, as the pill hides Battery,
+    /// Control Center and Clock, get glass behind them that does it when this is less than one.
+    public var opacity: Double
     /// The line around every piece: none, one colour, or several for a glow that runs through them.
     public var edge: [RGBA]
     public var text: RGBA
@@ -198,13 +207,14 @@ public struct Theme: Hashable, Sendable, Identifiable {
     /// The smallest gap between two shapes.
     public var gap: CGFloat = 4
 
-    public init(_ palette: Palette, style chosen: BarStyle? = nil) {
+    public init(_ palette: Palette, style chosen: BarStyle? = nil, opacity: Double = 1) {
         let style = chosen ?? palette.style
         id = palette.id
         name = palette.name
         self.style = style
         let piece = style == .solid ? palette.raised : palette.base
-        barFill = [.islands, .neon].contains(style) ? nil : palette.base
+        self.opacity = opacity
+        barFill = [.islands, .neon].contains(style) ? nil : palette.base.faded(opacity)
         menusFill = style == .flat ? nil : piece
         itemsFill = menusFill
         pillFill = piece
@@ -240,6 +250,23 @@ public struct Theme: Hashable, Sendable, Identifiable {
     /// True when the theme fills the bar with an opaque colour. The cover over the app menus
     /// is then plain bar; otherwise it is a pill like the status pill.
     public var opaqueBar: Bool { (barFill?.alpha ?? 0) >= 1 }
+
+    /// On a bar that macOS has filled itself: nothing behind the real items would show.
+    public var withoutBackdrop: Theme {
+        var theme = self
+        (theme.barFill, theme.itemsFill) = (nil, nil)
+        return theme
+    }
+
+    /// The desktop shows through the pieces.
+    public var isClear: Bool { opacity < 1 }
+
+    /// What a piece on the bar is filled with. On a see-through bar of the same colour that is nothing: the
+    /// bar is already there.
+    public func tint(_ fill: RGBA) -> RGBA { fill.faded(isClear && barFill?.faded(1) == fill ? 0 : opacity) }
+
+    /// Behind text and marks on a see-through piece, so that they read on any desktop: the clearer, the stronger.
+    public var shade: RGBA { panelFill.faded(isClear ? 0.9 - 0.6 * opacity : 0) }
 
     /// Text on the accent colour: black or white, whichever reads better.
     public var onAccent: RGBA { accent.ink }

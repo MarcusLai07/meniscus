@@ -45,8 +45,8 @@ struct SettingsState: Equatable {
     var timeline = TimelineEdge.left
     /// The display the timeline is on, by UUID, and those that are connected.
     var timelineDisplay = ""
-    var timelineOpacity = DayTimelineModel.usualOpacity
     var displays: [DisplayChoice] = []
+    var visualizer = VisualizerLook.off
     var look = Look()
 }
 
@@ -62,7 +62,7 @@ final class SettingsModel: ObservableObject {
     var setWorkspaces: (Bool) -> Void = { _ in }
     var setTimeline: (TimelineEdge) -> Void = { _ in }
     var setTimelineDisplay: (String) -> Void = { _ in }
-    var setTimelineOpacity: (Double) -> Void = { _ in }
+    var setVisualizer: (VisualizerLook) -> Void = { _ in }
     var setLook: (Look) -> Void = { _ in }
     var allowCapture: () -> Void = {}
 }
@@ -72,7 +72,6 @@ struct SettingsView: View {
 
     @ObservedObject var model: SettingsModel
     @ObservedObject var clock: ClockModel
-    @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
         VStack(spacing: 0) {
@@ -126,23 +125,25 @@ struct SettingsView: View {
                         ForEach(model.state.displays) { Text($0.name).tag($0.id) }
                     }
                 }
-                if model.state.timeline != .off {
-                    LabeledContent("Opacity") {
-                        HStack {
-                            Slider(value: Binding(get: { model.state.timelineOpacity }, set: model.setTimelineOpacity), in: 0...1)
-                                .labelsHidden().frame(width: 170).accessibilityLabel("Opacity")
-                            Text((solid ? 1 : model.state.timelineOpacity).formatted(.percent.precision(.fractionLength(0))))
-                                .monospacedDigit().foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
-                        }
-                    }
-                    .disabled(solid)
-                }
             } header: {
                 Text("Timeline")
             } footer: {
                 Text("Today’s hours down an edge of the desktop, with your events and a line for now. Point at an event to see "
-                    + "what it is and join its call. It shows the calendars you choose under Clock."
-                    + (solid ? " It stays solid while Reduce transparency is on in System Settings." : ""))
+                    + "what it is and join its call. It shows the calendars you choose under Clock.")
+                    .footnote()
+            }
+            Section {
+                Picker("Light on the desktop", selection: Binding(get: { model.state.visualizer }, set: model.setVisualizer)) {
+                    Text("Off").tag(VisualizerLook.off)
+                    Text("Aurora").tag(VisualizerLook.aurora)
+                    Text("Curtain").tag(VisualizerLook.curtain)
+                }
+            } header: {
+                Text("Visualizer")
+            } footer: {
+                Text("Moves to whatever your Mac plays, behind your windows. Aurora fills the desktop; Curtain hangs from the menu bar. "
+                    + "macOS asks once for System Audio Recording, and shows no dot for it. It listens only while something plays "
+                    + "and the light is in view, and keeps nothing.")
                     .footnote()
             }
         }
@@ -154,6 +155,8 @@ struct SettingsView: View {
 
 private struct LookPage: View {
     @ObservedObject var model: SettingsModel
+    /// System Settings › Accessibility › Reduce transparency.
+    @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
         let look = model.state.look
@@ -172,14 +175,29 @@ private struct LookPage: View {
                     + "to suit your wallpaper, so choose a background they read on.")
                     .footnote()
             }
-            Section("Style") {
+            Section {
                 Picker("Style", selection: Binding(get: { look.theme.style }, set: { style in change { $0.style = style } })) {
                     ForEach(BarStyle.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden()
+                LabeledContent("Opacity") {
+                    HStack {
+                        Slider(value: Binding(get: { solid ? 1 : look.opacity }, set: { opacity in change { $0.opacity = opacity } }), in: 0 ... 1)
+                            .labelsHidden().frame(width: 190).accessibilityLabel("Opacity")
+                        Text((solid ? 1 : look.opacity).formatted(.percent.precision(.fractionLength(0))))
+                            .monospacedDigit().foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
+                    }
+                }
+                .disabled(solid)
                 Picker("App menus", selection: Binding(get: { model.state.menus }, set: model.setMenus)) {
                     ForEach(AppMenus.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
+            } header: {
+                Text("Style")
+            } footer: {
+                Text(solid ? "Everything stays solid while Reduce transparency is on in System Settings."
+                    : "Opacity is for the bar and the Timeline. The panels that open from the bar stay solid.")
+                    .footnote()
             }
         }
         .formStyle(.grouped)

@@ -189,6 +189,11 @@ Surface builds the bar from **small tiles, not one full-width window**, so gaps 
 real bar and "never lose an item" has a natural fallback: wherever we have not drawn
 something trustworthy, the real item shows.
 
+**See-through** ([research/017](../research/017-see-through-bar.md)): the look's opacity, 0 to 1, goes for every piece. A cover
+must still hide what is under it, so it has macOS's glass behind its colour, and the backdrop has a hole of the cover's size. When
+an ordinary window is behind the bar, macOS fills its own bar, which hides the backdrop; then nothing is drawn behind the real items,
+so the arrow beside them doesn't look cut off.
+
 Surface also owns three housekeeping rules from the experiments:
 
 - **Re-place on `NSWindow.didChangeScreenNotification`.** Every Space change moves all

@@ -88,7 +88,7 @@ public final class SoundShaper {
             if rig.renderer.heard { takeOver(rig) } else if waited > 60 { fail(.unheard) }
         } else if let helper = Self.helper(), rig.helper != helper {
             restart()
-        } else if Self.read(rig.device, kAudioDevicePropertyNominalSampleRate, 0.0) != rig.renderer.rate {
+        } else if HAL.read(rig.device, kAudioDevicePropertyNominalSampleRate, 0.0) != rig.renderer.rate {
             // The same speakers at another rate, as when a headset turns its microphone on.
             restart()
         } else {
@@ -156,7 +156,7 @@ public final class SoundShaper {
     private func watchOutput() {
         guard !watchesOutput else { return }
         watchesOutput = true
-        var address = Self.address(kAudioHardwarePropertyDefaultOutputDevice)
+        var address = HAL.address(kAudioHardwarePropertyDefaultOutputDevice)
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { [weak self] _, _ in self?.restart() }
     }
 
@@ -175,23 +175,8 @@ public final class SoundShaper {
             description.name = "menubar-fluid equalizer"
             description.isPrivate = true
             description.muteBehavior = .unmuted
-            let output = read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(kAudioObjectUnknown))
-            let name = read(output, kAudioDevicePropertyDeviceUID, "" as CFString) as String
-            var tap = AudioObjectID(kAudioObjectUnknown), device = AudioObjectID(kAudioObjectUnknown)
-            guard !name.isEmpty, AudioHardwareCreateProcessTap(description, &tap) == noErr else { return nil }
-            // One device made of the output and the tap, so both run on the same clock.
-            let parts: [String: Any] = [
-                kAudioAggregateDeviceNameKey: "menubar-fluid equalizer", kAudioAggregateDeviceUIDKey: UUID().uuidString,
-                kAudioAggregateDeviceMainSubDeviceKey: name, kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false,
-                kAudioAggregateDeviceTapAutoStartKey: true,
-                kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: name]],
-                kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString, kAudioSubTapDriftCompensationKey: true]],
-            ]
-            guard AudioHardwareCreateAggregateDevice(parts as CFDictionary, &device) == noErr else {
-                AudioHardwareDestroyProcessTap(tap)
-                return nil
-            }
-            let rate = read(device, kAudioDevicePropertyNominalSampleRate, 0.0)
+            guard let (tap, device) = HAL.join(description, name: "menubar-fluid equalizer") else { return nil }
+            let rate = HAL.read(device, kAudioDevicePropertyNominalSampleRate, 0.0)
             guard rate > 0, let renderer = Renderer(rate: rate, filters: equalizer.filters(rate: rate), silent: silent) else {
                 AudioHardwareDestroyAggregateDevice(device)
                 AudioHardwareDestroyProcessTap(tap)
@@ -212,7 +197,7 @@ public final class SoundShaper {
 
         func takeOver() -> Bool {
             description.muteBehavior = .mutedWhenTapped
-            var address = address(kAudioTapPropertyDescription), value = description
+            var address = HAL.address(kAudioTapPropertyDescription), value = description
             let status = withUnsafePointer(to: &value) {
                 AudioObjectSetPropertyData(tap, &address, 0, nil, UInt32(MemoryLayout<CATapDescription>.size), $0)
             }
@@ -247,28 +232,12 @@ public final class SoundShaper {
         .map { unsafeBitCast($0, to: AnswersFor.self) }
 
     private static func helper() -> AudioObjectID? {
-        var address = address(kAudioHardwarePropertyProcessObjectList), size: UInt32 = 0
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        guard let ourHelperTest, AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return nil }
-        var all = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &all) == noErr else { return nil }
-        let ours = all.filter {
-            let pid = read($0, kAudioProcessPropertyPID, pid_t(0))
+        guard let ourHelperTest else { return nil }
+        let ours = HAL.processes().filter {
+            let pid = HAL.read($0, kAudioProcessPropertyPID, pid_t(0))
             return pid != getpid() && pid > 0 && ourHelperTest(pid) == getpid()
         }
-        return ours.first { read($0, kAudioProcessPropertyIsRunningOutput, UInt32(0)) != 0 } ?? ours.first
-    }
-
-    private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
-        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-    }
-
-    private static func read<Value>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ fallback: Value) -> Value {
-        var address = address(selector), size = UInt32(MemoryLayout<Value>.size)
-        let room = UnsafeMutablePointer<Value>.allocate(capacity: 1)
-        room.initialize(to: fallback)
-        defer { room.deinitialize(count: 1); room.deallocate() }
-        return AudioObjectGetPropertyData(object, &address, 0, nil, &size, room) == noErr ? room.pointee : fallback
+        return ours.first { HAL.read($0, kAudioProcessPropertyIsRunningOutput, UInt32(0)) != 0 } ?? ours.first
     }
 }
 

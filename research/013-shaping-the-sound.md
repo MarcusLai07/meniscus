@@ -16,7 +16,7 @@ fiftieth of the loudness or less.
 | First time that tap is set up | The call doesn't return until the person has answered: 62 s here, with the app standing still. It needs a thread of its own. |
 | A new build, signed the same way | Still allowed |
 | Every band at -12 dB; the lower six; nearly flat | -15.9 dB, -5.1 dB and 0.0 dB on the loudest sample |
-| The bar while the tap is read | macOS's purple recording dot beside the clock. It wasn't there before. |
+| The bar while the tap is read | macOS's purple recording dot beside the clock. It wasn't there before. **Later:** most likely lit by the screenshots themselves ([018](018-hearing-the-mac.md)). |
 | Core Audio's list while the equalizer works | `menubar-fluid` itself plays too |
 | The sound controller that didn't list the player before, with the packed app playing | Lists it |
 

@@ -60,7 +60,11 @@ public final class PrivacyWatch {
     // MARK: On the queue
 
     private func reread() {
-        let microphones = Self.audioDeviceIDs().filter(Self.hasInput)
+        // Not devices joined from others: one that holds a microphone runs it too, and it counts by itself. Ours, which hear
+        // what the Mac plays, lit this light with no microphone in use (seen live 2026-12-16).
+        let microphones = Self.audioDeviceIDs().filter {
+            Self.hasInput($0) && HAL.read($0, kAudioDevicePropertyTransportType, UInt32(0)) != kAudioDeviceTransportTypeAggregate
+        }
         let cameras = Self.cameraDeviceIDs()
         listen(audio: microphones, cameras: cameras)
         let next = State(microphone: microphones.contains { Self.audioRunning($0) },
