@@ -47,7 +47,8 @@ public struct HiddenRun: Hashable, Sendable {
     /// macOS's own « beside them, for what has no room on the bar: under the cover too, so that there is
     /// one arrow. The reveal bar has a button for it.
     public var more: Item?
-    /// Without an arrow of its own: the icons macOS lets out while the reveal bar lists them.
+    /// Without an arrow of its own: the icons macOS lets out while the reveal bar lists them, and what is
+    /// left of an icon that is out from under its cover, as the arrow stays where it was.
     public var quiet: Bool
 
     public init(items: [Item], rect: CGRect, more: Item? = nil, quiet: Bool = false) {
@@ -103,10 +104,14 @@ public enum Arrange {
             var edge = max(before >= 0 ? items[before].frame.maxX + theme.padding : bar.minX, snapshot.display.itemArea.lowerBound)
             if let menus = snapshot.menus { edge = max(edge, menus.upperBound) }
             lower = min(lower, max(lower - theme.padding, edge))
+            var next = end + 1
+            func joins() -> Bool { next < items.count && items[next].frame.minX - items[next - 1].frame.maxX <= Plan.groupGap }
+            while joins(), uncovered.contains(items[next].id) { next += 1 }
+            let parted = next > end + 1 && joins() && wishes.isHidden(items[next])
             // Whole points, as its window has: the hole in the backdrop must be the same size.
             (lower, upper) = (lower.rounded(), upper.rounded())
             let rect = CGRect(x: lower, y: bar.minY, width: upper - lower, height: bar.height)
-            runs.append(HiddenRun(items: Array(items[index...end]), rect: rect, more: more, quiet: out.contains(items[index].id)))
+            runs.append(HiddenRun(items: Array(items[index...end]), rect: rect, more: more, quiet: parted || out.contains(items[index].id)))
             index = end + 1
         }
         if let letOut, let notch = snapshot.display.notch, out.isDisjoint(with: uncovered) {
@@ -257,6 +262,26 @@ public enum Arrange {
         }
     }
 
+    /// What is remembered of one display's bar. All of it is in coordinates that span every display, so none
+    /// of it holds once this one has moved, as the built-in one does when another is plugged in: its widgets
+    /// then belonged far to the right of it (seen live 2026-12-17).
+    public struct Memory: Equatable, Sendable {
+        public var homes = Homes()
+        /// Where the longest menus seen here ended.
+        public private(set) var reach: CGFloat = -.infinity
+        private var display: CGRect?
+
+        public init() {}
+
+        public mutating func follow(_ display: CGRect) {
+            guard display != self.display else { return }
+            self = Memory()
+            self.display = display
+        }
+
+        public mutating func saw(menusTo end: CGFloat) { reach = max(reach, end) }
+    }
+
     /// Where the menus end for widgets: after the "⋯" button when the menus are covered, since
     /// widgets may sit on the rest of the cover, and after the titles when they show. Nil when this bar's menus or items aren't all known, or the menus are only
     /// guessed from another display's bar: a widget there could sit on them.
@@ -265,6 +290,15 @@ public enum Arrange {
         if let button = cover?.button { return button.maxX }
         guard snapshot.menusSource == .read else { return nil }
         return snapshot.menus.map { $0.upperBound + theme.padding }
+    }
+
+    /// Where a click on something real lands: under the pointer if that is on it or almost, so that the pointer
+    /// doesn't jump, else in its middle.
+    public static func clickPoint(on target: CGRect, pointer: CGPoint) -> CGPoint {
+        let middle = CGPoint(x: target.midX, y: target.midY), safe = target.insetBy(dx: 2, dy: 2)
+        guard safe.width > 0, safe.height > 0 else { return middle }
+        let near = CGPoint(x: pointer.x.clamped(to: safe.minX ... safe.maxX), y: pointer.y.clamped(to: safe.minY ... safe.maxY))
+        return hypot(near.x - pointer.x, near.y - pointer.y) <= 8 ? near : middle
     }
 
     /// The far right, where the recording dot draws above everything (4.1).

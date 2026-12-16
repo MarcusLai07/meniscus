@@ -91,6 +91,26 @@ final class DropPanel {
     }
 }
 
+/// What every panel under the bar is drawn on.
+struct PanelBack: View {
+    var theme: Theme
+    /// How thick the edge's light on the inside is.
+    var glow: CGFloat = 5
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous), sweep = Neon.sweep(theme)
+        ZStack {
+            shape.fill(Color(theme.panelFill))
+            shape.fill(RadialGradient(colors: [Color(theme.glow[0]).opacity(0.2), .clear], center: .topLeading, startRadius: 0, endRadius: 260))
+            shape.fill(RadialGradient(colors: [Color(theme.glow[2]).opacity(0.18), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 300))
+            // The edge, and its light on the inside.
+            shape.strokeBorder(sweep, lineWidth: glow).blur(radius: glow + 2).opacity(0.75)
+            shape.strokeBorder(sweep, lineWidth: 1.2)
+        }
+        .clipShape(shape)
+    }
+}
+
 struct PanelChrome<Content: View>: View {
     var theme: Theme
     @ViewBuilder var content: Content
@@ -100,18 +120,7 @@ struct PanelChrome<Content: View>: View {
             .padding(14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .foregroundStyle(Color(theme.text))
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 14, style: .continuous), sweep = Neon.sweep(theme)
-                ZStack {
-                    shape.fill(Color(theme.panelFill))
-                    shape.fill(RadialGradient(colors: [Color(theme.glow[0]).opacity(0.2), .clear], center: .topLeading, startRadius: 0, endRadius: 260))
-                    shape.fill(RadialGradient(colors: [Color(theme.glow[2]).opacity(0.18), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 300))
-                    // The edge, and its light on the inside.
-                    shape.strokeBorder(sweep, lineWidth: 5).blur(radius: 7).opacity(0.75)
-                    shape.strokeBorder(sweep, lineWidth: 1.2)
-                }
-                .clipShape(shape)
-            }
+            .background(PanelBack(theme: theme))
     }
 }
 

@@ -101,7 +101,7 @@ public enum Plan {
     ///
     /// `reach` is how far the longest menus seen on this bar went: the glass goes on to there, so that
     /// another app's longer menus don't show for the moment before they are read.
-    public static func menusCover(_ snapshot: BarSnapshot, theme: Theme, showing count: Int = 2, reach: CGFloat = 0) -> MenusCover? {
+    public static func menusCover(_ snapshot: BarSnapshot, theme: Theme, showing count: Int = 2, reach: CGFloat = -.infinity) -> MenusCover? {
         guard let app = snapshot.appMenus, let source = snapshot.menusSource, let apple = appleSpan(snapshot) else { return nil }
         let display = snapshot.display
         let bar = display.barRect
@@ -114,7 +114,7 @@ public enum Plan {
         var upper = free
         if !theme.opaqueBar || !snapshot.itemsComplete {
             guard source == .read else { return nil }
-            upper = min(max(app.upperBound + theme.padding, snapshot.itemsComplete ? reach : 0), free)
+            upper = min(max(app.upperBound + theme.padding, snapshot.itemsComplete ? reach : -.infinity), free)
         }
         upper = upper.rounded(.down)
         guard upper - lower >= menusButtonWidth else { return nil }

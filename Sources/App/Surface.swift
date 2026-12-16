@@ -70,7 +70,7 @@ final class Surface {
     var menus = AppMenus.first {
         didSet {
             guard menus != oldValue else { return }
-            for bar in bars.values { bar.homes = .init() }
+            for bar in bars.values { bar.memory.homes = .init() }
             layout(animated: true)
         }
     }
@@ -79,7 +79,7 @@ final class Surface {
         didSet {
             guard theme != oldValue else { return }
             panel.close()
-            for bar in bars.values { bar.homes = .init() }
+            for bar in bars.values { bar.memory.homes = .init() }
             layout(animated: true)
         }
     }
@@ -103,9 +103,7 @@ final class Surface {
         let desktopsModel = WorkspacesModel()
         let music = Tile(level: 26, clickThrough: false)
         var musicFrame: CGRect?
-        var homes = Arrange.Homes()
-        /// Where the longest menus seen here ended.
-        var reach: CGFloat = 0
+        var memory = Arrange.Memory()
         var snapshot: BarSnapshot?
         /// The theme, as far as this bar can show it.
         var theme = Theme.classic
@@ -181,13 +179,14 @@ final class Surface {
         bars[display]?.runs ?? []
     }
 
-    /// Opens the reveal bar under `run`, or refreshes it when it is open already.
-    func showReveal(_ entries: [RevealEntry], on snapshot: BarSnapshot, under run: CGRect,
+    /// Opens the reveal bar under the arrow of `run`, or refreshes it when it is open already.
+    func showReveal(_ entries: [RevealEntry], on snapshot: BarSnapshot, under run: HiddenRun,
                     press: @escaping (ItemID) -> Void)
     {
         let display = snapshot.display
         let size = RevealView.size(entries, barHeight: display.barHeight)
-        let x = min(max(run.midX - size.width / 2, display.frame.minX + 6), display.frame.maxX - size.width - 6)
+        let handle = (run.quiet ? hiddenRuns(on: display.id).first { !$0.quiet } ?? run : run).handle
+        let x = min(max(handle.midX - size.width / 2, display.frame.minX + 6), display.frame.maxX - size.width - 6)
         let frame = CGRect(x: x.rounded(), y: display.barRect.maxY + 6, width: size.width, height: size.height)
         let view = RevealView(theme: theme, entries: entries, barHeight: display.barHeight, press: press)
         panel.show(.hidden, owner: display.id, frame: frame, content: AnyView(view))
@@ -291,6 +290,7 @@ final class Surface {
             let display = snapshot.display
             let bar = bars[display.id] ?? makeBar(display.id)
             bar.snapshot = snapshot
+            bar.memory.follow(display.frame)
             let theme = backed.contains { Layout.sits($0, on: display.frame) } ? self.theme.withoutBackdrop : self.theme
             bar.theme = theme
 
@@ -313,10 +313,10 @@ final class Surface {
 
             let run = Plan.statusRun(snapshot)
             let pill = run.map { Plan.pillFrame(snapshot, run: $0, theme: theme) }
-            if snapshot.menusSource == .read, let end = snapshot.appMenus?.upperBound { bar.reach = max(bar.reach, end + theme.padding) }
+            if snapshot.menusSource == .read, let end = snapshot.appMenus?.upperBound { bar.memory.saw(menusTo: end + theme.padding) }
             // While our reveal bar has macOS's overflow open, the bar stays as it was.
             let listing = letOut == display.id && uncovered.isEmpty, calm = listing ? Arrange.withoutLetOut(snapshot) : snapshot
-            let cover = menus.drawn.flatMap { Plan.menusCover(calm, theme: theme, showing: $0, reach: bar.reach) }
+            let cover = menus.drawn.flatMap { Plan.menusCover(calm, theme: theme, showing: $0, reach: bar.memory.reach) }
             let runs = Arrange.hiddenRuns(snapshot, wishes: wishes, theme: theme, uncovered: uncovered,
                                             letOut: letOut == display.id ? cover?.rect.maxX ?? snapshot.menus.map { $0.upperBound + theme.padding } : nil)
             let barRect = display.barRect
@@ -412,7 +412,7 @@ final class Surface {
             still.disablesAnimations = !tile.isVisible
             withTransaction(still) {
                 model.apply(HiddenCoverState(theme: bar.theme, dimmed: !snapshot.focused,
-                                             open: revealOpen == display, menus: menus,
+                                             open: revealOpen == display, busy: panel.kind != nil || !uncovered.isEmpty, menus: menus,
                                              handle: run.handle.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY),
                                              pieces: pieces.filter { $0.intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY) }))
             }
@@ -441,10 +441,10 @@ final class Surface {
                            shown.map { MusicPillView.widths($0.line) } ?? []]
             // Without a cover while there should be one, the menus are still being read.
             let sure = menus.drawn == nil || cover != nil
-            if sure { bar.homes.settle(edge: menusEnd + bar.theme.gap, longer: bar.homes.start == nil ? Self.longerNames(than: cover?.titles.first?.name) : 0) }
-            rects = Arrange.place(widgets: widgets, homes: bar.homes.homes(of: widgets, first: 1), start: bar.homes.start,
+            if sure { bar.memory.homes.settle(edge: menusEnd + bar.theme.gap, longer: bar.memory.homes.start == nil ? Self.longerNames(than: cover?.titles.first?.name) : 0) }
+            rects = Arrange.place(widgets: widgets, homes: bar.memory.homes.homes(of: widgets, first: 1), start: bar.memory.homes.start,
                                   in: free, snapshot: snapshot, theme: bar.theme)
-            if sure { bar.homes.learn(widgets, at: rects, first: 1) }
+            if sure { bar.memory.homes.learn(widgets, at: rects, first: 1) }
         }
         if let rect = rects[0] {
             bar.lightsModel.apply(state)

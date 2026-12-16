@@ -486,7 +486,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             closePanels()
             // A press on the Clock doesn't open Notification Center; a real click does (003 C).
             if let clock = snapshot.item(.clock) {
-                actuator.click(at: CGPoint(x: clock.frame.midX, y: clock.frame.midY), through: surface.allWindows)
+                actuator.click(on: clock.frame, through: surface.allWindows)
             }
         case let .join(link):
             closePanels()
@@ -597,12 +597,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         // What macOS has no room for is left of all the others.
         let entries = [more].compactMap { $0 }.map {
             RevealEntry(id: $0.id, name: "Icons that have no room on the bar", picture: nil, icon: nil, width: RevealView.iconWidth, symbol: "chevron.left.2")
-        } + items.map { item in
-            RevealEntry(id: item.id, name: name(of: item).joined, picture: revealPictures[item.id],
-                        icon: NSRunningApplication(processIdentifier: item.pid)?.icon, width: item.frame.width)
+        } + items.map { item -> RevealEntry in
+            let face = Self.face(of: item)
+            return RevealEntry(id: item.id, name: name(of: item).joined, picture: revealPictures[item.id], icon: face.icon, width: item.frame.width, symbol: face.symbol)
         }
         revealed = items.count
-        surface.showReveal(entries, on: snapshot, under: run.rect, press: press)
+        surface.showReveal(entries, on: snapshot, under: run, press: press)
         // Icons macOS just let out are still on their way to their place.
         DispatchQueue.main.asyncAfter(deadline: .now() + (letOut == nil ? 0 : 0.6)) { [weak self] in
             guard let self, self.surface.revealOpen == id else { return }
@@ -617,7 +617,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     entry.picture = self.revealPictures[entry.id]
                     return entry
                 }
-                self.surface.showReveal(pictured, on: snapshot, under: run.rect, press: press)
+                self.surface.showReveal(pictured, on: snapshot, under: run, press: press)
             }
         }
     }
@@ -630,7 +630,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         letOut = (display, Date(), false, false)
         if snapshot.focused, arrow.source == .read { return actuator.setOverflow(open: true) }
         // Nothing can be read off a bar without focus, so one real click has to do. It takes the focus there.
-        actuator.click(at: CGPoint(x: arrow.frame.midX, y: arrow.frame.midY), through: surface.allWindows)
+        actuator.click(on: arrow.frame, through: surface.allWindows)
         for delay in [0.3, 0.5, 0.8] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.observer.refresh(full: true) }
         }
@@ -689,7 +689,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if snapshot.focused, item.source == .read {
             actuator.press(id)
         } else {
-            actuator.click(at: CGPoint(x: item.frame.midX, y: item.frame.midY), through: surface.allWindows)
+            actuator.click(on: item.frame, through: surface.allWindows)
         }
     }
 
@@ -702,6 +702,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private static func appleName(_ name: String) -> String { appleNames[name] ?? name.capitalized }
+
+    /// What to show for an item without a picture of it. Apple's own all belong to one process, whose icon
+    /// is a blank square, so they get a symbol.
+    private static func face(of item: Item) -> (icon: NSImage?, symbol: String?) {
+        if case let .apple(name) = item.kind { return (nil, appleSymbols[name] ?? "menubar.rectangle") }
+        return (NSRunningApplication(processIdentifier: item.pid)?.icon, nil)
+    }
+
+    private static let appleSymbols = [
+        "now-playing": "play.circle", "wifi": "wifi", "focusmode": "moon.fill", "screenmirroring": "rectangle.on.rectangle",
+        "keyboardbrightness": "light.max", "sound": "speaker.wave.2.fill", "display": "sun.max.fill", "siri": "siri",
+        "textinput": "keyboard", "timemachine": "clock.arrow.circlepath", "user": "person.crop.circle", "spotlight": "magnifyingglass",
+    ]
 
     /// Apple's items give no title of their own, only an identifier.
     private static let appleNames = [
@@ -812,9 +825,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         var rows: [SettingsItem] = []
         for snapshot in ordered {
             for item in snapshot.items where Wishes.canHide(item) && seen.insert(item.id).inserted {
-                let name = name(of: item)
-                rows.append(SettingsItem(id: item.id, name: name.app, detail: name.detail,
-                                         icon: NSRunningApplication(processIdentifier: item.pid)?.icon,
+                let name = name(of: item), face = Self.face(of: item)
+                rows.append(SettingsItem(id: item.id, name: name.app, detail: name.detail, icon: face.icon, symbol: face.symbol,
                                          picture: settingsPictures[item.id], pictureWidth: item.frame.width,
                                          hidden: wishes.hidden.contains(item.id), onBar: true,
                                          movable: Order.canMove(item, among: Order.placed(snapshot))))
@@ -823,13 +835,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         let order = Order.arranged(rows.map(\.id), by: wishes.order)
         rows.sort { order.firstIndex(of: $0.id)! < order.firstIndex(of: $1.id)! }
         for id in wishes.hidden.sorted(by: { $0.description < $1.description }) where !seen.contains(id) {
-            var url: URL?, name = id.owner
+            var url: URL?, name = id.owner, symbol: String?
             if case let .apple(apple) = Identity.kind(of: id) {
-                name = Self.appleName(apple)
+                (name, symbol) = (Self.appleName(apple), Self.appleSymbols[apple])
             } else if let found = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id.owner) {
                 (url, name) = (found, FileManager.default.displayName(atPath: found.path))
             }
-            rows.append(SettingsItem(id: id, name: name, detail: "", icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) },
+            rows.append(SettingsItem(id: id, name: name, detail: "", icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) }, symbol: symbol,
                                      picture: nil, pictureWidth: 22, hidden: true, onBar: false, movable: false))
         }
         let screens = NSScreen.screens.map { DisplayChoice(id: $0.uuid, name: $0.localizedName) }
@@ -863,7 +875,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if snapshot.focused, let title = bar?.titles.first(where: { abs($0.frame.minX - span.lowerBound) < 2 }) {
             actuator.press(title.element, label: title.title)
         } else {
-            actuator.click(at: CGPoint(x: span.lowerBound + 15, y: snapshot.display.barRect.midY), through: surface.allWindows)
+            actuator.click(on: CGRect(x: span.lowerBound, y: snapshot.display.barRect.minY, width: 30, height: snapshot.display.barHeight), through: surface.allWindows)
         }
     }
 
@@ -887,7 +899,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if snapshot.focused, item.source == .read {
             actuator.press(item.id)
         } else {
-            actuator.click(at: CGPoint(x: item.frame.midX, y: item.frame.midY), through: surface.allWindows)
+            actuator.click(on: item.frame, through: surface.allWindows)
         }
     }
 }

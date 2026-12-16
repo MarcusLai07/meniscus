@@ -12,6 +12,8 @@ struct HiddenCoverState: Equatable {
     var dimmed = false
     /// The reveal bar is open on this display.
     var open = false
+    /// Something is open under the bar, and a tooltip would lie on it.
+    var busy = false
     var menus = AppMenus.first
     /// The arrow, and the pieces that reach into the cover, in its own coordinates.
     var handle: CGRect = .zero
@@ -50,6 +52,9 @@ struct HiddenCoverView: View {
                         .foregroundStyle(Color(state.open ? theme.accent : theme.isClear ? theme.text : theme.secondaryText)).legible(theme)
                         .opacity(state.handle.width == 0 ? 0 : state.dimmed ? 0.55 : 1)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        // Only here: the rest of the cover looks like empty bar.
+                        .help(state.busy ? "" : "Hidden icons")
                         .at(state.handle)
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
@@ -58,7 +63,6 @@ struct HiddenCoverView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Hidden icons")
         .accessibilityLabel("Hidden icons")
         .accessibilityValue(state.open ? "open" : "closed")
         .contextMenu { BarMenu(theme: theme, menus: state.menus, act: { model.act($0) }) }
@@ -82,9 +86,9 @@ struct RevealEntry: Identifiable {
 }
 
 struct RevealView: View {
-    static let padding: CGFloat = 6
+    static let padding: CGFloat = 7
     static let spacing: CGFloat = 2
-    static let iconWidth: CGFloat = 30
+    static let iconWidth: CGFloat = 32
 
     var theme: Theme
     var entries: [RevealEntry]
@@ -111,11 +115,7 @@ struct RevealView: View {
         }
         .padding(Self.padding)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: min(theme.radius + 4, 14), style: .continuous).fill(Color(theme.panelFill)))
-        .overlay(
-            RoundedRectangle(cornerRadius: min(theme.radius + 4, 14), style: .continuous)
-                .strokeBorder(Color(theme.pillStroke ?? RGBA(0xFFFFFF, alpha: 0.12)), lineWidth: 1)
-        )
+        .background(PanelBack(theme: theme, glow: 3))
     }
 
     @ViewBuilder private func label(_ entry: RevealEntry) -> some View {
@@ -124,11 +124,11 @@ struct RevealView: View {
                 .frame(width: entry.width, height: barHeight)
         } else if let icon = entry.icon {
             Image(nsImage: icon).resizable().interpolation(.high)
-                .frame(width: 18, height: 18)
+                .frame(width: 20, height: 20)
                 .frame(width: Self.iconWidth, height: barHeight)
         } else {
             Image(systemName: entry.symbol ?? "questionmark.square.dashed")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color(theme.secondaryText))
+                .font(.system(size: 14, weight: .medium)).foregroundStyle(Color(theme.text))
                 .frame(width: Self.iconWidth, height: barHeight)
         }
     }

@@ -14,6 +14,8 @@ struct SettingsItem: Identifiable, Equatable {
     var name: String
     var detail: String
     var icon: NSImage?
+    /// Instead of an icon, for macOS's own.
+    var symbol: String?
     var picture: CGImage?
     var pictureWidth: CGFloat
     var hidden: Bool
@@ -343,7 +345,7 @@ private struct IconsPage: View {
         } else if let icon = item.icon {
             Image(nsImage: icon).resizable().frame(width: 20, height: 20)
         } else {
-            Image(systemName: "menubar.rectangle")
+            Image(systemName: item.symbol ?? "menubar.rectangle").font(.system(size: 14)).foregroundStyle(.secondary)
         }
     }
 }

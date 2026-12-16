@@ -224,7 +224,8 @@ now-playing unsolved, see 003 E and L).
 
 Falling back to the real thing is always possible: Battery and Control Center open with an
 Accessibility press and close with a second one (005 C). Notification Center opens with a
-forwarded real click on the Clock (003 C), with the pointer saved and restored. The pill
+forwarded real click on the Clock (003 C). The bell lies over the Clock, so the click lands right under
+the pointer, which doesn't move; it used to jump to the Clock's middle and back. The pill
 reads the Clock's frame at click time, not a fixed spot. Battery history is recorded by
 us, one point a minute at best (003 L).
 
@@ -264,6 +265,8 @@ whichever app is in front; only an app that reaches further still moves it, once
 first in the row. The microphone and camera lights and the music pill get their homes behind them, and
 coming or going never moves the desktops. What is in the way for a moment sends a widget to the nearest
 room, and it comes back afterwards. It would rather show fewer icons at home than go elsewhere.
+Homes, and how far the longest menus reached, are forgotten when the display itself moves (`Arrange.Memory`):
+plugging in another shifts the built-in one, and its desktops then sat at the far right (2026-12-17).
 
 Three things made the tiles jump before (all live, 2026-12-16): they were placed right after the menus
 of each app; after that was mended, they kept whatever place something had pushed them to; and while
@@ -286,7 +289,9 @@ pill and in the reveal bar gets lighter under the pointer (`HoverButtonStyle`).
 - `Actuator.close(item)`: Apple's items close with a second press; a third-party menu
   closes only with a real click outside it, which we post onto one of our own tiles
   (005 C).
-- `Actuator.notificationCenter()`: a real click on the Clock, pointer saved and restored.
+- `Actuator.click(on:)`: a real click, through our windows, for Notification Center and for a bar without
+  focus. Under the pointer if that is on the target or within 8 pt of it (`Arrange.clickPoint`), else in its
+  middle, with the pointer put back.
 - `Actuator.setOverflow(expanded:)`: an Accessibility press on the indicator (006 D);
   remember the user's state and put it back when we quit.
 - Every action returns what it changed, so Arrangement can verify and recover.
@@ -526,10 +531,12 @@ pictures still have them.
    - **The reveal bar** (answering 2d both ways): a click on a cover opens a bar under it
      with every item hidden on that bar, as pictures when Screen Recording is allowed
      (one capture of the bar without our windows, cut into items, 005 E) and as app icons
-     otherwise. It closes on a click elsewhere, on a second click on a cover, or after a
+     otherwise. Apple's own items all belong to one process with a blank icon, so they get a symbol.
+     It hangs under the arrow and is drawn like the other panels (`PanelBack`). It closes on a click elsewhere, on a second click on a cover, or after a
      choice. Choosing an item uncovers it in place and presses it (a forwarded click on a
      display without focus), so its menu hangs from the real item (D4); it goes back under
-     its cover when a menu has opened and closed, or after 4 s if none opened.
+     its cover when a menu has opened and closed, or after 4 s if none opened. What is left of it
+     has no arrow meanwhile, so there is one, where it was.
    - **The widget slot** (4.4): `Arrange.freeSpans` takes the menus' end (after "⋯" when
      the menus are under plain bar, after the cover pill on Classic, after the titles when
      they show), windows other apps float over the bar, the notch, every item on the bar

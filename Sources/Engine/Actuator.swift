@@ -107,25 +107,26 @@ public final class Actuator {
         }
     }
 
-    /// A real click at a point on the bar (top-left coordinates), through our own windows,
-    /// with the pointer put back afterwards. Opens Notification Center from the Clock, which
+    /// A real click on something on the bar (top-left coordinates), through our own windows: right under the
+    /// pointer when that is over it, else with the pointer put back afterwards. Opens Notification Center from the Clock, which
     /// a press doesn't (research 003 C), and reaches items on a display without focus.
-    public func click(at point: CGPoint, through windows: [NSWindow]) {
+    public func click(on target: CGRect, through windows: [NSWindow]) {
         if dryRun {
-            print("dry run: click at \(Int(point.x)), \(Int(point.y))")
+            print("dry run: click on \(Int(target.minX)), \(Int(target.minY)), \(Int(target.width)) wide")
             return
         }
-        let home = CGEvent(source: nil)?.location
         let before = windows.map(\.ignoresMouseEvents)
         windows.forEach { $0.ignoresMouseEvents = true }
         // Give the window server a moment to see our windows as click-through.
         DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.05) {
+            let home = CGEvent(source: nil)?.location
+            let point = home.map { Arrange.clickPoint(on: target, pointer: $0) } ?? CGPoint(x: target.midX, y: target.midY)
             for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
                 CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
                     .post(tap: .cghidEventTap)
                 usleep(40000)
             }
-            if let home { CGWarpMouseCursorPosition(home) }
+            if let home, home != point { CGWarpMouseCursorPosition(home) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 for (window, ignored) in zip(windows, before) { window.ignoresMouseEvents = ignored }
             }

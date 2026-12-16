@@ -74,6 +74,10 @@ enum PanelPictures {
             }
             draw(rows.padding(6), CGSize(width: 520, height: 36 * 15 + 6), folder, "left-\(palette)")
         }
+        for palette in Palette.all {
+            let theme = Theme(palette, style: .neon)
+            draw(VStack(spacing: 0) { tray(theme, out: nil); tray(theme, out: 4) }, CGSize(width: 440, height: 172), folder, "tray-\(theme.id)")
+        }
         for face in ClockFace.allCases {
             draw(PanelChrome(theme: .classic) { ClockRow(theme: .classic, face: face) }, CGSize(width: 320, height: 136), folder, "face-\(face)")
         }
@@ -130,6 +134,41 @@ enum PanelPictures {
             HiddenCoverView(model: hidden).at(run.rect)
         }
         .frame(width: 508, height: 30).clipped()
+    }
+
+    /// Hidden icons with the reveal bar open under their arrow, or with the menu of one open instead.
+    private static func tray(_ theme: Theme, out: Int?) -> some View {
+        let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 440, height: 400), barHeight: 30)
+        let symbols = ["circle.hexagongrid.fill", "shippingbox.fill", "paperplane.fill", "bolt.fill", "play.circle", "leaf.fill", "moon.fill", "wifi", "hare.fill", "tortoise.fill", "gauge"]
+        let items = symbols.indices.map { index in
+            Item(id: ItemID(owner: "sample.\(index)", key: "#0"), pid: 1, title: "", frame: CGRect(x: 60 + CGFloat(index) * 33, y: 0, width: 34, height: 30), source: .read, kind: .thirdParty)
+        }
+        let bar = BarSnapshot(display: display, focused: true, items: items, menus: nil)
+        let runs = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: Set(items.prefix(9).map(\.id))), theme: theme, uncovered: Set(out.map { [items[$0].id] } ?? []))
+        let shapes = Plan.backdrop(bar, theme: theme, pill: nil, runs: runs), back = BackdropModel()
+        back.apply(BackdropState(theme: theme, shapes: shapes))
+        let entries = items.prefix(9).enumerated().map { index, item in
+            // Apps have an icon and macOS's own items a symbol.
+            [4, 6, 7].contains(index) ? RevealEntry(id: item.id, name: "", width: 34, symbol: symbols[index])
+                : RevealEntry(id: item.id, name: "", icon: NSWorkspace.shared.icon(for: [.application, .folder, .png, .mp3, .zip][index % 5]), width: 34)
+        }
+        let size = RevealView.size(entries, barHeight: 30)
+        return ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .top, endPoint: .bottom)
+            BackdropView(model: back).frame(height: 30)
+            ForEach(items.indices.filter { $0 > 8 || $0 == out }, id: \.self) { index in Image(systemName: symbols[index]).foregroundStyle(.white).at(items[index].frame) }
+            ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
+                let model = HiddenCoverModel()
+                let _ = model.apply(HiddenCoverState(theme: theme, open: out == nil, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0),
+                                                     pieces: shapes.filter { $0.role == BarShape.Role.items && $0.rect.intersects(run.rect) }.map { $0.rect.offsetBy(dx: -run.rect.minX, dy: 0) }))
+                HiddenCoverView(model: model).at(run.rect)
+            }
+            if out == nil {
+                RevealView(theme: theme, entries: entries, barHeight: 30, press: { _ in })
+                    .at(CGRect(x: min(runs[0].handle.midX - size.width / 2, 434 - size.width).rounded(), y: 36, width: size.width, height: size.height))
+            }
+        }
+        .frame(width: 440, height: 86).clipped()
     }
 
     /// Made-up loudness, so many tens at the bass and so many more with each band.

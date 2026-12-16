@@ -368,6 +368,52 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Arrange.hiddenRuns(bar(expanded: false), wishes: Wishes(), theme: theme).isEmpty)
     }
 
+    @Test func anIconThatIsOutLeavesOneArrow() throws {
+        func item(_ key: String, _ x: CGFloat) -> Item {
+            Item(id: ItemID(owner: key, key: "#0"), pid: 1, title: "", frame: CGRect(x: x, y: 0, width: 34, height: 30), source: .read, kind: .thirdParty)
+        }
+        let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), barHeight: 30), theme = Theme.classic
+        let bar = BarSnapshot(display: display, focused: true, items: [item("a", 2000), item("b", 2034), item("c", 2068), item("d", 2102), item("shown", 2136)], menus: nil)
+        let wishes = Wishes(hidden: Set(bar.items.prefix(4).map(\.id)))
+        func runs(out key: String) -> [HiddenRun] { Arrange.hiddenRuns(bar, wishes: wishes, theme: theme, uncovered: [ItemID(owner: key, key: "#0")]) }
+        // In the middle, it parted them in two with an arrow each (seen live 2026-12-17).
+        let middle = runs(out: "b"), whole = try #require(Arrange.hiddenRuns(bar, wishes: wishes, theme: theme).first)
+        #expect(middle.map { $0.items.map(\.id.owner) } == [["c", "d"], ["a"]] && middle.map(\.quiet) == [false, true])
+        #expect(middle[0].handle == whole.handle)
+        // It has a piece of its own.
+        #expect(Plan.backdrop(bar, theme: theme, pill: nil, runs: middle).filter { $0.role == .items }.count == 2)
+        // At either end there is one run, with its arrow.
+        for key in ["a", "d"] { #expect(runs(out: key).map(\.quiet) == [false]) }
+    }
+
+    @Test func aDisplayThatMovesForgetsItsPlaces() throws {
+        // The built-in display alone, then left of one that is plugged in.
+        let alone = CGRect(x: 0, y: 0, width: 1470, height: 956), beside = alone.offsetBy(dx: -1470, dy: 163)
+        var memory = Arrange.Memory()
+        memory.follow(alone)
+        memory.homes.settle(edge: 180, longer: 60)
+        memory.saw(menusTo: 400)
+        memory.follow(alone)
+        #expect(memory.homes.start == 240 && memory.reach == 400)
+        memory.follow(beside)
+        #expect(memory.homes.start == nil && memory.reach < -1470)
+        memory.homes.settle(edge: 180 - 1470, longer: 60)
+        #expect(memory.homes.start == -1230)
+        // Left of the primary display, the cover goes no further than the menus.
+        let display = DisplayInfo(id: 1, frame: beside, barHeight: 33, notch: -824.5 ... -645.5)
+        let bar = BarSnapshot(display: display, focused: true, items: [], menus: -1460 ... -1140, appMenus: -1427 ... -1140,
+                              titles: [BarTitle(name: "Finder", span: -1427 ... -1370)], menusSource: .read)
+        #expect(try #require(Plan.menusCover(bar, theme: .classic, reach: memory.reach)).rect.maxX < -1100)
+    }
+
+    @Test func aClickLandsUnderThePointer() {
+        let clock = CGRect(x: 2426, y: 0, width: 114, height: 30)
+        #expect(Arrange.clickPoint(on: clock, pointer: CGPoint(x: 2531, y: 14)) == CGPoint(x: 2531, y: 14))
+        // Just past its end, it goes no further than it must; from afar, to the middle.
+        #expect(Arrange.clickPoint(on: clock, pointer: CGPoint(x: 2542, y: 14)) == CGPoint(x: 2538, y: 14))
+        #expect(Arrange.clickPoint(on: clock, pointer: CGPoint(x: 2100, y: 60)) == CGPoint(x: 2483, y: 15))
+    }
+
     @Test func aShownItemOrAWideGapSplitsTheCovers() {
         let between = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.far"), id("com.example.tool")]), theme: .nord)
         #expect(between.map(\.items.count) == [1, 1])
