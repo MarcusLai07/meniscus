@@ -112,22 +112,24 @@ public final class DesktopsWatch {
         let file = Self.file()
         let windows = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
         let desktop = Int(CGWindowLevelForKey(.desktopWindow))
-        let displays = Self.displays().map { (name: Self.name(of: $0, in: file.desktops), frame: CGDisplayBounds($0)) }
+        let displays = Self.displays().map { (name: Self.name(of: $0, in: file.desktops) ?? "", frame: CGDisplayBounds($0)) }
         var all: [DesktopWindow] = [], onScreen: Set<Int> = []
         for window in windows {
             guard let id = window[kCGWindowNumber as String] as? Int, let pid = window[kCGWindowOwnerPID as String] as? pid_t,
                   let layer = window[kCGWindowLayer as String] as? Int else { continue }
             if window[kCGWindowIsOnscreen as String] as? Bool == true { onScreen.insert(id) }
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds) else { continue }
+            var display: String {
+                let middle = CGPoint(x: frame.midX, y: frame.midY)
+                return displays.min { Self.distance(middle, $0.frame) < Self.distance(middle, $1.frame) }?.name ?? "Main"
+            }
             if layer < desktop {
-                all.append(DesktopWindow(id: id, app: pid, ordinary: false, behind: true))
+                all.append(DesktopWindow(id: id, app: pid, ordinary: false, behind: true, display: display, frame: frame))
             } else if layer == 0, pid != getpid(), window[kCGWindowAlpha as String] as? Double ?? 1 > 0,
-                      let bounds = window[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds),
                       // Stage Manager shrinks the windows in its strip to some 66 × 82 points. Apps also keep
                       // windows as high as the menu bar, which are no content.
                       frame.width >= 40, frame.height >= 40, isRegular(pid) {
-                let middle = CGPoint(x: frame.midX, y: frame.midY)
-                let display = displays.min { Self.distance(middle, $0.frame) < Self.distance(middle, $1.frame) }
-                all.append(DesktopWindow(id: id, app: pid, display: display?.name ?? "Main", frame: frame))
+                all.append(DesktopWindow(id: id, app: pid, display: display, frame: frame))
             }
         }
         return state.read(file: file, onScreen: onScreen, all: all, now: ProcessInfo.processInfo.systemUptime)
@@ -160,10 +162,14 @@ public final class DesktopsWatch {
         return Array(ids.prefix(Int(count)))
     }
 
-    /// What the file calls a display: its UUID, or "Main" for the one it doesn't name.
-    private static func name(of display: CGDirectDisplayID, in desktops: [Desktop]) -> String {
+    /// What the file calls a display: "Main" for the main one, and the UUID of any other. After a
+    /// screen is unplugged the file can go on naming the one that is left by its UUID too, with the
+    /// desktops it had as a second screen (seen live 2026-12-16). Nil when it has no desktops for it.
+    private static func name(of display: CGDirectDisplayID, in desktops: [Desktop]) -> String? {
+        let main = desktops.contains { $0.display == "Main" }
+        if main, display == CGMainDisplayID() || !NSScreen.screensHaveSeparateSpaces { return "Main" }
         let uuid = CGDisplayCreateUUIDFromDisplayID(display).map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String }
-        return uuid.flatMap { uuid in desktops.contains { $0.display == uuid } ? uuid : nil } ?? "Main"
+        return uuid.flatMap { uuid in desktops.contains { $0.display == uuid } ? uuid : nil }
     }
 
     public static func tiles(_ tiles: [DesktopTile], on display: CGDirectDisplayID) -> [DesktopTile] {

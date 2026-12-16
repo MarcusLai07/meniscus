@@ -306,11 +306,8 @@ struct MusicPillView: View {
             }
             .foregroundStyle(Color(theme.text))
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color(model.browsing ? theme.accent : theme.pillFill).opacity(model.browsing ? 0.35 : 1)))
-            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(theme.pillFill)))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(Color(theme.pillStroke ?? RGBA(0, alpha: 0)), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(theme.accent).opacity(model.browsing ? 0.35 : 0)))
+            .background(Island(theme: theme))
             .contextMenu { MusicMenu(model: model) }
         }
         .animation(Motion.spring, value: model.browsing)

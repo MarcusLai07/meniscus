@@ -8,6 +8,9 @@ struct BackdropState: Equatable {
     var theme: Theme = .classic
     /// In the backdrop window's own coordinates (top-left origin).
     var shapes: [BarShape] = []
+    /// Where a cover over hidden items draws the shapes itself: under its glass they would show as a
+    /// dark smear.
+    var holes: [CGRect] = []
 }
 
 final class BackdropModel: ObservableObject {
@@ -25,23 +28,28 @@ struct BackdropView: View {
         let theme = model.state.theme
         ZStack(alignment: .topLeading) {
             ForEach(model.state.shapes) { shape in
-                RoundedRectangle(cornerRadius: shape.role == .bar ? 0 : min(theme.radius, shape.rect.height / 2),
-                                 style: .continuous)
-                    .fill(Color(fill(shape.role, theme)))
+                piece(shape.role, theme)
                     .frame(width: shape.rect.width, height: shape.rect.height)
                     .offset(x: shape.rect.minX, y: shape.rect.minY)
                     .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .mask {
+            Canvas { context, size in
+                var path = Path(CGRect(origin: .zero, size: size))
+                for hole in model.state.holes { path.addRect(hole) }
+                context.fill(path, with: .color(.black), style: FillStyle(eoFill: true))
+            }
+        }
         .animation(Motion.spring, value: model.state)
     }
 
-    private func fill(_ role: BarShape.Role, _ theme: Theme) -> RGBA {
+    @ViewBuilder private func piece(_ role: BarShape.Role, _ theme: Theme) -> some View {
         switch role {
-        case .bar: theme.barFill ?? RGBA(0, alpha: 0)
-        case .menus: theme.menusFill ?? RGBA(0, alpha: 0)
-        case .items: theme.itemsFill ?? RGBA(0, alpha: 0)
+        case .bar: Color(theme.barFill ?? RGBA(0, alpha: 0))
+        case .menus: Island(theme: theme, fill: theme.menusFill)
+        case .items: Island(theme: theme, fill: theme.itemsFill)
         }
     }
 }

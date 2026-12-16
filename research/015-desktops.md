@@ -41,5 +41,17 @@ announces, took 0.07 to 0.08 s of CPU with the windows left alone.
 A full-screen app's desktop is in the file some seconds after it enters and leaves, at the end of its display's row, without
 a number (seen on the real bar the same day).
 
+**With the second screen unplugged** (the same day, one display left):
+
+- The file stayed as it was for hours, through a wake and a dozen changes of desktop: "Main" with three desktops, and the laptop's
+  display by its UUID with the one it had as a second screen. The laptop really had the three.
+- Every desktop had new windows behind it, which the file doesn't know, so the rule above found nothing. Each still has one or
+  more that are on screen only with it.
+- A window from the desktop that went was on one of the three, which the file doesn't say.
+
+So the main display's desktops are the ones under "Main". Without the file's help, the one that shows is the one seen before with what
+is behind now; else the one most apps' windows on screen belong to; else the only one never seen and not known to have windows.
+Two empty desktops that were never seen can't be told apart: the last one known stays lit until one is.
+
 **Not tried:** Stage Manager off or with its strip hidden, switching on a second display that has several desktops, and one set
 of desktops for all displays.

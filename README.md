@@ -7,7 +7,8 @@ this one go on the live bar only when a step needs it.
 
 Status: stage 1 of [the engine design](docs/ENGINE.md#6-stages) is written. That's a
 themed backdrop behind the real items, and one status pill over Battery, Control Center
-and Clock that opens a calendar, a battery curve and Notification Center. It first ran on
+and Clock that opens a clock with the month and upcoming events, a battery curve and
+Notification Center. It first ran on
 the live bar on 2026-12-14; the stage list says what worked and what's still untried.
 Stage 2 ran on the live bar on 2026-12-15: the "⋯" button that collapses the
 app menus (2a), hiding chosen items under covers with a settings window to choose them
@@ -55,8 +56,8 @@ swift run menubar-fluid --pictures [DIR]  # picture the bar's items as the revea
 swift run menubar-fluid --lights  # whether a microphone or camera is in use, for 20 s
 swift run menubar-fluid         # on the live bar; quit with Ctrl-C or the right-click menu
                                 #   of the pill or a cover, which also picks the theme,
-                                #   turns the "⋯" cover off and opens Settings (hidden
-                                #   items). FLUID_LIGHTS=always shows the lights widget.
+                                #   chooses how many app menus show, and opens
+                                #   Settings. FLUID_LIGHTS=always shows the lights widget.
 swift run menubar-fluid --music [card|pill]  # only the YouTube Music player (docs/MUSIC.md), beside
                                 #   another menu bar manager: draws nothing on the bar
 swift run menubar-fluid --music check-sign-in 45  # copy the browser's YouTube sign-in into a
@@ -68,6 +69,9 @@ scripts/app.sh                  # pack it as a signed app, .build/app/menubar-fl
                                 #   open .build/app/menubar-fluid.app --args --music card
 swift run menubar-fluid --music check DIR    # it walks through both looks by itself, silent and signed
                                 #   out, and saves pictures of its own window
+swift run menubar-fluid --panels DIR  # pictures of the panels and the pill in every palette, the bar in
+                                #   every style, the clocks and Settings, with made-up events and icons;
+                                #   draws nothing on the screen
 swift run menubar-fluid --workspaces [arrows]  # only the desktops' tiles (docs/WORKSPACES.md), below
                                 #   the bar; `arrows` goes one desktop at a time
 swift run menubar-fluid --workspaces check DIR  # read the desktops once, as counts, and save pictures

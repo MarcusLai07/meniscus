@@ -10,17 +10,22 @@ public struct Wishes: Codable, Hashable, Sendable {
     /// What each hidden item sat before, to put it back there when it is shown again
     /// (`Order`). Kept until it is back.
     public var homes: [ItemID: ItemID]
+    /// The order the person gave the items, from left to right, hidden ones included (`Order`). An
+    /// item that isn't in it stays beside its neighbours. Empty leaves the order to macOS.
+    public var order: [ItemID]
 
-    public init(hidden: Set<ItemID> = [], homes: [ItemID: ItemID] = [:]) {
+    public init(hidden: Set<ItemID> = [], homes: [ItemID: ItemID] = [:], order: [ItemID] = []) {
         self.hidden = hidden
         self.homes = homes
+        self.order = order
     }
 
-    /// Wishes saved before there were homes have none.
+    /// Wishes saved before there were homes or an order have none.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hidden = try values.decode(Set<ItemID>.self, forKey: .hidden)
         homes = try values.decodeIfPresent([ItemID: ItemID].self, forKey: .homes) ?? [:]
+        order = try values.decodeIfPresent([ItemID].self, forKey: .order) ?? []
     }
 
     public func isHidden(_ item: Item) -> Bool {
@@ -44,14 +49,20 @@ public struct HiddenRun: Hashable, Sendable {
         self.items = items
         self.rect = rect
     }
+
+    /// The arrow that opens the reveal bar, at the end next to the items that show.
+    public var handle: CGRect {
+        let width = min(Plan.handleWidth, rect.width)
+        return CGRect(x: rect.maxX - width, y: rect.minY, width: width, height: rect.height)
+    }
 }
 
 public enum Arrange {
     /// The covers over hidden items (D1 a): one per run of hidden items with nothing shown
     /// between them and no wide gap (the notch is one). Items' frames overlap their
     /// neighbours' by a point or two, so a cover meets a shown neighbour halfway through the
-    /// overlap. Like the menus cover, it is plain bar on a theme with an opaque bar and a
-    /// pill otherwise.
+    /// overlap; where the bar is empty beside it, it goes on a little, for its soft end. Like the
+    /// menus cover, it looks like the bar itself, with only the arrow on it.
     public static func hiddenRuns(_ snapshot: BarSnapshot, wishes: Wishes, theme: Theme) -> [HiddenRun] {
         let bar = snapshot.display.barRect
         let items = snapshot.items.filter { onBar($0, bar) }
@@ -69,9 +80,10 @@ public enum Arrange {
             var upper = items[end].frame.maxX
             if index > 0, items[index - 1].frame.maxX > lower { lower = (lower + items[index - 1].frame.maxX) / 2 }
             if end + 1 < items.count, items[end + 1].frame.minX < upper { upper = (upper + items[end + 1].frame.minX) / 2 }
-            let rect = theme.opaqueBar
-                ? CGRect(x: lower, y: bar.minY, width: upper - lower, height: bar.height)
-                : CGRect(x: lower, y: bar.minY + theme.inset, width: upper - lower, height: bar.height - 2 * theme.inset)
+            var edge = max(index > 0 ? items[index - 1].frame.maxX + theme.padding : bar.minX, snapshot.display.itemArea.lowerBound)
+            if let menus = snapshot.menus { edge = max(edge, menus.upperBound) }
+            lower = min(lower, max(lower - theme.padding, edge))
+            let rect = CGRect(x: lower, y: bar.minY, width: upper - lower, height: bar.height)
             runs.append(HiddenRun(items: Array(items[index...end]), rect: rect))
             index = end + 1
         }
@@ -119,36 +131,100 @@ public enum Arrange {
         return CGRect(x: span.lowerBound.rounded(.up), y: bar.minY + theme.inset, width: width, height: bar.height - 2 * theme.inset)
     }
 
-    /// Places several widgets, most wanted first. Each gives the widths it can take, widest
-    /// first; one that fits nowhere gets nil and leaves its room to the rest. `kept` is where
-    /// each was: it stays there while nothing is in the way, so that it doesn't jump with the
-    /// length of every app's menus (seen live 2026-12-16).
-    public static func place(widgets: [[CGFloat]], keeping kept: [CGRect?] = [], in spans: [ClosedRange<CGFloat>],
+    /// Places several widgets, most wanted first. Each gives the widths it can take, widest first; one
+    /// that fits nowhere gets nil and leaves its room to the rest.
+    ///
+    /// `homes` is where each belongs. A widget whose home is free is there, if need be narrower, and one
+    /// that comes and goes never moves the others; only its last width, which shows next to nothing,
+    /// makes it look elsewhere first. One whose home is taken goes to the nearest room, and one without
+    /// a home to the first from `start` on. (It jumped with every app's menus; seen live 2026-12-16.)
+    public static func place(widgets: [[CGFloat]], homes: [CGFloat?] = [], start: CGFloat? = nil, in spans: [ClosedRange<CGFloat>],
                              snapshot: BarSnapshot, theme: Theme) -> [CGRect?] {
-        var spans = spans
-        return widgets.enumerated().map { number, widths in
-            let old = number < kept.count ? kept[number]?.minX : nil
-            for width in widths {
-                let same = old.flatMap { x in spans.contains { $0.lowerBound <= x && x + width <= $0.upperBound } ? x : nil }
-                guard var rect = place(width: width, in: same.map { [$0...($0 + width)] } ?? spans, snapshot: snapshot, theme: theme) else { continue }
-                if let same { rect.origin.x = same }
-                guard let index = spans.firstIndex(where: { $0.contains(rect.minX) }) else { continue }
-                let span = spans[index], before = rect.minX - theme.gap, after = rect.maxX + theme.gap
-                spans.replaceSubrange(index...index, with: (before > span.lowerBound ? [span.lowerBound...before] : [])
-                    + (after < span.upperBound ? [after...span.upperBound] : []))
-                return rect
+        let bar = snapshot.display.barRect
+        var free = spans
+        var rects = [CGRect?](repeating: nil, count: widgets.count)
+        func home(_ number: Int) -> CGFloat? { number < homes.count ? homes[number] : nil }
+        func room(at x: CGFloat) -> CGFloat { free.first { $0.contains(x) }.map { $0.upperBound - x } ?? 0 }
+        func take(_ number: Int, _ x: CGFloat, _ width: CGFloat) {
+            rects[number] = CGRect(x: x, y: bar.minY + theme.inset, width: width, height: bar.height - 2 * theme.inset)
+            guard let index = free.firstIndex(where: { $0.contains(x) }) else { return }
+            let span = free[index], before = x - theme.gap, after = x + width + theme.gap
+            free.replaceSubrange(index...index, with: (before > span.lowerBound ? [span.lowerBound...before] : [])
+                + (after < span.upperBound ? [after...span.upperBound] : []))
+        }
+        for number in widgets.indices.filter({ home($0) != nil }).sorted(by: { home($0)! < home($1)! }) {
+            let widths = widgets[number].count > 1 ? widgets[number].dropLast() : widgets[number][...], x = home(number)!
+            if let width = widths.first(where: { $0 <= room(at: x) }) { take(number, x, width) }
+        }
+        for number in widgets.indices where rects[number] == nil {
+            for width in widgets[number] {
+                let places = free.map { $0.lowerBound.rounded(.up)...max($0.lowerBound.rounded(.up), $0.upperBound) }
+                    .filter { $0.upperBound - $0.lowerBound >= width }
+                func nearest(_ x: CGFloat, _ place: ClosedRange<CGFloat>) -> CGFloat {
+                    min(max(x, place.lowerBound), (place.upperBound - width).rounded(.down)).clamped(to: place)
+                }
+                let x: CGFloat? = if let home = home(number) {
+                    places.map { nearest(home, $0) }.min { abs($0 - home) < abs($1 - home) }
+                } else if let start {
+                    places.map { nearest(start, $0) }.first { $0 >= start } ?? places.last.map { nearest(start, $0) }
+                } else {
+                    places.first?.lowerBound
+                }
+                if let x {
+                    take(number, x, width)
+                    break
+                }
             }
-            return nil
+        }
+        // With one left out, who is most wanted counts for more than who was where.
+        let left = widgets.indices.first { rects[$0] == nil && !widgets[$0].isEmpty }
+        if let left, homes.contains(where: { $0 != nil }), widgets.indices.contains(where: { $0 > left && rects[$0] != nil }) {
+            return place(widgets: widgets, in: spans, snapshot: snapshot, theme: theme)
+        }
+        return rects
+    }
+
+    /// Where the widgets of one bar belong. The row starts after the "⋯" button with room left for the
+    /// longest name of an app that runs, so that it stands still whichever app is in front. Only an app
+    /// that reaches further still moves it, once. What is in the way for a moment doesn't: the widget
+    /// goes aside and comes back.
+    public struct Homes: Equatable, Sendable {
+        public private(set) var start: CGFloat?
+        public private(set) var each: [CGFloat?] = []
+
+        public init() {}
+
+        /// `edge` is where the menus leave room, and `longer` how much further the longest name reaches.
+        public mutating func settle(edge: CGFloat, longer: CGFloat) {
+            guard edge > start ?? -.infinity else { return }
+            start = (start == nil ? edge + longer : edge).rounded(.up)
+            each = each.map { home in home.flatMap { $0 < start! ? nil : $0 } }
+        }
+
+        /// After placing: `first` is the widget the row starts with, and belongs at its start. Another
+        /// gets its home the first time it is shown while the row is in order.
+        public mutating func learn(_ widgets: [[CGFloat]], at rects: [CGRect?], first: Int) {
+            guard let start else { return }
+            let orderly = widgets[first].isEmpty || rects[first]?.minX == start
+            each = widgets.indices.map { number in
+                if widgets[number].isEmpty { return nil }
+                if number == first { return start }
+                return (number < each.count ? each[number] : nil) ?? (orderly ? rects[number]?.minX : nil)
+            }
+        }
+
+        /// The homes to place by, with the first widget's, which is known before it was ever shown.
+        public func homes(of widgets: [[CGFloat]], first: Int) -> [CGFloat?] {
+            widgets.indices.map { $0 == first ? start : $0 < each.count ? each[$0] : nil }
         }
     }
 
-    /// Where the menus end for widgets: after the "⋯" button when the menus are covered by
-    /// plain bar (widgets may sit on it), after the cover when it is a pill, after the titles
-    /// when they show. Nil when this bar's menus or items aren't all known, or the menus are only
+    /// Where the menus end for widgets: after the "⋯" button when the menus are covered, since
+    /// widgets may sit on the rest of the cover, and after the titles when they show. Nil when this bar's menus or items aren't all known, or the menus are only
     /// guessed from another display's bar: a widget there could sit on them.
     public static func menusEnd(_ snapshot: BarSnapshot, cover: MenusCover?, theme: Theme) -> CGFloat? {
         guard snapshot.itemsComplete else { return nil }
-        if let cover { return theme.opaqueBar ? cover.button.maxX : cover.rect.maxX }
+        if let button = cover?.button { return button.maxX }
         guard snapshot.menusSource == .read else { return nil }
         return snapshot.menus.map { $0.upperBound + theme.padding }
     }
@@ -160,4 +236,8 @@ public enum Arrange {
     static func onBar(_ item: Item, _ bar: CGRect) -> Bool {
         item.frame.midY >= bar.minY && item.frame.midY <= bar.maxY
     }
+}
+
+extension Comparable {
+    fileprivate func clamped(to range: ClosedRange<Self>) -> Self { min(max(self, range.lowerBound), range.upperBound) }
 }

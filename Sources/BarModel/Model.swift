@@ -105,16 +105,31 @@ public enum OverflowState: Hashable, Sendable {
     case none, collapsed, expanded
 }
 
+/// A title of an app's menus, where the bar draws it.
+public struct BarTitle: Hashable, Sendable {
+    public var name: String
+    /// Global x.
+    public var span: ClosedRange<CGFloat>
+
+    public init(name: String, span: ClosedRange<CGFloat>) {
+        self.name = name
+        self.span = span
+    }
+}
+
 /// Where a bar's app menus are, as spans of global x.
 public struct MenuSpans: Hashable, Sendable {
     /// Every title, the Apple menu included.
     public var all: ClosedRange<CGFloat>
     /// The app's own titles, from its name to the last one; nil when it has none.
     public var app: ClosedRange<CGFloat>?
+    /// The app's own titles one by one, its name first.
+    public var titles: [BarTitle]
 
-    public init(all: ClosedRange<CGFloat>, app: ClosedRange<CGFloat>?) {
+    public init(all: ClosedRange<CGFloat>, app: ClosedRange<CGFloat>?, titles: [BarTitle] = []) {
         self.all = all
         self.app = app
+        self.titles = titles
     }
 }
 
@@ -129,6 +144,8 @@ public struct BarSnapshot: Hashable, Sendable {
     public var menus: ClosedRange<CGFloat>?
     /// The app's own titles, after the Apple menu.
     public var appMenus: ClosedRange<CGFloat>?
+    /// The same one by one, its name first; none where they are another bar's, carried over.
+    public var titles: [BarTitle]
     /// `.read` when the menus were read on this bar (now, or when it last had focus);
     /// `.inferred` when they are the focused bar's, carried over.
     public var menusSource: Source?
@@ -137,12 +154,13 @@ public struct BarSnapshot: Hashable, Sendable {
     public var itemsComplete: Bool
 
     public init(display: DisplayInfo, focused: Bool, items: [Item], menus: ClosedRange<CGFloat>?,
-                appMenus: ClosedRange<CGFloat>? = nil, menusSource: Source? = nil, itemsComplete: Bool = true) {
+                appMenus: ClosedRange<CGFloat>? = nil, titles: [BarTitle] = [], menusSource: Source? = nil, itemsComplete: Bool = true) {
         self.display = display
         self.focused = focused
         self.items = items.sorted { $0.frame.minX < $1.frame.minX }
         self.menus = menus
         self.appMenus = appMenus
+        self.titles = titles
         self.menusSource = menusSource ?? (menus == nil ? nil : .read)
         self.itemsComplete = itemsComplete
     }

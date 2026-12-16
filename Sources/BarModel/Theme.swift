@@ -1,7 +1,9 @@
-// Drawn themes (SPEC §2b): shapes and colours behind the real items, and the status
-// pill's look. Pure data.
+// The bar's look (SPEC §2b): colours times a style. A palette says which colours, a style says how
+// every part of the bar is drawn with them, and a `Theme` is the two put together, for the views.
+// Pure data.
 
 import CoreGraphics
+import Foundation
 
 public struct RGBA: Hashable, Sendable {
     public var red, green, blue, alpha: Double
@@ -13,29 +15,182 @@ public struct RGBA: Hashable, Sendable {
         self.alpha = alpha
     }
 
+    /// "1C1C1E", as it is saved.
+    public init?(hex: String) {
+        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
+        self.init(value)
+    }
+
+    public var hex: String {
+        String(format: "%02X%02X%02X", Int((red * 255).rounded()), Int((green * 255).rounded()), Int((blue * 255).rounded()))
+    }
+
+    /// Black or white, whichever reads better on this colour.
+    public var ink: RGBA { luminance > 0.55 ? RGBA(0x000000) : RGBA(0xFFFFFF) }
+
     /// Relative brightness, 0 for black to 1 for white (Rec. 709 weights, no gamma).
     public var luminance: Double { 0.2126 * red + 0.7152 * green + 0.0722 * blue }
+
+    public func faded(_ alpha: Double) -> RGBA {
+        var copy = self
+        copy.alpha = alpha
+        return copy
+    }
+
+    /// This colour with some of another in it, 0 for none to 1 for all.
+    public func mixed(with other: RGBA, _ part: Double) -> RGBA {
+        var copy = self
+        copy.red += (other.red - red) * part
+        copy.green += (other.green - green) * part
+        copy.blue += (other.blue - blue) * part
+        return copy
+    }
+
+    /// Another hue, as bright and as strong. A grey stays as it is.
+    public func turned(_ degrees: Double) -> RGBA {
+        let high = max(red, green, blue), low = min(red, green, blue), span = high - low
+        guard span > 0 else { return self }
+        var hue = high == red ? (green - blue) / span : high == green ? 2 + (blue - red) / span : 4 + (red - green) / span
+        hue = (hue + degrees / 60).truncatingRemainder(dividingBy: 6)
+        if hue < 0 { hue += 6 }
+        func part(_ offset: Double) -> Double {
+            let at = (offset + hue).truncatingRemainder(dividingBy: 6)
+            return high - span * max(0, min(at, 4 - at, 1))
+        }
+        var copy = self
+        (copy.red, copy.green, copy.blue) = (part(5), part(3), part(1))
+        return copy
+    }
+}
+
+/// The colours, whatever they are drawn on.
+public struct Palette: Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    /// The bar, the islands and the panels.
+    public var base: RGBA
+    /// A part that stands out on the base.
+    public var raised: RGBA
+    public var text: RGBA
+    public var second: RGBA
+    public var accent: RGBA
+    /// The neon colours of edges and the clock, from first to last.
+    public var glow: [RGBA]
+    /// How it is drawn until the person picks a style.
+    public var style: BarStyle
+
+    init(_ id: String, _ name: String, _ base: UInt32, _ raised: UInt32, _ text: UInt32, _ second: UInt32, _ accent: UInt32, glow: [UInt32], _ style: BarStyle = .islands) {
+        self.id = id
+        self.name = name
+        self.base = RGBA(base)
+        self.raised = RGBA(raised)
+        self.text = RGBA(text)
+        self.second = RGBA(second)
+        self.accent = RGBA(accent)
+        self.glow = glow.map { RGBA($0) }
+        self.style = style
+    }
+
+    /// Everything from two colours: the text is whichever of light and dark reads on the background.
+    public init(base: RGBA, accent: RGBA) {
+        self.init("custom", "Custom", 0, 0, 0, 0, 0, glow: [])
+        let ink = base.ink
+        self.base = base
+        raised = base.mixed(with: ink, 0.12)
+        text = ink.mixed(with: base, 0.06)
+        second = ink.mixed(with: base, 0.38)
+        self.accent = accent
+        glow = [accent.turned(-50), accent, accent.turned(50)]
+    }
+
+    public static let all: [Palette] = [
+        Palette("classic", "Classic", 0x1C1C1E, 0x2C2C2E, 0xF5F5F7, 0xA1A1A6, 0x0A84FF, glow: [0x22D3EE, 0x8B5CF6, 0xFF3EA5]),
+        Palette("notch", "Black", 0x000000, 0x1C1C1E, 0xFFFFFF, 0x98989D, 0x30D158, glow: [0x30D158, 0x64D2FF, 0xBF5AF2], .flat),
+        Palette("mono", "Mono", 0x161616, 0x2E2E30, 0xF5F5F7, 0xA1A1A6, 0xD1D1D6, glow: [0xFFFFFF, 0xB0B0B5, 0x77777C]),
+        Palette("nord", "Nord", 0x2E3440, 0x434C5E, 0xECEFF4, 0xAEB6C5, 0x88C0D0, glow: [0x88C0D0, 0x5E81F4, 0xB48EAD], .solid),
+        Palette("ocean", "Ocean", 0x0B1B2B, 0x173552, 0xE3F1FF, 0x8FB0CC, 0x3FA9F5, glow: [0x5EEAD4, 0x3FA9F5, 0x6366F1]),
+        Palette("tokyo", "Tokyo Night", 0x1A1B26, 0x2F344D, 0xC0CAF5, 0x8F98C0, 0x7AA2F7, glow: [0x7DCFFF, 0x7AA2F7, 0xBB9AF7]),
+        Palette("catppuccin", "Catppuccin", 0x1E1E2E, 0x45475A, 0xCDD6F4, 0xA6ADC8, 0xCBA6F7, glow: [0x89DCEB, 0xCBA6F7, 0xF38BA8], .solid),
+        Palette("dracula", "Dracula", 0x282A36, 0x44475A, 0xF8F8F2, 0xB4B7CF, 0xBD93F9, glow: [0x8BE9FD, 0xBD93F9, 0xFF79C6]),
+        Palette("synthwave", "Synthwave", 0x241B2F, 0x3D2F57, 0xFFFFFF, 0xB6A9D6, 0xFF7EDB, glow: [0x36F9F6, 0xB967FF, 0xFF7EDB], .neon),
+        Palette("rose", "Rosé Pine", 0x191724, 0x2F2B45, 0xE0DEF4, 0x9D98BA, 0xEB6F92, glow: [0x9CCFD8, 0xC4A7E7, 0xEB6F92]),
+        Palette("ember", "Ember", 0x1C1412, 0x3A2822, 0xF6E9E2, 0xC7A99C, 0xFF7A3D, glow: [0xFFD166, 0xFF7A3D, 0xEF2D56]),
+        Palette("gruvbox", "Gruvbox", 0x282828, 0x504945, 0xEBDBB2, 0xA89984, 0xFABD2F, glow: [0xFABD2F, 0xFE8019, 0xFB4934], .solid),
+        Palette("everforest", "Everforest", 0x2D353B, 0x475258, 0xD3C6AA, 0x9DA9A0, 0xA7C080, glow: [0xDBBC7F, 0xA7C080, 0x7FBBB3]),
+        Palette("phosphor", "Phosphor", 0x050805, 0x0F2414, 0x33FF66, 0x1F9E42, 0x33FF66, glow: [0xB6FF3C, 0x33FF66, 0x00E5B0], .outline),
+    ]
+
+    public static func named(_ id: String?) -> Palette { all.first { $0.id == id } ?? all[0] }
+}
+
+/// How every part of the bar is drawn: the menus, the icons, the status pill and the widgets alike.
+public enum BarStyle: String, CaseIterable, Sendable {
+    /// Pieces of one colour, with the desktop between them.
+    case islands
+    /// Islands with a glowing edge.
+    case neon
+    /// A filled bar with raised pieces on it.
+    case solid
+    /// A filled bar with the pieces drawn in line.
+    case outline
+    /// One plain bar.
+    case flat
+
+    public var name: String {
+        switch self {
+        case .islands: "Islands"
+        case .neon: "Neon"
+        case .solid: "Solid"
+        case .outline: "Outline"
+        case .flat: "Flat"
+        }
+    }
+}
+
+/// What the person chose.
+public struct Look: Hashable, Sendable {
+    /// A palette's `id`, or "custom" for the two colours below.
+    public var palette: String
+    /// None for the palette's own.
+    public var style: BarStyle?
+    public var base: RGBA
+    public var accent: RGBA
+
+    public init(palette: String = "classic", style: BarStyle? = nil, base: RGBA = RGBA(0x17132A), accent: RGBA = RGBA(0xFF5CAA)) {
+        self.palette = palette
+        self.style = style
+        self.base = base
+        self.accent = accent
+    }
+
+    public var colours: Palette { palette == "custom" ? Palette(base: base, accent: accent) : .named(palette) }
+    public var theme: Theme { Theme(colours, style: style) }
 }
 
 public struct Theme: Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
+    public var style: BarStyle
     /// Fills the whole bar behind everything; nil lets the real bar show.
     public var barFill: RGBA?
     /// A shape behind the front app's menus; nil draws none.
     public var menusFill: RGBA?
     /// Shapes behind each group of real items; nil draws none.
     public var itemsFill: RGBA?
-    /// The status pill. Always opaque: it hides Battery, Control Center and Clock.
+    /// The status pill and the widgets. Always opaque: the pill hides Battery, Control Center and
+    /// Clock.
     public var pillFill: RGBA
-    public var pillStroke: RGBA?
+    /// The line around every piece: none, one colour, or several for a glow that runs through them.
+    public var edge: [RGBA]
     public var text: RGBA
     public var secondaryText: RGBA
     public var accent: RGBA
-    /// The panels that open under the pill (calendar, battery).
+    /// The panels that open under the pill (clock, battery).
     public var panelFill: RGBA
+    /// The neon colours of the panels' edges and the clock, from first to last.
+    public var glow: [RGBA]
     /// Corner radius; half the shape's height or more draws a capsule.
-    public var radius: CGFloat = 8
+    public var radius: CGFloat
     /// How far shapes stay from the bar's top and bottom edges.
     public var inset: CGFloat = 3
     /// Room left and right of the items a shape surrounds.
@@ -43,60 +198,49 @@ public struct Theme: Hashable, Sendable, Identifiable {
     /// The smallest gap between two shapes.
     public var gap: CGFloat = 4
 
-    public static let classic = Theme(
-        id: "classic", name: "Classic",
-        barFill: nil, menusFill: nil, itemsFill: RGBA(0xFFFFFF, alpha: 0.14),
-        pillFill: RGBA(0x1C1C1E), pillStroke: RGBA(0xFFFFFF, alpha: 0.12),
-        text: RGBA(0xF5F5F7), secondaryText: RGBA(0xA1A1A6), accent: RGBA(0x0A84FF),
-        panelFill: RGBA(0x1C1C1E), radius: 12
-    )
-    public static let nord = Theme(
-        id: "nord", name: "Nord",
-        barFill: RGBA(0x2E3440), menusFill: RGBA(0x3B4252), itemsFill: RGBA(0x3B4252),
-        pillFill: RGBA(0x434C5E), pillStroke: nil,
-        text: RGBA(0xECEFF4), secondaryText: RGBA(0xD8DEE9, alpha: 0.7), accent: RGBA(0x88C0D0),
-        panelFill: RGBA(0x2E3440), radius: 7
-    )
-    public static let catppuccin = Theme(
-        id: "catppuccin", name: "Catppuccin",
-        barFill: RGBA(0x1E1E2E), menusFill: RGBA(0x313244), itemsFill: RGBA(0x313244),
-        pillFill: RGBA(0x45475A), pillStroke: nil,
-        text: RGBA(0xCDD6F4), secondaryText: RGBA(0xA6ADC8), accent: RGBA(0xCBA6F7),
-        panelFill: RGBA(0x1E1E2E), radius: 12
-    )
-    public static let gruvbox = Theme(
-        id: "gruvbox", name: "Gruvbox",
-        barFill: RGBA(0x282828), menusFill: RGBA(0x3C3836), itemsFill: RGBA(0x3C3836),
-        pillFill: RGBA(0x504945), pillStroke: nil,
-        text: RGBA(0xEBDBB2), secondaryText: RGBA(0xA89984), accent: RGBA(0xFABD2F),
-        panelFill: RGBA(0x282828), radius: 4
-    )
-    public static let phosphor = Theme(
-        id: "phosphor", name: "Phosphor",
-        barFill: RGBA(0x050805), menusFill: nil, itemsFill: RGBA(0x33FF66, alpha: 0.10),
-        pillFill: RGBA(0x0B1A0E), pillStroke: RGBA(0x33FF66, alpha: 0.55),
-        text: RGBA(0x33FF66), secondaryText: RGBA(0x33FF66, alpha: 0.6), accent: RGBA(0x33FF66),
-        panelFill: RGBA(0x050805), radius: 2
-    )
-    /// The bar turns black, the colour of the notch.
-    public static let notch = Theme(
-        id: "notch", name: "Notch",
-        barFill: RGBA(0x000000), menusFill: nil, itemsFill: nil,
-        pillFill: RGBA(0x000000), pillStroke: nil,
-        text: RGBA(0xFFFFFF), secondaryText: RGBA(0x98989D), accent: RGBA(0x30D158),
-        panelFill: RGBA(0x000000), radius: 12
-    )
-
-    public static let all: [Theme] = [.classic, .nord, .catppuccin, .gruvbox, .phosphor, .notch]
-
-    public static func named(_ id: String?) -> Theme {
-        all.first { $0.id == id } ?? .classic
+    public init(_ palette: Palette, style chosen: BarStyle? = nil) {
+        let style = chosen ?? palette.style
+        id = palette.id
+        name = palette.name
+        self.style = style
+        let piece = style == .solid ? palette.raised : palette.base
+        barFill = [.islands, .neon].contains(style) ? nil : palette.base
+        menusFill = style == .flat ? nil : piece
+        itemsFill = menusFill
+        pillFill = piece
+        edge = switch style {
+        case .islands: [palette.base.ink.faded(0.12)]
+        case .neon: palette.glow
+        case .outline: [palette.accent.faded(0.55)]
+        case .solid, .flat: []
+        }
+        text = palette.text
+        secondaryText = palette.second
+        accent = palette.accent
+        panelFill = palette.base
+        glow = palette.glow
+        radius = switch style {
+        case .islands, .neon, .flat: 12
+        case .solid: 7
+        case .outline: 5
+        }
     }
+
+    public static let all: [Theme] = Palette.all.map { Theme($0) }
+    public static let classic = named("classic")
+    public static let nord = named("nord")
+    public static let phosphor = named("phosphor")
+    public static let notch = named("notch")
+
+    public static func named(_ id: String?) -> Theme { Theme(.named(id)) }
+
+    /// One colour for a thin line, where a glow would be too much.
+    public var pillStroke: RGBA? { edge.first }
 
     /// True when the theme fills the bar with an opaque colour. The cover over the app menus
     /// is then plain bar; otherwise it is a pill like the status pill.
     public var opaqueBar: Bool { (barFill?.alpha ?? 0) >= 1 }
 
     /// Text on the accent colour: black or white, whichever reads better.
-    public var onAccent: RGBA { accent.luminance > 0.55 ? RGBA(0x000000) : RGBA(0xFFFFFF) }
+    public var onAccent: RGBA { accent.ink }
 }

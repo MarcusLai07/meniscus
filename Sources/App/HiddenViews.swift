@@ -12,7 +12,10 @@ struct HiddenCoverState: Equatable {
     var dimmed = false
     /// The reveal bar is open on this display.
     var open = false
-    var collapsed = true
+    var menus = AppMenus.first
+    /// The arrow, and the pieces that reach into the cover, in its own coordinates.
+    var handle: CGRect = .zero
+    var pieces: [CGRect] = []
 }
 
 final class HiddenCoverModel: ObservableObject {
@@ -25,51 +28,39 @@ final class HiddenCoverModel: ObservableObject {
     }
 }
 
-/// Plain bar on a theme with an opaque bar, so the gap reads as part of the theme; a pill
-/// like the status pill otherwise. A small mark says something is tucked away there; a click
-/// opens the reveal bar.
+/// Looks like the bar with the icons gone, and a small arrow joined to the icons that show. A click
+/// anywhere on it opens the reveal bar.
 struct HiddenCoverView: View {
     @ObservedObject var model: HiddenCoverModel
 
     var body: some View {
-        let state = model.state
-        let theme = state.theme
+        let state = model.state, theme = state.theme
         Button { model.reveal() } label: {
             GeometryReader { proxy in
-                ZStack {
-                    CoverBackground(theme: theme, height: proxy.size.height)
-                    Image(systemName: state.open ? "chevron.compact.up" : "chevron.compact.down")
-                        .font(.system(size: 11, weight: .semibold))
+                ZStack(alignment: .topLeading) {
+                    // Soft where it meets bare bar, not where a piece carries on. It ends under the arrow's
+                    // piece: nearer to the icons that show, it would take on the dark behind them.
+                    let end = theme.opaqueBar ? nil : state.pieces.map(\.minX).filter { $0 > 0 }.max().map { $0 + min(theme.radius, 14) }
+                    Stretch(theme: theme, fades: state.pieces.contains { $0.minX < 0 } ? [] : .leading)
+                        .frame(width: min(end ?? proxy.size.width, proxy.size.width))
+                    // The backdrop's pieces lie under the real icons, so the parts of them that reach in
+                    // here are drawn again, at the same place.
+                    ForEach(Array(state.pieces.enumerated()), id: \.offset) { _, piece in Island(theme: theme, fill: theme.itemsFill).at(piece) }
+                    Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Color(state.open ? theme.accent : theme.secondaryText))
-                        .opacity(state.dimmed ? 0.5 : 0.85)
+                        .opacity(state.dimmed ? 0.55 : 1)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .at(state.handle)
                 }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                .clipped()
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("Hidden items")
-        .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: { model.act($0) }) }
+        .contextMenu { BarMenu(theme: theme, menus: state.menus, act: { model.act($0) }) }
         .animation(Motion.spring, value: state)
-    }
-}
-
-/// The cover's look, shared with the menus cover.
-struct CoverBackground: View {
-    var theme: Theme
-    var height: CGFloat
-
-    var body: some View {
-        if theme.opaqueBar, let fill = theme.barFill {
-            Rectangle().fill(Color(fill))
-        } else {
-            let radius = min(theme.radius, height / 2)
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color(theme.pillFill))
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(Color(theme.pillStroke ?? RGBA(0, alpha: 0)), lineWidth: 1)
-                )
-        }
     }
 }
 
@@ -189,10 +180,7 @@ struct LightsView: View {
                 if state.camera { Circle().fill(Color(.sRGB, red: 0.2, green: 0.84, blue: 0.29)).frame(width: Self.dot, height: Self.dot) }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .background(
-                RoundedRectangle(cornerRadius: min(theme.radius, proxy.size.height / 2), style: .continuous)
-                    .fill(Color(theme.itemsFill ?? theme.pillFill))
-            )
+            .background(Island(theme: theme))
         }
         .animation(Motion.spring, value: state)
     }

@@ -12,8 +12,10 @@ enum PanelKind: Equatable {
 
 enum PillAction {
     case battery, controlCenter, clock, notificationCenter
+    /// A palette, by its `id`.
     case theme(String)
-    case collapseMenus(Bool)
+    case style(BarStyle)
+    case appMenus(AppMenus)
     /// Opens YouTube Music, also when its own pill has no room on the bar.
     case music
     case settings
@@ -30,7 +32,7 @@ struct PillState: Equatable {
     var battery: BatterySample?
     var open: PanelKind?
     /// For the right-click menu's checkmark.
-    var collapsed = true
+    var menus = AppMenus.first
 }
 
 final class PillModel: ObservableObject {
@@ -49,10 +51,9 @@ struct PillView: View {
         let state = model.state
         let theme = state.theme
         GeometryReader { proxy in
-            let radius = min(theme.radius, proxy.size.height / 2)
             HStack(spacing: 0) {
                 if state.showsBattery {
-                    segment(.battery, open: state.open == .battery) { BatteryGlyph(sample: state.battery) }
+                    segment(.battery, open: state.open == .battery) { BatteryGlyph(sample: state.battery, theme: theme) }
                 }
                 if state.showsControlCenter {
                     segment(.controlCenter, open: false) {
@@ -69,15 +70,9 @@ struct PillView: View {
             .foregroundStyle(Color(theme.text))
             .opacity(state.dimmed ? 0.55 : 1)
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .background(
-                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(theme.pillFill))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color(theme.pillStroke ?? RGBA(0, alpha: 0)), lineWidth: 1)
-            )
+            .background(Island(theme: theme))
             .contentShape(Rectangle())
-            .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: { model.act($0) }) }
+            .contextMenu { BarMenu(theme: theme, menus: state.menus, act: { model.act($0) }) }
         }
         .animation(Motion.spring, value: state)
     }
@@ -85,7 +80,7 @@ struct PillView: View {
     private func segment<Content: View>(_ action: PillAction, open: Bool, @ViewBuilder _ content: () -> Content) -> some View {
         Button { model.act(action) } label: {
             content()
-                .padding(.horizontal, 5)
+                .padding(.horizontal, 4)
                 .frame(maxHeight: .infinity)
                 .background(
                     Capsule().fill(Color(model.state.theme.accent).opacity(open ? 0.28 : 0)).padding(.vertical, 3)
@@ -97,24 +92,47 @@ struct PillView: View {
 }
 
 struct BatteryGlyph: View {
+    static let body = CGSize(width: 25, height: 13)
+
     var sample: BatterySample?
+    var theme: Theme
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 14, weight: .regular))
-            .symbolRenderingMode(.hierarchical)
+        let size = Self.body, fill = fill, level = size.width * CGFloat(sample?.percent ?? 0) / 100
+        HStack(spacing: 1) {
+            ZStack(alignment: .leading) {
+                // Deep enough a colour that one number reads on the full and the empty part alike.
+                LinearGradient(colors: fill.map { Color($0).opacity(0.38) }, startPoint: .leading, endPoint: .trailing)
+                    .frame(width: size.width).mask(alignment: .leading) { Rectangle().frame(width: level) }
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: fill.map { Color($0) }, startPoint: .leading, endPoint: .trailing), lineWidth: 1)
+                label
+            }
+            .frame(width: size.width, height: size.height)
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            // Its tip: a bolt while it charges, a plug while the adapter runs the Mac.
+            if let sample, sample.pluggedIn {
+                Image(systemName: sample.charging ? "bolt.fill" : "powerplug.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(Color(fill[1]))
+                    .frame(width: 8)
+            } else {
+                Capsule().fill(Color(fill[1])).frame(width: 1.5, height: 4)
+            }
+        }
+        .fixedSize()
+        .accessibilityElement()
+        .accessibilityLabel(sample.map { "Battery, \($0.percent) percent\($0.charging ? ", charging" : $0.pluggedIn ? ", plugged in" : "")" } ?? "Battery")
     }
 
-    private var symbol: String {
-        guard let sample else { return "battery.100percent" }
-        if sample.charging { return "battery.100percent.bolt" }
-        switch sample.percent {
-        case 88...: return "battery.100percent"
-        case 63...: return "battery.75percent"
-        case 38...: return "battery.50percent"
-        case 13...: return "battery.25percent"
-        default: return "battery.0percent"
-        }
+    private var label: some View {
+        Text(sample.map { "\($0.percent)" } ?? "").font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
+            .frame(width: Self.body.width, height: Self.body.height)
+    }
+
+    /// Green while it charges, red when it is nearly empty, else the theme's neon.
+    private var fill: [RGBA] {
+        guard let sample else { return [theme.accent, theme.accent] }
+        if sample.charging { return [RGBA(0x30D158), RGBA(0x7CF29A)] }
+        return sample.percent <= 20 ? [RGBA(0xFF453A), RGBA(0xFF6B5E)] : [theme.glow[0], theme.glow[1]]
     }
 }
 
@@ -153,22 +171,23 @@ struct ClockText: View {
     }
 }
 
-/// The small button in the pill's corner that opens Notification Center.
+/// The small button at the pill's end that opens Notification Center. It was a dot, which looked
+/// like one of macOS's lights but never meant anything.
 struct NotificationButton: View {
     var theme: Theme
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Circle()
-                .fill(Color(theme.accent))
-                .frame(width: 5, height: 5)
-                .frame(width: 12)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .padding(.top, 5)
+            Image(systemName: "bell.fill")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(Color(theme.secondaryText))
+                .frame(width: 13)
+                .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("Notification Center")
+        .accessibilityLabel("Notification Center")
     }
 }

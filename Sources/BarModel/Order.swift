@@ -1,7 +1,8 @@
 // Which real item to move next (docs/ENGINE.md 4.9, D6 c): hidden items gather at the left end
 // of the bar, so one cover holds them and they are the first to go into the system's overflow,
-// and an item that is shown again goes back where it was. macOS keeps the order itself, so
-// nothing else is saved. Pure.
+// and an item that is shown again goes back where it was. macOS keeps the order itself, so it is
+// saved only once the person has arranged the items in Settings: then that is the order they are
+// kept in, until they are dragged to another on the bar. Pure.
 
 import CoreGraphics
 
@@ -45,13 +46,18 @@ public enum Order {
     }
 
     /// The next move that brings a bar closer to what is wished, or nil when there is none.
-    /// `stuck` items wouldn't move, so they stay covered where they are.
-    public static func next(_ snapshot: BarSnapshot, wishes: Wishes, stuck: Set<ItemID> = []) -> Move? {
+    /// `stuck` items wouldn't move, so they stay covered where they are. Without `gather`, hidden
+    /// items are arranged like the others.
+    public static func next(_ snapshot: BarSnapshot, wishes: Wishes, gather: Bool = true, stuck: Set<ItemID> = []) -> Move? {
         let items = placed(snapshot)
         func movable(_ item: Item) -> Bool { !stuck.contains(item.id) && canMove(item, among: items) }
+        if gather, let move = gathering(items, wishes: wishes, movable: movable) { return move }
+        return arranging(items.filter { movable($0) && !(gather && wishes.isHidden($0)) }.map(\.id), by: wishes.order)
+    }
 
+    private static func gathering(_ items: [Item], wishes: Wishes, movable: (Item) -> Bool) -> Move? {
         // Items shown again go home first, so gathering doesn't move them twice.
-        for item in items where movable(item) && !wishes.isHidden(item) {
+        for item in items where movable(item) && !wishes.isHidden(item) && !wishes.order.contains(item.id) {
             guard let anchor = home(of: item.id, in: items, wishes: wishes) else { continue }
             let move = Move(item.id, .before, anchor)
             if !move.isDone(in: items.map(\.id)) { return move }
@@ -69,6 +75,47 @@ public enum Order {
         return Move(strays.first!.id, .before, items[firstShown].id)
     }
 
+    /// The next of the fewest moves that put items in an order. The most that are in order already
+    /// stay; the others join them one at a time, each right after the one it follows.
+    static func arranging(_ items: [ItemID], by order: [ItemID]) -> Move? {
+        let ranks = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let placed = items.compactMap { id in ranks[id].map { (id: id, rank: $0) } }
+        let staying = longestRise(placed.map(\.rank))
+        guard let stray = placed.filter({ !staying.contains($0.rank) }).min(by: { $0.rank < $1.rank }) else { return nil }
+        // Everything before it in the order is in its place by now.
+        if let before = placed.filter({ $0.rank < stray.rank }).max(by: { $0.rank < $1.rank }) { return Move(stray.id, .after, before.id) }
+        return placed.filter { staying.contains($0.rank) }.min { $0.rank < $1.rank }.map { Move(stray.id, .before, $0.id) }
+    }
+
+    /// The longest run of numbers that rise from left to right, with others between them.
+    private static func longestRise(_ numbers: [Int]) -> Set<Int> {
+        var best: [[Int]] = []
+        for (index, number) in numbers.enumerated() {
+            let before = numbers[..<index].indices.filter { numbers[$0] < number }.map { best[$0] }.max { $0.count < $1.count }
+            best.append((before ?? []) + [number])
+        }
+        return Set(best.max { $0.count < $1.count } ?? [])
+    }
+
+    /// How items will sit once they are arranged: those in the order trade places among themselves.
+    public static func arranged(_ items: [ItemID], by order: [ItemID]) -> [ItemID] {
+        let here = Set(items)
+        var known = order.filter(here.contains)[...]
+        let ranked = Set(known)
+        return items.map { ranked.contains($0) ? known.removeFirst() : $0 }
+    }
+
+    /// The order after items were put in another one, by hand or in Settings. Those that aren't on
+    /// the bar now keep their place; new ones come in after the item to their left.
+    public static func adopting(_ items: [ItemID], into order: [ItemID]) -> [ItemID] {
+        var next = arranged(order, by: items)
+        for (index, id) in items.enumerated() where !order.contains(id) {
+            let left = index == 0 ? nil : next.firstIndex(of: items[index - 1])
+            next.insert(id, at: left.map { $0 + 1 } ?? 0)
+        }
+        return next
+    }
+
     /// What an item sits before: the first shown item to its right, to remember when it is
     /// about to be hidden.
     public static func neighbour(of id: ItemID, on snapshot: BarSnapshot, wishes: Wishes) -> ItemID? {
@@ -81,7 +128,7 @@ public enum Order {
     public static func settledHomes(_ snapshot: BarSnapshot, wishes: Wishes, stuck: Set<ItemID> = []) -> Set<ItemID> {
         let items = placed(snapshot)
         return Set(items.filter { !wishes.isHidden($0) && wishes.homes[$0.id] != nil }.map(\.id).filter { id in
-            guard !stuck.contains(id) else { return true }
+            guard !stuck.contains(id), !wishes.order.contains(id) else { return true }
             guard let anchor = home(of: id, in: items, wishes: wishes) else { return snapshot.overflow != .collapsed }
             return Move(id, .before, anchor).isDone(in: items.map(\.id))
         })

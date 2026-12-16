@@ -12,9 +12,10 @@ Menubar's Workspaces was only a reference for what it does.
   change places as you work. Windows in Stage Manager's strip count; minimised and hidden ones don't.
 - A desktop with no windows is a dot. It can be clicked all the same.
 - The one that shows is lit in the theme's accent. The light slides to a tile as soon as it is clicked.
-- On a crowded bar tiles show fewer icons, then only dots, and then the widget waits for room (ENGINE 4.4). It goes after
-  the microphone and camera lights and before the music pill.
-- The strip keeps its place while that is free, so a tile stays under the pointer whatever app a desktop has in front.
+- On a crowded bar tiles show fewer icons, then only dots, and then the widget waits for room (ENGINE 4.4). It goes before
+  the microphone and camera lights and the music pill, which come and go without moving it.
+- The strip has a home with room before it for the longest app name, so a tile stays under the pointer whatever app a
+  desktop has in front.
 
 ## 2. Switching
 
@@ -30,7 +31,12 @@ A right-click has Mission Control, Hide Workspaces, Settings and Quit. Settings 
 Run with real clicks on 2026-12-16, with Menubar quit.
 
 - **The strip jumped.** Placed right after the menus each time, it went from x 643 to 406 and back with the app in front on
-  each desktop. Widgets now keep their place (ENGINE 4.4), and it rested at 643 on every desktop.
+  each desktop. Keeping its last place wasn't enough: something that was in the way for a moment left it at 186, 406 and 482
+  within minutes. It now has a home it comes back to, and copies of our own windows that the Dock draws while desktops slide
+  don't count (ENGINE 4.4). It stood still through two desktops and back.
+- **One tile for three desktops.** With the second screen unplugged, macOS's file went on naming the laptop's display by the one
+  desktop it had before, and the widget showed every desktop as that one, its icons changing. The main display's desktops are
+  now always the ones the file calls "Main", and which one shows is learned from the windows behind it (research/015).
 - **Settings opened behind the front app.** macOS passes over the plain request for the front; the window now asks in the way
   that is granted.
 - **Full screen:** a full-screen app gets a tile some seconds after it enters, lit, with its icon. Going from it to desktop 1
@@ -40,7 +46,8 @@ Run with real clicks on 2026-12-16, with Menubar quit.
   read, there is none, as with every widget (ENGINE 4.4).
 - **Cost:** 1.0% of one core at rest with the widget, 0.8% without.
 
-Not tried: Stage Manager off, a second display with several desktops, the music pill beside it, and a bar that hides itself.
+Not tried: Stage Manager off, a second display with several desktops, the music pill beside it, a bar that hides itself, and
+plugging the second screen in again while the app runs.
 
 ## 4. Parts
 

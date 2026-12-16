@@ -10,15 +10,16 @@ import CoreGraphics
 
 public enum Layout {
     /// - Parameter menus: the front app's titles as read, the Apple menu first.
+    /// - Parameter names: the names of those titles.
     /// - Parameter remembered: menus last read on each display, by display id.
     /// - Parameter lastItems: items last read on each display, by display id.
     public static func snapshots(
-        items: [(id: ItemID, raw: RawItem)], menus: [CGRect], displays: [DisplayInfo],
+        items: [(id: ItemID, raw: RawItem)], menus: [CGRect], names: [String] = [], displays: [DisplayInfo],
         remembered: [UInt32: MenuSpans] = [:], lastItems: [UInt32: [Item]] = [:]
     ) -> [BarSnapshot] {
         guard !displays.isEmpty else { return [] }
         let focused = focusedDisplay(items: items.map(\.raw.frame), menus: menus, displays: displays)
-        let read = readMenus(menus, displays: displays)
+        let read = readMenus(menus, names: names, displays: displays)
         // The read menus moved to another bar at the same distance from its left edge, for
         // bars never read.
         func carried(to display: DisplayInfo) -> MenuSpans? {
@@ -58,7 +59,7 @@ public enum Layout {
                 (spans, source) = (moved, .inferred)
             }
             return BarSnapshot(display: display, focused: display.id == focused?.id, items: placed,
-                               menus: spans?.all, appMenus: spans?.app, menusSource: source, itemsComplete: complete)
+                               menus: spans?.all, appMenus: spans?.app, titles: spans?.titles ?? [], menusSource: source, itemsComplete: complete)
         }
     }
 
@@ -245,13 +246,15 @@ public enum Layout {
 
     /// The front app's menus as read, and the display they are on. The first title is the
     /// Apple menu (007 A); the rest are the app's own.
-    public static func readMenus(_ menus: [CGRect], displays: [DisplayInfo])
+    public static func readMenus(_ menus: [CGRect], names: [String] = [], displays: [DisplayInfo])
         -> (display: UInt32, spans: MenuSpans)?
     {
         guard let first = menus.first, let home = home(of: first, in: displays),
               let all = span(menus)
         else { return nil }
-        return (home.id, MenuSpans(all: all, app: span(Array(menus.dropFirst()))))
+        let titles = names.count == menus.count
+            ? zip(names, menus).dropFirst().map { BarTitle(name: $0, span: $1.minX...$1.maxX) } : []
+        return (home.id, MenuSpans(all: all, app: span(Array(menus.dropFirst())), titles: titles))
     }
 
     private static func span(_ frames: [CGRect]) -> ClosedRange<CGFloat>? {

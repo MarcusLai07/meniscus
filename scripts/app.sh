@@ -29,6 +29,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSAppSleepDisabled</key><true/>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>The panel under the clock lists your events and what comes next. Nothing is changed, and nothing leaves this Mac.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>The equalizer takes the music player’s own sound, shapes it and plays it. Nothing is recorded or kept.</string>
 </dict>

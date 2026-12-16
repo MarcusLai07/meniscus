@@ -1,34 +1,62 @@
-// The cover over the app menus (docs/ENGINE.md 4.7). It hides the app's titles, leaving the
-// Apple menu, and holds the "⋯" button that opens them as a menu of our own. On a theme with
-// an opaque bar it is plain bar; otherwise it is a pill like the status pill. While the
-// keyboard is in the bar (Control-F2) or a menu is open, it shows the highlighted title
-// where the real one sits underneath (007 H).
+// The cover over the Apple menu and the app's menus (docs/ENGINE.md 4.7). It draws the Apple logo,
+// the first titles and the "⋯" button with the rest in the theme, on one piece; past that it looks
+// like the bar. While the keyboard is in the bar (Control-F2) or a menu is open, it shows the
+// highlighted title where the real one sits underneath (007 H).
 
 import BarModel
 import SwiftUI
 
+/// How much of the app's menus shows on the bar.
+enum AppMenus: String, CaseIterable {
+    case button, first, all
+
+    var name: String {
+        switch self {
+        case .button: "Only “⋯”"
+        case .first: "Name and File"
+        case .all: "All of Them"
+        }
+    }
+
+    /// How many titles the cover draws; nil when there is none and the real ones show.
+    var drawn: Int? {
+        switch self {
+        case .button: 0
+        case .first: 2
+        case .all: nil
+        }
+    }
+}
+
 struct CoverHighlight: Equatable {
-    var title: String
+    /// Nil for the Apple menu.
+    var title: String?
     /// In the cover's own coordinates.
     var rect: CGRect
     /// The app's own name is bold on the real bar.
     var bold: Bool
 }
 
+/// Places are in the cover's own coordinates.
 struct CoverState: Equatable {
     var theme: Theme = .classic
     var dimmed = false
     var open = false
-    /// In the cover's own coordinates.
-    var button: CGRect = .zero
+    var apple: CGRect = .zero
+    var titles: [BarTitle] = []
+    var button: CGRect?
+    /// What the logo and the titles are drawn on; nil on plain bar.
+    var island: CGRect?
     var highlight: CoverHighlight?
     /// For the right-click menu's checkmark.
-    var collapsed = true
+    var menus = AppMenus.first
 }
 
 final class CoverModel: ObservableObject {
     @Published private(set) var state = CoverState()
     var open: () -> Void = {}
+    /// Opens a real menu: the Apple menu is 0, the app's name 1.
+    var press: (Int) -> Void = { _ in }
     var act: (PillAction) -> Void = { _ in }
 
     func apply(_ next: CoverState) {
@@ -40,71 +68,123 @@ struct CoverView: View {
     @ObservedObject var model: CoverModel
 
     var body: some View {
-        let state = model.state
-        let theme = state.theme
+        let state = model.state, theme = state.theme
         GeometryReader { proxy in
+            let size = proxy.size
             ZStack(alignment: .topLeading) {
-                CoverBackground(theme: theme, height: proxy.size.height)
-                    .contextMenu { BarMenu(theme: theme, collapsed: state.collapsed, act: { model.act($0) }) }
-                button(state)
+                stretch(state, size)
+                if let island = state.island { Island(theme: theme, fill: theme.menusFill).at(island) }
+                title(0, at: logo(state)) {
+                    AppleLogo(theme: theme).accessibilityLabel("Apple menu")
+                }
+                ForEach(Array(state.titles.enumerated()), id: \.offset) { index, entry in
+                    title(index + 1, at: row(entry.span.lowerBound, entry.span.upperBound, state)) {
+                        Text(entry.name).font(.system(size: 13, weight: index == 0 ? .bold : .regular)).lineLimit(1).fixedSize()
+                            .foregroundStyle(Color(theme.text))
+                    }
+                }
+                if let frame = state.button { button(state, frame) }
                 if let highlight = state.highlight {
-                    Text(highlight.title)
-                        .font(.system(size: 13, weight: highlight.bold ? .bold : .regular))
-                        .lineLimit(1)
-                        .foregroundStyle(Color(theme.onAccent))
-                        .frame(width: highlight.rect.width, height: highlight.rect.height)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(theme.accent)))
-                        .offset(x: highlight.rect.minX, y: highlight.rect.minY)
-                        .allowsHitTesting(false)
+                    Group {
+                        if let title = highlight.title {
+                            Text(title).font(.system(size: 13, weight: highlight.bold ? .bold : .regular)).lineLimit(1)
+                        } else {
+                            Image(systemName: "apple.logo").font(.system(size: 15, weight: .medium))
+                        }
+                    }
+                    .foregroundStyle(Color(theme.onAccent))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(theme.accent)))
+                    .at(highlight.title == nil ? logo(state) : highlight.rect)
+                    .allowsHitTesting(false)
                 }
             }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .clipped()
+            .contentShape(Rectangle())
+            .contextMenu { BarMenu(theme: theme, menus: state.menus, act: { model.act($0) }) }
         }
         .animation(Motion.spring, value: state)
     }
 
-    private func button(_ state: CoverState) -> some View {
+    /// From under the piece to the cover's end. Where only the logo is covered, its piece covers it.
+    @ViewBuilder private func stretch(_ state: CoverState, _ size: CGSize) -> some View {
+        let start = state.theme.opaqueBar ? 0 : max((state.island?.maxX ?? 0) - 14, 0)
+        if state.button != nil || state.theme.opaqueBar, size.width > start {
+            Stretch(theme: state.theme, fades: .trailing).at(CGRect(x: start, y: 0, width: size.width - start, height: size.height))
+        }
+    }
+
+    private func row(_ lower: CGFloat, _ upper: CGFloat, _ state: CoverState) -> CGRect {
+        CGRect(x: lower, y: state.apple.minY, width: upper - lower, height: state.apple.height)
+    }
+
+    /// In the middle between the piece's end and the app's name, where the real one is off centre.
+    private func logo(_ state: CoverState) -> CGRect {
+        row(state.island?.minX ?? state.apple.minX, state.apple.maxX, state)
+    }
+
+    private func title<Content: View>(_ index: Int, at frame: CGRect, @ViewBuilder _ label: () -> Content) -> some View {
+        Button { model.press(index) } label: {
+            label().opacity(model.state.dimmed ? 0.55 : 1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .at(frame)
+    }
+
+    private func button(_ state: CoverState, _ frame: CGRect) -> some View {
         let theme = state.theme
-        let frame = state.button
-        // On plain bar the button is a shape of its own, like the menus' shape it replaces.
-        let rest: RGBA = theme.opaqueBar ? (theme.menusFill ?? theme.pillFill) : RGBA(0, alpha: 0)
         return Button { model.open() } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13, weight: .bold))
                 .opacity(state.dimmed ? 0.55 : 1)
-                .frame(width: frame.width, height: frame.height)
-                .background(
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
                     RoundedRectangle(cornerRadius: min(theme.radius, frame.height / 2), style: .continuous)
-                        .fill(state.open ? Color(theme.accent).opacity(0.35) : Color(rest))
-                )
+                        .fill(Color(theme.accent).opacity(state.open ? 0.35 : 0))
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color(theme.text))
-        .help("App menus")
-        .offset(x: frame.minX, y: frame.minY)
+        .help("More app menus")
+        .at(frame)
+    }
+}
+
+extension View {
+    /// At a place in a stack that starts at its top left.
+    func at(_ frame: CGRect) -> some View {
+        self.frame(width: frame.width, height: frame.height).offset(x: frame.minX, y: frame.minY)
     }
 }
 
 /// The right-click menu of the pill and the cover.
 struct BarMenu: View {
     var theme: Theme
-    var collapsed: Bool
+    var menus: AppMenus
     var act: (PillAction) -> Void
 
     var body: some View {
-        ForEach(Theme.all) { option in
-            Button { act(.theme(option.id)) } label: {
-                if option.id == theme.id { Label(option.name, systemImage: "checkmark") } else { Text(option.name) }
-            }
+        Menu("Colours") {
+            ForEach(Palette.all) { option in pick(option.name, chosen: option.id == theme.id) { act(.theme(option.id)) } }
+            if theme.id == "custom" { pick("Custom", chosen: true) { act(.settings) } }
         }
-        Divider()
-        Button { act(.collapseMenus(!collapsed)) } label: {
-            if collapsed { Label("Collapse App Menus", systemImage: "checkmark") } else { Text("Collapse App Menus") }
+        Menu("Bar Style") {
+            ForEach(BarStyle.allCases, id: \.self) { option in pick(option.name, chosen: option == theme.style) { act(.style(option)) } }
+        }
+        Menu("App Menus") {
+            ForEach(AppMenus.allCases, id: \.self) { option in pick(option.name, chosen: option == menus) { act(.appMenus(option)) } }
         }
         Divider()
         Button("YouTube Music") { act(.music) }
         Button("Settings…") { act(.settings) }
         Button("Quit menubar-fluid") { act(.quit) }
+    }
+
+    private func pick(_ name: String, chosen: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { if chosen { Label(name, systemImage: "checkmark") } else { Text(name) } }
     }
 }

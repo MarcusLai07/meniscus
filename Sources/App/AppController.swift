@@ -26,7 +26,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var appMenus: AppMenusMenu?
     private let privacy = PrivacyWatch()
     private lazy var gatherer = Gatherer(observer: observer, actuator: actuator)
-    private let settings = SettingsWindow()
+    private lazy var clock = ClockModel(defaults: defaults)
+    private lazy var settings = SettingsWindow(clock: clock)
     private var music: Music?
     private let desktops = DesktopsWatch()
     /// Pictures of items for the settings window, from its last capture.
@@ -51,9 +52,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Moves hidden items to the left end of the bar (4.9). Off, they are covered where they are.
     private var gatherHidden: Bool { defaults.object(forKey: "gatherHidden") as? Bool ?? true }
 
-    /// `defaults write com.marcuslai.menubar-fluid collapseMenus -bool false` shows the real
-    /// app menus again.
-    private var collapseMenus: Bool { defaults.object(forKey: "collapseMenus") as? Bool ?? true }
+    /// How much of the app's menus shows. `collapseMenus` is the older setting, on or off.
+    private var appMenusShown: AppMenus {
+        defaults.string(forKey: "appMenus").flatMap(AppMenus.init) ?? (defaults.object(forKey: "collapseMenus") as? Bool == false ? .all : .first)
+    }
 
     private var showWorkspaces: Bool { defaults.object(forKey: "workspaces") as? Bool ?? true }
 
@@ -67,6 +69,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let index = CommandLine.arguments.firstIndex(of: "--workspaces") {
             return WorkspacesAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--panels") {
+            PanelPictures.save(to: CommandLine.arguments.dropFirst(index + 1).first ?? ".")
+            return NSApp.terminate(nil)
+        }
+        if !AXIsProcessTrusted(), CalendarReader.opensItself { return waitForAccess() }
         guard AXIsProcessTrusted() else {
             print("""
             menubar-fluid needs Accessibility to read the menu bar. Allow the app you run it from \
@@ -81,13 +88,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let index = CommandLine.arguments.firstIndex(of: "--pictures") { return savePictures(to: CommandLine.arguments.dropFirst(index + 1).first) }
         if CommandLine.arguments.contains("--lights") { return printLights() }
 
-        surface = Surface(theme: Theme.named(defaults.string(forKey: "theme")))
-        surface.collapseMenus = collapseMenus
+        surface = Surface(theme: defaults.look.theme, clock: clock)
+        surface.menus = appMenusShown
         surface.wishes = wishes
         // FLUID_LIGHTS=always shows the lights widget with nothing in use, to see where it goes.
         surface.alwaysShowLights = ProcessInfo.processInfo.environment["FLUID_LIGHTS"] == "always"
         surface.onAction = { [weak self] action, snapshot in self?.handle(action, on: snapshot) }
         surface.onMenus = { [weak self] snapshot, cover in self?.openMenus(on: snapshot, cover: cover) }
+        surface.onTitle = { [weak self] snapshot, index in self?.openTitle(index, on: snapshot) }
         surface.onReveal = { [weak self] snapshot, run in self?.reveal(on: snapshot, under: run) }
         // FLUID_MUSIC_TRIAL=1: a silent page in a session that is thrown away, to try it.
         let music = Music(defaults: defaults, trial: ProcessInfo.processInfo.environment["FLUID_MUSIC_TRIAL"] == "1")
@@ -140,7 +148,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             for id in ids { wishes.homes[id] = nil }
             self.wishes = wishes
         }
-        gatherer.enabled = gatherHidden
+        gatherer.onArranged = { [weak self] order in
+            self?.wishes.order = order
+            if self?.settings.isOpen == true { self?.refreshSettings() }
+        }
+        gatherer.gather = gatherHidden
         gatherer.update(wishes: wishes)
         battery.onChange = { [weak self] in
             guard let self else { return }
@@ -164,14 +176,25 @@ final class AppController: NSObject, NSApplicationDelegate {
         print("menubar-fluid running: theme \(surface.theme.name), \(displays.count) display(s), battery \(battery.available ? "yes" : "no")")
     }
 
+    /// Opened as an app, there is no terminal to say it in: macOS asks, and the bar starts once it is
+    /// allowed.
+    private func waitForAccess() {
+        AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        themeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+            guard AXIsProcessTrusted() else { return }
+            timer.invalidate()
+            MainActor.assumeIsolated { self?.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification)) }
+        }
+    }
+
     private func readPreferences() {
-        surface.theme = Theme.named(defaults.string(forKey: "theme"))
+        surface.theme = defaults.look.theme
         music?.theme = surface.theme
         music?.look = musicLook
-        surface.collapseMenus = collapseMenus
+        surface.menus = appMenusShown
         surface.wishes = wishes
         followDesktops()
-        gatherer.enabled = gatherHidden
+        gatherer.gather = gatherHidden
         gatherer.update(wishes: wishes)
     }
 
@@ -202,10 +225,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func printPlan() {
         let state = WindowWatch.read()
         displays = Geometry.displays(barWindows: state.bars, previous: [])
-        let theme = Theme.named(defaults.string(forKey: "theme"))
+        let theme = defaults.look.theme
         func short(_ r: CGRect) -> String { "x \(Int(r.minX))–\(Int(r.maxX)) y \(Int(r.minY)) h \(Int(r.height))" }
         print("theme \(theme.name); bar windows \(state.bars.map(short)); Mission Control \(state.missionControl); others' windows on a bar \(state.others.map(short))")
         if let sample = BatteryRecorder.read() { print("battery \(sample.percent)% \(String(format: "%.1f", sample.watts)) W charging \(sample.charging)") }
+        if let power = BatteryRecorder.power() {
+            print("  from \(power.source): Mac \(power.system) W, adapter \(power.adapter.map { "\($0.watts) of \($0.limit ?? 0) W" } ?? "none"), battery \(power.battery) W, "
+                + "\(power.temperature.map { "\($0) °C" } ?? "no temperature"), \(power.cycles ?? 0) cycles")
+        }
         let desktops = self.desktops.readOnce()
         observer.onChange = { snapshots in
             for snapshot in snapshots {
@@ -224,12 +251,12 @@ final class AppController: NSObject, NSApplicationDelegate {
                     print("  item \(short(item.frame)) \(item.source) \(item.kind) \(item.id)")
                 }
                 if snapshot.focused {
-                    print("  next move: \(Order.next(snapshot, wishes: self.wishes).map { "\($0.item) \($0.side) \($0.anchor)" } ?? "none")")
+                    print("  next move: \(Order.next(snapshot, wishes: self.wishes, gather: self.gatherHidden).map { "\($0.item) \($0.side) \($0.anchor)" } ?? "none")")
                 }
                 let run = Plan.statusRun(snapshot)
                 let pill = run.map { Plan.pillFrame(snapshot, run: $0, theme: theme) }
                 print("  pill \(pill.map(short) ?? "none") over \(run?.items.map { "\($0.kind)" } ?? [])")
-                print("  menus cover \(cover.map { "\(short($0.rect)) button \(short($0.button))" } ?? "none")")
+                print("  menus cover \(cover.map { "\(short($0.rect)) titles \($0.titles.count) button \($0.button.map(short) ?? "none")" } ?? "none")")
                 if !snapshot.itemsComplete { print("  some of this bar's items are unknown: it was never read, and the other bar has overflow") }
                 print("  hidden: \(self.wishes.hidden.count) wished, covers \(runs.map { "\(short($0.rect)) over \($0.items.count)" })")
                 if let end = Arrange.menusEnd(snapshot, cover: cover, theme: theme) {
@@ -247,7 +274,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 } else {
                     print("  free after the menus: unknown, menus not read")
                 }
-                for shape in Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover?.rect, hidden: runs) {
+                for shape in Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover?.rect, runs: runs) {
                     print("  shape \(shape.id) \(short(shape.rect))")
                 }
             }
@@ -383,12 +410,12 @@ final class AppController: NSObject, NSApplicationDelegate {
                 actuator.click(at: CGPoint(x: clock.frame.midX, y: clock.frame.midY), through: surface.allWindows)
             }
         case let .theme(id):
-            defaults.set(id, forKey: "theme")
-            surface.theme = Theme.named(id)
-            music?.theme = surface.theme
-        case let .collapseMenus(on):
-            defaults.set(on, forKey: "collapseMenus")
-            surface.collapseMenus = on
+            change { $0.palette = id }
+        case let .style(style):
+            change { $0.style = style }
+        case let .appMenus(choice):
+            defaults.set(choice.rawValue, forKey: "appMenus")
+            surface.menus = choice
             if settings.isOpen { refreshSettings() }
         case .music:
             openMusic(on: snapshot)
@@ -397,6 +424,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .quit:
             NSApp.terminate(nil)
         }
+    }
+
+    private func change(_ edit: (inout Look) -> Void) {
+        var look = defaults.look
+        edit(&look)
+        defaults.look = look
+        surface.theme = look.theme
+        music?.theme = look.theme
+        if settings.isOpen { refreshSettings() }
     }
 
     /// The panel under the music pill goes when another of our panels opens.
@@ -430,7 +466,7 @@ final class AppController: NSObject, NSApplicationDelegate {
               bar.titles.count > 1
         else { return }
         surface.closePanel()
-        let menu = AppMenusMenu(bar: bar, actuator: actuator)
+        let menu = AppMenusMenu(bar: bar, after: cover.titles.count, actuator: actuator)
         appMenus = menu
         menu.onSearch = { [weak self] in
             guard let self, let help = bar.help, help < bar.titles.count else { return }
@@ -442,7 +478,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
         surface.setMenusOpen(on: id)
-        let anchor = CGPoint(x: cover.button.minX, y: snapshot.display.barRect.maxY + 4)
+        let anchor = CGPoint(x: cover.button?.minX ?? cover.rect.minX, y: snapshot.display.barRect.maxY + 4)
         // Out of the button's own action: the menu holds the main thread until it closes.
         DispatchQueue.main.async {
             menu.popUp(at: Geometry.appKit(anchor))
@@ -539,16 +575,26 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.gatherer.update(wishes: wishes)
             self.refreshSettings()
         }
+        model.setLook = { [weak self] look in self?.change { $0 = look } }
+        model.arrange = { [weak self] ids in
+            guard let self else { return }
+            var wishes = self.wishes
+            let known = wishes.order.isEmpty ? self.settings.model.state.items.filter(\.onBar).map(\.id) : wishes.order
+            wishes.order = Order.adopting(ids, into: known)
+            self.wishes = wishes
+            self.gatherer.update(wishes: wishes)
+            self.refreshSettings()
+        }
         model.setGather = { [weak self] on in
             guard let self else { return }
             self.defaults.set(on, forKey: "gatherHidden")
-            self.gatherer.enabled = on
+            self.gatherer.gather = on
             self.refreshSettings()
         }
-        model.setCollapse = { [weak self] on in
+        model.setMenus = { [weak self] choice in
             guard let self else { return }
-            self.defaults.set(on, forKey: "collapseMenus")
-            self.surface.collapseMenus = on
+            self.defaults.set(choice.rawValue, forKey: "appMenus")
+            self.surface.menus = choice
             self.refreshSettings()
         }
         model.setMusic = { [weak self] look in
@@ -569,12 +615,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.settingsPictures = [:]
             self?.gatherer.consider()
         }
+        clock.reload()
         refreshSettings(capture: true)
         settings.show()
     }
 
-    /// The settings rows: the items on the focused bar from left to right, then any other
-    /// bar's, then hidden items not on any bar now.
+    /// The settings rows: the items on the focused bar from left to right, as they will be once they are
+    /// arranged, then any other bar's, then hidden items not on any bar now.
     private func refreshSettings(capture: Bool = false) {
         let wishes = self.wishes
         let ordered = observer.snapshots.sorted { $0.focused && !$1.focused }
@@ -586,17 +633,21 @@ final class AppController: NSObject, NSApplicationDelegate {
                 rows.append(SettingsItem(id: item.id, name: name.app, detail: name.detail,
                                          icon: NSRunningApplication(processIdentifier: item.pid)?.icon,
                                          picture: settingsPictures[item.id], pictureWidth: item.frame.width,
-                                         hidden: wishes.hidden.contains(item.id), onBar: true))
+                                         hidden: wishes.hidden.contains(item.id), onBar: true,
+                                         movable: Order.canMove(item, among: Order.placed(snapshot))))
             }
         }
+        let order = Order.arranged(rows.map(\.id), by: wishes.order)
+        rows.sort { order.firstIndex(of: $0.id)! < order.firstIndex(of: $1.id)! }
         for id in wishes.hidden.sorted(by: { $0.description < $1.description }) where !seen.contains(id) {
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id.owner)
             let name = url.map { FileManager.default.displayName(atPath: $0.path) } ?? id.owner
             rows.append(SettingsItem(id: id, name: name, detail: "", icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) },
-                                     picture: nil, pictureWidth: 22, hidden: true, onBar: false))
+                                     picture: nil, pictureWidth: 22, hidden: true, onBar: false, movable: false))
         }
-        settings.model.state = SettingsState(items: rows, collapseMenus: collapseMenus, gatherHidden: gatherHidden,
-                                             captureAllowed: Capture.allowed, music: musicLook, workspaces: showWorkspaces)
+        settings.model.state = SettingsState(items: rows, menus: appMenusShown, gatherHidden: gatherHidden,
+                                             captureAllowed: Capture.allowed, music: musicLook, workspaces: showWorkspaces,
+                                             look: defaults.look)
 
         // Pictures from the focused bar, where positions are read.
         guard capture, let focused = ordered.first(where: \.focused) else { return }
@@ -610,18 +661,32 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Opens the real menu under the drawn logo (0) or title: with a press on the bar with focus, or
+    /// with a click on the real one, which also moves focus there.
+    private func openTitle(_ index: Int, on snapshot: BarSnapshot) {
+        surface.closePanel()
+        let span = index == 0 ? snapshot.menus.map { $0.lowerBound...($0.lowerBound + 30) }
+            : index <= snapshot.titles.count ? snapshot.titles[index - 1].span : nil
+        guard let span else { return }
+        let bar = observer.menuBars[snapshot.display.id] ?? observer.frontBar
+        if snapshot.focused, let title = bar?.titles.first(where: { abs($0.frame.minX - span.lowerBound) < 2 }) {
+            actuator.press(title.element, label: title.title)
+        } else {
+            actuator.click(at: CGPoint(x: span.lowerBound + 15, y: snapshot.display.barRect.midY), through: surface.allWindows)
+        }
+    }
+
     private func watchSelection() {
-        guard surface.collapseMenus, let bar = observer.frontBar else { return }
+        guard let bar = observer.frontBar else { return }
         selection.watch(bar)
     }
 
     private func selectionChanged(pid: pid_t, index: Int?) {
-        // The Apple menu isn't covered; its own highlight shows.
-        guard let bar = observer.frontBar, bar.pid == pid, let index, index > 0, index < bar.titles.count else {
+        guard let bar = observer.frontBar, bar.pid == pid, let index, index < bar.titles.count else {
             return surface.update(highlight: nil)
         }
         let title = bar.titles[index]
-        surface.update(highlight: MenuHighlight(title: title.title, frame: title.frame, bold: index == 1))
+        surface.update(highlight: MenuHighlight(title: index == 0 ? nil : title.title, frame: title.frame, bold: index == 1))
     }
 
     /// Press the real item where Accessibility describes it; on a display without focus,

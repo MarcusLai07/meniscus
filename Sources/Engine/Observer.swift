@@ -238,7 +238,8 @@ public final class Observer {
     {
         let bar = front.map { MenuBarRead(pid: $0, titles: MenuReader.titles(pid: $0)) }
         // Titles the bar has no room for are zero wide; they stay in our menu but not in spans.
-        let menus = bar?.titles.map(\.frame).filter { $0.width > 0 } ?? []
+        let shown = bar?.titles.filter { $0.frame.width > 0 } ?? []
+        let menus = shown.map(\.frame), names = shown.map(\.title)
         let menusEnd = menus.map(\.maxX).max() ?? lastMenusEnd
         let menusMoved = abs(menusEnd - lastMenusEnd) > 1
         if menusMoved { settling = 2 }
@@ -298,7 +299,7 @@ public final class Observer {
 
         let ids = Identity.assign(entries.map(\.raw), displays: displays)
         known = zip(ids, entries).map { Known(id: $0, found: $1) }
-        if let read = Layout.readMenus(menus, displays: displays) {
+        if let read = Layout.readMenus(menus, names: names, displays: displays) {
             lastMenus[read.display] = read.spans
             lastBars[read.display] = bar
         }
@@ -311,7 +312,7 @@ public final class Observer {
                 }
             }
         }
-        let snapshots = Layout.snapshots(items: known.map { (id: $0.id, raw: $0.found.raw) }, menus: menus,
+        let snapshots = Layout.snapshots(items: known.map { (id: $0.id, raw: $0.found.raw) }, menus: menus, names: names,
                                          displays: displays, remembered: lastMenus,
                                          lastItems: lastItems.mapValues { Layout.living($0, apps: apps) })
         if let focused = snapshots.first(where: \.focused) { lastItems[focused.display.id] = focused.items }

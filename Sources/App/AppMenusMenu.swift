@@ -19,19 +19,19 @@ final class AppMenusMenu: NSObject, NSMenuDelegate {
     /// The element each submenu is read from, until it has been.
     private var unread: [ObjectIdentifier: AXUIElement] = [:]
 
-    init(bar: MenuBarRead, actuator: Actuator) {
+    /// - Parameter drawn: how many of the app's titles are on the bar already.
+    init(bar: MenuBarRead, after drawn: Int, actuator: Actuator) {
         self.bar = bar
         self.actuator = actuator
         super.init()
         menu.autoenablesItems = false
-        // The Apple menu stays on the bar, uncovered.
-        for title in bar.titles.dropFirst() where !title.title.isEmpty {
+        for title in bar.titles.dropFirst(1 + drawn) where !title.title.isEmpty {
             let item = NSMenuItem(title: title.title, action: nil, keyEquivalent: "")
             item.submenu = submenu(title.title, under: title.element)
             menu.addItem(item)
         }
         if bar.help != nil {
-            menu.addItem(.separator())
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
             let search = NSMenuItem(title: "Search Menus…", action: #selector(search(_:)), keyEquivalent: "/")
             search.keyEquivalentModifierMask = [.command, .shift]
             search.target = self

@@ -176,7 +176,8 @@ struct BarSnapshot { var time: Date; var display: DisplayInfo; var focused: Bool
 
 From 004:
 
-- **Backdrop, level 24:** the theme. Rounded pills, gaps and colours behind the real
+- **Backdrop, level 24:** the theme: a palette drawn in a style (`Look`), each piece as the same
+  `Island` view the pill, covers and widgets use. Rounded pills, gaps and colours behind the real
   items. Real items are untouched and keep their places.
 - **Cover, level 25 or 26:** tiles that hide what is underneath: the status pill over
   Battery, Control Center and Clock; later drawn copies of third-party items.
@@ -210,6 +211,21 @@ forwarded real click on the Clock (003 C), with the pointer saved and restored. 
 reads the Clock's frame at click time, not a fixed spot. Battery history is recorded by
 us, one point a minute at best (003 L).
 
+**The battery's panel** shows the charge and the Mac's use over six hours, where the power comes from
+now (`PowerReading`: the adapter, the battery, or both when the Mac uses more than the adapter gives),
+the battery's temperature, its cycles and its health. All but the health come from the battery's
+registry entries, read every 3 s only while the panel is open; on macOS 27 the temperature is with the
+battery's pack. The health is macOS's own figure, from its power report once a day, since the registry
+only has the capacities (4554 of 4629 mAh, 98 %, where macOS says 100 %). In the pill the battery's tip
+is a bolt while it charges and a plug while the adapter runs the Mac.
+
+**Events** in the clock's panel come from macOS's calendar store (EventKit, `CalendarReader`), read
+only while the panel is open, from the calendars left on in Settings › Clock, and only once the person allows it; the panel has the button that makes
+macOS ask. A process started from a terminal would ask in the terminal's name, so it doesn't ask and
+says why. Opened as an app, menubar-fluid waits for Accessibility rather than quitting, and starts
+its bar once that is allowed. Which events a day has, what comes next and how that is said are
+`Agenda`'s, which is pure. The clock ticks once a second, and stops when the panel closes.
+
 ### 4.4 Widgets that move out of the way (the LeftBar rule)
 
 A pure solver: given the zones a widget may use and a list of **blockers** (front
@@ -218,9 +234,17 @@ and the right-side items), choose the nearest free gap and animate to it. Inputs
 live from the observer, with the 150 ms re-read after switches, instead of a fixed
 distance and a 400 ms wait. On a display without focus the blockers are inferred (4.1).
 
-A widget that has a place keeps it until something needs the room. Placed anew each time, right
-after the menus, the desktops' tiles jumped by up to 540 pt at every change of app, away from
-under the pointer that had just clicked one (live, 2026-12-16).
+Every widget has a **home** on its bar (`Arrange.Homes`) and stands still there. The row starts after
+the "⋯" button with room left for the longest name of an app that runs, so it is in the same place
+whichever app is in front; only an app that reaches further still moves it, once. The desktops come
+first in the row. The microphone and camera lights and the music pill get their homes behind them, and
+coming or going never moves the desktops. What is in the way for a moment sends a widget to the nearest
+room, and it comes back afterwards. It would rather show fewer icons at home than go elsewhere.
+
+Three things made the tiles jump before (all live, 2026-12-16): they were placed right after the menus
+of each app; after that was mended, they kept whatever place something had pushed them to; and while
+desktops slide, the Dock draws copies of every window that is on all desktops, so the widgets made way
+for copies of themselves. `WindowWatch` now leaves the Dock's windows out.
 
 ### 4.5 Motion
 
@@ -282,13 +306,16 @@ stepping back left of what it reveals (007 K).
 
 As built in 2a (run live 2026-12-15, results in 6):
 
-- **The cover** starts at the app's own name and leaves the Apple menu. On a theme with an
-  opaque bar it is plain bar up to the first item or the notch, so a longer menu never
-  shows while the new app's titles are being read. On a theme without (Classic) it is a
-  pill like the status pill, sized to the titles, drawn only on a bar where they were read,
-  and it grows without animating. It always stops short of the first item to its right,
-  which is how it steps back from expanded overflow. The right-click menu turns it off
-  (`collapseMenus`).
+- **The cover** starts at the bar's left end (since 2026-12-16; before, it left the Apple menu). It
+  draws the Apple logo, the app's name and File where the real ones are, then the "⋯", all on one
+  piece. A click on one presses the real one, whose menu opens there; on a bar without focus it is a
+  real click. Past the piece the cover looks like the bar. On a theme with an opaque bar that is plain
+  bar up to the first item or the notch, so a longer menu never shows while the new app's titles are
+  being read. On one without it is macOS's clear glass, put right to the bar's own colour (research 016),
+  as long as the longest menus seen on that bar, only where they were read, and it grows without animating. Widgets may sit on that part. The cover
+  always stops short of the first item to its right, which is how it steps back from expanded
+  overflow. `appMenus` in the preferences is `button` (only the "⋯"), `first` or `all` (the real
+  titles, with only the logo drawn).
 - **Our menu** lists the titles from the last read, and reads each title's entries when its
   submenu opens (007 J: 0–5 ms), with a time limit. Shortcuts and checkmarks are shown;
   alternates are paired when they add Option or repeat the title (007 J). Every entry is
@@ -315,7 +342,8 @@ only when something shows them: the reveal bar opening, and the settings window.
 The app moves the real items with macOS's own Command-drag (D6, research 010). One rule:
 **hidden items gather at the left end of the bar.** One cover then holds them all, the gaps
 they left close, and on the notched display they are the first to go into the system's
-overflow. macOS keeps the order, so ours isn't saved; people put shown items in order
+overflow. The cover looks like the bar with the icons gone (4.7, research 016); only a small arrow,
+joined to the icons that show, opens the reveal bar. macOS keeps the order, so ours isn't saved; people put shown items in order
 themselves by holding ⌘ and dragging them on the bar.
 
 - **`Order`** plans one move at a time from what was just read, and is asked again after each.
@@ -341,6 +369,17 @@ themselves by holding ⌘ and dragging them on the bar.
 
 `defaults write com.marcuslai.menubar-fluid gatherHidden -bool false`, or the switch in
 Settings, turns it off; hidden items are then covered where they are, as in stage 2.
+
+**An order of one's own** (2026-12-16). Settings › Icons lists the items as they sit on the bar, to be
+dragged into another order. From then on that order is kept (`Wishes.order`):
+
+- `Order.arranging` takes the fewest moves: the most items that are in order already stay, and the
+  others join them one at a time. An item the order doesn't know stays beside its neighbours.
+- With gathering on, hidden items still go left; shown again, they return to their place in the order,
+  so their remembered neighbour no longer counts.
+- The same items in another order, not moved by us, means someone held ⌘ and dragged one: the order
+  follows the hand. When the items themselves change, as when an app starts again, the order holds.
+- `Gatherer` waits and gives up as above. Until someone arranges the items, macOS's order is left alone.
 
 ## 5. Decisions and open questions
 
@@ -437,7 +476,9 @@ pictures still have them.
    - **Covers** go over each run of hidden neighbours (split at a shown item or a gap
      wider than 24 pt, so never across the notch) and meet a shown neighbour halfway
      through the 1–2 pt overlap of their frames. They are plain bar on a theme with an
-     opaque bar and a pill on Classic, with a small chevron; backdrop shapes keep a gap
+     opaque bar and a pill on Classic, with a small chevron (since 2026-12-16 a stretch of the
+     icons' own shape with a dot where each hidden icon is, and then like the bar itself with one
+     small arrow); backdrop shapes keep a gap
      clear of them, as of the pill. A cover that grows or moves to another run jumps, so
      what it hides never shows while it moves.
    - **The reveal bar** (answering 2d both ways): a click on a cover opens a bar under it

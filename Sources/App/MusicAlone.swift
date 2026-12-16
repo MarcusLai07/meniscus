@@ -44,7 +44,7 @@ enum MusicAlone {
         self.music = music
         preferences = defaults
         music.model.hasSettings = false
-        music.theme = Theme.named(defaults.string(forKey: "theme"))
+        music.theme = defaults.look.theme
         music.onPill = { placePill(music) }
         music.onOpen = {
             guard let tile = pill, let display = mainDisplay() else { return }
@@ -85,7 +85,7 @@ enum MusicAlone {
             return
         }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            MainActor.assumeIsolated { music.theme = Theme.named(preferences.string(forKey: "theme")) }
+            MainActor.assumeIsolated { music.theme = preferences.look.theme }
         }
         let saved = store.string(forKey: "musicLook").flatMap(MusicLook.init)
         let look = arguments.first.flatMap(MusicLook.init) ?? saved ?? .card
@@ -291,7 +291,7 @@ enum MusicAlone {
         log("browse: shelves came \(await wait(upTo: 20) { await number(ready) > 0 }), frame \(music.window.frame)")
         await wait(1)
         await picture("2-card-open", music.window.contentView)
-        for theme in [Theme.nord, .gruvbox, .phosphor] {
+        for theme in [Theme.nord, .named("gruvbox"), .phosphor] {
             music.theme = theme
             await wait(0.6)
             await picture("2-card-open-\(theme.id)", music.window.contentView)

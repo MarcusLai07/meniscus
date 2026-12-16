@@ -65,36 +65,102 @@ public final class BatteryRecorder {
         unsaved = 0
     }
 
-    /// One reading from the battery's registry entry. The Mac's whole draw is the power
-    /// telemetry's system load when there is one, else voltage times current.
+    /// One reading for the history.
     public static func read(now: Date = Date()) -> BatterySample? {
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
-        guard service != 0 else { return nil }
-        defer { IOObjectRelease(service) }
-        var properties: Unmanaged<CFMutableDictionary>?
-        guard IORegistryEntryCreateCFProperties(service, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS,
-              let entry = properties?.takeRetainedValue() as? [String: Any]
+        guard let entry = entry(of: "AppleSmartBattery"),
+              let current = number("CurrentCapacity", in: entry), let maximum = number("MaxCapacity", in: entry), maximum > 0
         else { return nil }
-        func number(_ key: String, in dictionary: [String: Any] = entry) -> Int64? {
-            (dictionary[key] as? NSNumber)?.int64Value
-        }
-        guard let current = number("CurrentCapacity"), let maximum = number("MaxCapacity"), maximum > 0 else { return nil }
-
-        var watts = 0.0
-        if let telemetry = entry["PowerTelemetryData"] as? [String: Any], let load = number("SystemLoad", in: telemetry), load > 0 {
-            watts = Double(load) / 1000
-        } else if let volts = number("Voltage"), let amps = number("InstantAmperage") ?? number("Amperage") {
-            watts = abs(Double(volts) * Double(amps)) / 1_000_000
-        }
         // 65535 means macOS is still estimating.
-        let minutes = number("TimeRemaining").flatMap { $0 > 0 && $0 < 6000 ? Int($0) : nil }
+        let minutes = number("TimeRemaining", in: entry).flatMap { $0 > 0 && $0 < 6000 ? Int($0) : nil }
         return BatterySample(
             time: now,
             percent: Int((Double(current) * 100 / Double(maximum)).rounded()),
-            watts: watts,
+            watts: load(entry),
             charging: entry["IsCharging"] as? Bool ?? false,
             pluggedIn: entry["ExternalConnected"] as? Bool ?? false,
-            minutesLeft: minutes
+            minutesLeft: minutes,
+            temperature: temperature(entry)
         )
+    }
+
+    /// Where the power comes from now, for the battery's panel.
+    public static func power() -> PowerReading? {
+        guard let entry = entry(of: "AppleSmartBattery") else { return nil }
+        let telemetry = entry["PowerTelemetryData"] as? [String: Any] ?? [:]
+        var adapter: PowerReading.Adapter?
+        if entry["ExternalConnected"] as? Bool == true {
+            let limit = (entry["AdapterDetails"] as? [String: Any]).flatMap { number("Watts", in: $0) }
+            adapter = PowerReading.Adapter(watts: Double(number("SystemPowerIn", in: telemetry) ?? 0) / 1000,
+                                           limit: limit.flatMap { $0 > 0 ? Int($0) : nil })
+        }
+        return PowerReading(
+            system: load(entry),
+            adapter: adapter,
+            battery: number("BatteryPower", in: telemetry).map { Double($0) / 1000 } ?? flow(entry),
+            charging: entry["IsCharging"] as? Bool ?? false,
+            temperature: temperature(entry),
+            cycles: number("CycleCount", in: entry).map(Int.init)
+        )
+    }
+
+    /// The battery's health in percent as macOS works it out, the figure in System Settings: its
+    /// power report has it and the registry doesn't. Asked once a day, off the main thread.
+    @MainActor public static func health(_ done: @escaping @MainActor (Int) -> Void) {
+        if let lastHealth, Date().timeIntervalSince(lastHealth.read) < 24 * 3600 { return done(lastHealth.percent) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let report = Process(), output = Pipe()
+            report.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
+            report.arguments = ["SPPowerDataType", "-json"]
+            report.standardOutput = output
+            report.standardError = FileHandle.nullDevice
+            guard (try? report.run()) != nil else { return }
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            guard let sections = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["SPPowerDataType"] as? [[String: Any]],
+                  let text = sections.lazy.compactMap({ ($0["sppower_battery_health_info"] as? [String: Any])?["sppower_battery_health_maximum_capacity"] as? String }).first,
+                  let percent = Int(text.filter(\.isNumber))
+            else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    lastHealth = (percent, Date())
+                    done(percent)
+                }
+            }
+        }
+    }
+
+    @MainActor private static var lastHealth: (percent: Int, read: Date)?
+
+    private static func entry(of kind: String) -> [String: Any]? {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kind))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        var properties: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(service, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS else { return nil }
+        return properties?.takeRetainedValue() as? [String: Any]
+    }
+
+    private static func number(_ key: String, in dictionary: [String: Any]) -> Int64? {
+        (dictionary[key] as? NSNumber)?.int64Value
+    }
+
+    /// The Mac's whole draw: the power telemetry's system load when there is one, else what the battery gives.
+    private static func load(_ entry: [String: Any]) -> Double {
+        if let telemetry = entry["PowerTelemetryData"] as? [String: Any], let load = number("SystemLoad", in: telemetry), load > 0 {
+            return Double(load) / 1000
+        }
+        return abs(flow(entry))
+    }
+
+    /// Voltage times current: into the battery, or out of it below zero.
+    private static func flow(_ entry: [String: Any]) -> Double {
+        guard let volts = number("Voltage", in: entry), let amps = number("InstantAmperage", in: entry) ?? number("Amperage", in: entry) else { return 0 }
+        return Double(volts) * Double(amps) / 1_000_000
+    }
+
+    /// In hundredths of a degree, with the battery itself on older systems and with its pack on macOS 27.
+    private static func temperature(_ entry: [String: Any]) -> Double? {
+        let pack = self.entry(of: "AppleSmartBatteryPack")?["BatteryData"] as? [String: Any]
+        guard let raw = number("Temperature", in: entry) ?? pack.flatMap({ number("Temperature", in: $0) }), raw > 0, raw < 10000 else { return nil }
+        return Double(raw) / 100
     }
 }

@@ -30,20 +30,33 @@ public struct StatusRun: Hashable, Sendable {
     public func item(_ kind: Kind) -> Item? { items.first { $0.kind == kind } }
 }
 
-/// The cover over the app's own menus and the "⋯" button on it (docs/ENGINE.md 4.7).
+/// What is drawn over the left of the bar (4.7): the Apple logo, and with the app menus shortened, the
+/// titles that stay and the "⋯" button with the rest.
 public struct MenusCover: Hashable, Sendable {
     public var rect: CGRect
-    public var button: CGRect
+    /// The logo's place, the real one's.
+    public var apple: CGRect
+    /// The titles drawn, each where the real one is, since its menu opens there.
+    public var titles: [BarTitle]
+    /// Nil when the app's real titles show, and only the logo is drawn.
+    public var button: CGRect?
+    /// The piece these are drawn on; nil where they lie on what is there already.
+    public var island: CGRect?
 
-    public init(rect: CGRect, button: CGRect) {
+    public init(rect: CGRect, apple: CGRect, titles: [BarTitle] = [], button: CGRect? = nil, island: CGRect? = nil) {
         self.rect = rect
+        self.apple = apple
+        self.titles = titles
         self.button = button
+        self.island = island
     }
 }
 
 public enum Plan {
     public static let pillKinds: Set<Kind> = [.battery, .controlCenter, .clock]
     public static let menusButtonWidth: CGFloat = 30
+    /// The arrow that stands for a run of hidden items.
+    public static let handleWidth: CGFloat = 16
     /// Items further apart than this are drawn in separate shapes. Apple's items sit 16 pt
     /// apart; other apps' items touch.
     public static let groupGap: CGFloat = 24
@@ -75,16 +88,21 @@ public enum Plan {
                       width: (upper - lower).rounded(.up), height: bar.height - 2 * theme.inset)
     }
 
-    /// The cover over the app's titles, leaving the Apple menu (4.7). It never reaches the
-    /// notch or the first item to its right, so it steps back from anything the expanded
-    /// overflow draws beside the menus (006 D), which Accessibility lists as items.
+    /// The cover over the app's titles and the Apple menu (4.7), with the first few titles drawn on it
+    /// and the rest behind "⋯". It never reaches the notch or the first item to its right, so it steps
+    /// back from anything the expanded overflow draws beside the menus (006 D), which Accessibility
+    /// lists as items.
     ///
-    /// On a theme with an opaque bar the cover is plain bar, so it takes all the room up to
-    /// there: a longer menu never shows, even before it has been read. Otherwise it is a pill
-    /// sized to the titles, drawn only where they were read (D5). The same goes for an opaque
+    /// What it draws sits on one piece; past that the cover looks like the bar itself. On a theme
+    /// with an opaque bar that is plain bar, so it takes all the room up to there: a longer menu
+    /// never shows, even before it has been read. Otherwise it is frosted glass (research 016),
+    /// as long as the titles and only where they were read (D5). The same goes for an opaque
     /// bar that may show items nobody listed: covering its "empty" part could hide them.
-    public static func menusCover(_ snapshot: BarSnapshot, theme: Theme) -> MenusCover? {
-        guard let app = snapshot.appMenus, let source = snapshot.menusSource else { return nil }
+    ///
+    /// `reach` is how far the longest menus seen on this bar went: the glass goes on to there, so that
+    /// another app's longer menus don't show for the moment before they are read.
+    public static func menusCover(_ snapshot: BarSnapshot, theme: Theme, showing count: Int = 2, reach: CGFloat = 0) -> MenusCover? {
+        guard let app = snapshot.appMenus, let source = snapshot.menusSource, let apple = appleSpan(snapshot) else { return nil }
         let display = snapshot.display
         let bar = display.barRect
         let lower = app.lowerBound.rounded(.down)
@@ -96,25 +114,56 @@ public enum Plan {
         var upper = free
         if !theme.opaqueBar || !snapshot.itemsComplete {
             guard source == .read else { return nil }
-            upper = min(app.upperBound + theme.padding, free)
+            upper = min(max(app.upperBound + theme.padding, snapshot.itemsComplete ? reach : 0), free)
         }
         upper = upper.rounded(.down)
         guard upper - lower >= menusButtonWidth else { return nil }
 
-        let top = bar.minY + theme.inset
-        let height = bar.height - 2 * theme.inset
-        let rect = theme.opaqueBar
-            ? CGRect(x: lower, y: bar.minY, width: upper - lower, height: bar.height)
-            : CGRect(x: lower, y: top, width: upper - lower, height: height)
-        return MenusCover(rect: rect, button: CGRect(x: lower, y: top, width: menusButtonWidth, height: height))
+        var titles = Array(snapshot.titles.prefix(count))
+        while let last = titles.last, last.span.upperBound.rounded(.up) + menusButtonWidth > upper { titles.removeLast() }
+        func piece(_ lower: CGFloat, _ upper: CGFloat) -> CGRect {
+            CGRect(x: lower, y: bar.minY + theme.inset, width: upper - lower, height: bar.height - 2 * theme.inset)
+        }
+        let end = titles.last?.span.upperBound.rounded(.up) ?? lower
+        let button = piece(end, end + menusButtonWidth)
+        return MenusCover(
+            rect: CGRect(x: bar.minX, y: bar.minY, width: upper - bar.minX, height: bar.height),
+            apple: piece(apple.lowerBound, apple.upperBound), titles: titles, button: button,
+            island: theme.menusFill == nil ? nil : piece(bar.minX + theme.gap, button.maxX)
+        )
+    }
+
+    /// Where the app's real titles show, only the Apple logo is drawn over, on the menus' own shape.
+    public static func appleCover(_ snapshot: BarSnapshot, theme: Theme) -> MenusCover? {
+        guard let apple = appleSpan(snapshot) else { return nil }
+        let bar = snapshot.display.barRect
+        let rect = CGRect(x: apple.lowerBound, y: bar.minY, width: apple.upperBound - apple.lowerBound, height: bar.height)
+        return MenusCover(rect: rect, apple: rect.insetBy(dx: 0, dy: theme.inset), island: menusShape(snapshot, theme: theme))
+    }
+
+    /// The piece the real titles sit on.
+    private static func menusShape(_ snapshot: BarSnapshot, theme: Theme) -> CGRect? {
+        guard theme.menusFill != nil, let menus = snapshot.menus else { return nil }
+        let bar = snapshot.display.barRect
+        let lower = max(menus.lowerBound - theme.padding, bar.minX + theme.gap)
+        var upper = menus.upperBound + theme.padding
+        if let notch = snapshot.display.notch { upper = min(upper, notch.lowerBound - theme.gap) }
+        guard upper - lower > 4 else { return nil }
+        return CGRect(x: lower, y: bar.minY + theme.inset, width: upper - lower, height: bar.height - 2 * theme.inset)
+    }
+
+    /// From the Apple menu's own edge to the app's name.
+    private static func appleSpan(_ snapshot: BarSnapshot) -> ClosedRange<CGFloat>? {
+        guard let all = snapshot.menus else { return nil }
+        let upper = snapshot.appMenus?.lowerBound ?? all.upperBound
+        return upper - all.lowerBound > 10 ? all.lowerBound...upper : nil
     }
 
     /// The backdrop's shapes: the bar fill, the menus' shape and one shape per group of
-    /// items the pill doesn't cover. With the app menus covered, the menus' shape keeps only
-    /// the Apple menu; hidden items leave the groups, which re-form around their covers and
-    /// keep a gap clear of them, as of the pill.
+    /// items the pill doesn't cover. With the app menus covered, the cover stands in for the
+    /// menus' shape. Hidden items have no shape but their arrow, which joins the items beside it.
     public static func backdrop(_ snapshot: BarSnapshot, theme: Theme, pill: CGRect?, cover: CGRect? = nil,
-                                hidden: [HiddenRun] = []) -> [BarShape] {
+                                runs: [HiddenRun] = []) -> [BarShape] {
         let display = snapshot.display
         let bar = display.barRect
         let top = bar.minY + theme.inset
@@ -124,20 +173,12 @@ public enum Plan {
         if theme.barFill != nil {
             shapes.append(BarShape(id: "bar", role: .bar, rect: bar))
         }
-        if theme.menusFill != nil, let menus = snapshot.menus {
-            let lower = max(menus.lowerBound - theme.padding, bar.minX + theme.gap)
-            var upper = menus.upperBound + theme.padding
-            if let notch = display.notch { upper = min(upper, notch.lowerBound - theme.gap) }
-            if let cover { upper = min(upper, cover.minX - theme.gap) }
-            if upper - lower > 4 {
-                shapes.append(BarShape(id: "menus", role: .menus,
-                                    rect: CGRect(x: lower, y: top, width: upper - lower, height: height)))
-            }
+        if cover == nil, let menus = menusShape(snapshot, theme: theme) {
+            shapes.append(BarShape(id: "menus", role: .menus, rect: menus))
         }
         if theme.itemsFill != nil {
-            let covered = Set(statusRun(snapshot)?.items.map(\.id) ?? [])
-            let hiddenIDs = Set(hidden.flatMap { $0.items.map(\.id) })
-            let rest = snapshot.items.filter { !covered.contains($0.id) && !hiddenIDs.contains($0.id) }
+            let covered = Set((statusRun(snapshot)?.items ?? []).map(\.id) + runs.flatMap(\.items).map(\.id))
+            let rest = snapshot.items.filter { !covered.contains($0.id) }.map(\.frame) + runs.map(\.handle)
             for (index, group) in groups(rest).reversed().enumerated() {
                 var lower = group.lowerBound - theme.padding
                 var upper = group.upperBound + theme.padding
@@ -146,11 +187,6 @@ public enum Plan {
                     if group.upperBound <= notch.lowerBound { upper = min(upper, notch.lowerBound) }
                 }
                 if let pill, group.upperBound <= pill.minX { upper = min(upper, pill.minX - theme.gap) }
-                // A cover meets its shown neighbour inside their 1–2 pt overlap.
-                for run in hidden {
-                    if group.upperBound <= run.rect.minX + 2 { upper = min(upper, run.rect.minX - theme.gap) }
-                    if group.lowerBound >= run.rect.maxX - 2 { lower = max(lower, run.rect.maxX + theme.gap) }
-                }
                 lower = max(lower, bar.minX)
                 upper = min(upper, bar.maxX)
                 guard upper - lower > 4 else { continue }
@@ -163,10 +199,9 @@ public enum Plan {
 
     /// Spans of items that sit together, split by gaps wider than `groupGap`. The notch
     /// (179 pt) is always wider, so items on either side of it never share a shape.
-    static func groups(_ items: [Item]) -> [ClosedRange<CGFloat>] {
+    static func groups(_ frames: [CGRect]) -> [ClosedRange<CGFloat>] {
         var spans: [ClosedRange<CGFloat>] = []
-        for item in items.sorted(by: { $0.frame.minX < $1.frame.minX }) {
-            let frame = item.frame
+        for frame in frames.sorted(by: { $0.minX < $1.minX }) {
             if let current = spans.last, frame.minX - current.upperBound <= groupGap {
                 spans[spans.count - 1] = current.lowerBound...max(current.upperBound, frame.maxX)
             } else {

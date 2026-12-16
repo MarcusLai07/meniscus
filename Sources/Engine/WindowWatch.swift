@@ -122,6 +122,9 @@ public final class WindowWatch {
             } else if layer == 101, let pid = window[kCGWindowOwnerPID as String] as? pid_t {
                 state.menuOwners.insert(pid)
             } else if layer > 24, layer < 101, owner != "Window Server",
+                      // While desktops slide, the Dock draws copies of every window that is on all of them, ours
+                      // too, so the widgets made way for themselves (seen live 2026-12-16).
+                      owner != "Dock",
                       window[kCGWindowOwnerPID as String] as? pid_t != own {
                 floating.append(bounds.integral)
             }

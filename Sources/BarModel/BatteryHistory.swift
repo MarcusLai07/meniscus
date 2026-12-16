@@ -12,14 +12,17 @@ public struct BatterySample: Codable, Hashable, Sendable {
     public var pluggedIn: Bool
     /// Minutes to empty or to full, as macOS estimates it; nil while it's still working it out.
     public var minutesLeft: Int?
+    /// In degrees Celsius; nil in samples from before it was recorded.
+    public var temperature: Double?
 
-    public init(time: Date, percent: Int, watts: Double, charging: Bool, pluggedIn: Bool, minutesLeft: Int? = nil) {
+    public init(time: Date, percent: Int, watts: Double, charging: Bool, pluggedIn: Bool, minutesLeft: Int? = nil, temperature: Double? = nil) {
         self.time = time
         self.percent = percent
         self.watts = watts
         self.charging = charging
         self.pluggedIn = pluggedIn
         self.minutesLeft = minutesLeft
+        self.temperature = temperature
     }
 }
 

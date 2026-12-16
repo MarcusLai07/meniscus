@@ -30,7 +30,7 @@ public struct DesktopWindow: Hashable, Sendable {
     public var ordinary: Bool
     /// Behind everything, where the desktop's own windows are.
     public var behind: Bool
-    /// The display its middle is on, by the file's name for it.
+    /// The display its middle is on, by the file's name for it; empty when the file has none.
     public var display: String
     public var frame: CGRect
 
@@ -105,6 +105,9 @@ public struct DesktopsState: Equatable, Sendable {
     /// The ordinary windows last known on each desktop.
     private var known: [Int: Set<Int>] = [:]
     private var apps: [Int: Int32] = [:]
+    /// The windows behind everything that were on screen with each desktop. After a screen comes or
+    /// goes, macOS makes new ones and can leave its file as it was for hours (research/015).
+    private var signs: [Int: Set<Int>] = [:]
     private var last: [DesktopWindow] = []
     private var lastMoved = -Double.infinity
 
@@ -124,7 +127,7 @@ public struct DesktopsState: Equatable, Sendable {
         let before = tiles
         let fresh = next != file
         file = next
-        let behind = Set(all.filter(\.behind).map(\.id)), ordinary = all.filter(\.ordinary)
+        let backs = all.filter(\.behind), behind = Set(backs.map(\.id)), ordinary = all.filter(\.ordinary)
         let visible = ordinary.filter { onScreen.contains($0.id) }.sorted { $0.id < $1.id }
         if visible != last { (last, lastMoved) = (visible, time) }
         settled = time - lastMoved >= Self.still
@@ -138,6 +141,8 @@ public struct DesktopsState: Equatable, Sendable {
         for desktop in next.desktops where fresh || known[desktop.id] == nil { known[desktop.id] = next.windows[desktop.id] ?? [] }
         known = known.filter { id, _ in next.desktops.contains { $0.id == id } }
         for id in known.keys { known[id]?.formIntersection(apps.keys) }
+        // One whose windows behind everything were replaced has to be learned again.
+        signs = signs.filter { id, windows in known[id] != nil && (!settled || windows.isSubset(of: behind)) }
 
         var now: Set<Int> = []
         for (display, desktops) in Dictionary(grouping: next.desktops, by: \.display) {
@@ -147,7 +152,10 @@ public struct DesktopsState: Equatable, Sendable {
             let old = desktops.first { showing.contains($0.id) }
             // Two while one slides in: wait for the end. None: the only one without such windows, or
             // else it can't be told this way, so go by the file.
-            let sure = there.count == 1 ? there[0] : there.isEmpty && blank.count == 1 ? blank[0] : nil
+            let here = visible.filter { $0.display == display }.map(\.id)
+            let back = Set(backs.filter { $0.display == display && onScreen.contains($0.id) }.map(\.id))
+            let sure = there.count == 1 ? there[0] : !there.isEmpty ? nil : blank.count == 1 ? blank[0]
+                : told(of: blank, here: here.filter { uses[$0, default: 0] < 2 }, back: back)
             if let sure {
                 now.insert(sure.id)
             } else if let old, there.count > 1 || !fresh {
@@ -157,14 +165,28 @@ public struct DesktopsState: Equatable, Sendable {
             }
             // The one that shows: what is on screen.
             guard settled, let sure, sure == old else { continue }
-            let here = Set(visible.filter { $0.display == display }.map(\.id))
-            known[sure.id] = here
+            known[sure.id] = Set(here)
+            signs[sure.id] = back
             // Some windows are on every desktop; the rest can have come from another one.
             let moved = here.filter { uses[$0, default: 0] < 2 }
             for id in known.keys where id != sure.id { known[id]?.subtract(moved) }
         }
         showing = now
         return tiles != before
+    }
+
+    /// The one of `desktops` that shows, where the file doesn't know what is behind their windows: the
+    /// one that was seen with what is behind now; else the one most windows on screen belong to; else
+    /// the only one never seen that isn't known to have windows, as those would be on screen.
+    private func told(of desktops: [Desktop], here: [Int], back: Set<Int>) -> Desktop? {
+        let seen = desktops.filter { signs[$0.id].map { !$0.isEmpty && $0.isSubset(of: back) } ?? false }
+        if !seen.isEmpty { return seen.count == 1 ? seen[0] : nil }
+        let new = desktops.filter { signs[$0.id] == nil }
+        let votes = new.map { desktop in here.filter { known[desktop.id]?.contains($0) == true }.count }
+        if let most = votes.max(), most > 0 { return votes.filter { $0 == most }.count == 1 ? new[votes.firstIndex(of: most)!] : nil }
+        // Something behind that no desktop had, or this is one the file hasn't got yet.
+        let empty = new.filter { known[$0.id]?.isEmpty != false }
+        return empty.count == 1 && !back.isSubset(of: signs.values.reduce(into: []) { $0.formUnion($1) }) ? empty[0] : nil
     }
 
     public var tiles: [DesktopTile] {

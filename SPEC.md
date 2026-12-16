@@ -42,14 +42,20 @@ Wanted, in Marcus's words:
 
 - **Drawn themes** that replace the look of the whole menu bar: shapes, pills,
   gaps and colours, not just a tint. The reference gallery shows Classic,
-  Catppuccin, Gruvbox, Léman, Nord, Notch and Phosphor.
+  Catppuccin, Gruvbox, Léman, Nord, Notch and Phosphor. Since 2026-12-16 a look is colours times a
+  style: fourteen palettes or two colours of one's own, drawn as Islands, Neon, Solid, Outline or
+  Flat, and every part of the bar is drawn the same way.
 - **Hide every system component and replace it with ours.**
 - **One combined status pill** at the right holding battery, date and time, and
   Control Center, in a single piece.
-  - Time expands to a calendar (month view, today, Open Calendar).
+  - Time expands to a clock panel: an analog and a digital clock, the month with a mark on days
+    that have events, and what comes next. Its neon colours come from the theme. There are six
+    clocks to choose from, and Settings says whose calendars count.
+  - The battery shows its percentage inside.
   - Battery expands to a **consumption curve** (power use over time).
   - Control Center's controls live in the same pill.
-- **A tiny corner button in the gap** that opens Notification Center.
+- **A small bell at the pill's end** that opens Notification Center. It was a dot until
+  2026-12-16, which read as one of macOS's indicator lights.
 
 What this changes:
 
@@ -78,6 +84,9 @@ Decided (2026-12-13):
   reveal bar and Settings show pictures.
 - **The app menus collapse behind a button** (a "⋯" at the left) that opens the
   front app's menus. How we read and open them is research item 13.
+- **Changed 2026-12-16: the app's name and File stay out**, and the "⋯" has the rest. The Apple logo
+  and the titles are drawn in the theme on one piece. Settings › Look also offers only the "⋯", or
+  all the real titles. Where a cover has nothing on it, it looks like the bar (research 016).
 
 ## 3. Inventory of what Menubar does today
 

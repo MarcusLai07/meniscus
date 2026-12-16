@@ -1,6 +1,6 @@
-// Stage 2b (docs/ENGINE.md §6): a small settings window for which items are hidden, saved as
-// wishes by `ItemID`. The process is `accessory` only while it is open (3), so the window can
-// be used like any other; it goes back to background-only when it closes.
+// The settings window: how the bar looks, the icons on it, the clock and its calendars, and the
+// widgets, a small page each. The process is `accessory` only while it is open (docs/ENGINE.md 3), so
+// the window can be used like any other; it goes back to background-only when it closes.
 
 import AppKit
 import BarModel
@@ -18,40 +18,69 @@ struct SettingsItem: Identifiable, Equatable {
     var pictureWidth: CGFloat
     var hidden: Bool
     var onBar: Bool
+    var movable: Bool
 
     static func == (lhs: SettingsItem, rhs: SettingsItem) -> Bool {
         lhs.id == rhs.id && lhs.name == rhs.name && lhs.detail == rhs.detail && lhs.hidden == rhs.hidden
-            && lhs.onBar == rhs.onBar && (lhs.picture == nil) == (rhs.picture == nil)
+            && lhs.onBar == rhs.onBar && lhs.movable == rhs.movable && (lhs.picture == nil) == (rhs.picture == nil)
     }
+}
+
+enum SettingsPage: String, CaseIterable {
+    case look = "Look", icons = "Icons", clock = "Clock", widgets = "Widgets"
 }
 
 struct SettingsState: Equatable {
     var items: [SettingsItem] = []
-    var collapseMenus = true
+    var menus = AppMenus.first
     var gatherHidden = true
     var captureAllowed = false
     var music = MusicLook.off
     var workspaces = true
+    var look = Look()
 }
 
 final class SettingsModel: ObservableObject {
     @Published var state = SettingsState()
+    @Published var page = SettingsPage.look
     var setHidden: (ItemID, Bool) -> Void = { _, _ in }
-    var setCollapse: (Bool) -> Void = { _ in }
+    /// The shown items in their new order, from left to right.
+    var arrange: ([ItemID]) -> Void = { _ in }
+    var setMenus: (AppMenus) -> Void = { _ in }
     var setGather: (Bool) -> Void = { _ in }
     var setMusic: (MusicLook) -> Void = { _ in }
     var setWorkspaces: (Bool) -> Void = { _ in }
+    var setLook: (Look) -> Void = { _ in }
     var allowCapture: () -> Void = {}
 }
 
 struct SettingsView: View {
+    static let size = CGSize(width: 460, height: 580)
+
     @ObservedObject var model: SettingsModel
+    @ObservedObject var clock: ClockModel
 
     var body: some View {
-        let state = model.state
+        VStack(spacing: 0) {
+            Picker("Page", selection: $model.page) {
+                ForEach(SettingsPage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 4)
+            switch model.page {
+            case .look: LookPage(model: model)
+            case .icons: IconsPage(model: model)
+            case .clock: ClockPage(clock: clock, theme: model.state.look.theme)
+            case .widgets: widgets
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+    }
+
+    private var widgets: some View {
         Form {
             Section {
-                Picker("Show the player", selection: Binding(get: { state.music }, set: model.setMusic)) {
+                Picker("Show the player", selection: Binding(get: { model.state.music }, set: model.setMusic)) {
                     Text("Off").tag(MusicLook.off)
                     Text("Desktop card").tag(MusicLook.card)
                     Text("Menu bar pill").tag(MusicLook.pill)
@@ -61,72 +90,175 @@ struct SettingsView: View {
             } footer: {
                 Text("The card sits on the desktop and unfolds to browse. The pill sits in the first free gap on the bar and "
                     + "opens below it; on a full bar it shrinks, then waits for room. Off stops the music and keeps you signed in.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .footnote()
             }
             Section {
-                Toggle("Show desktops on the bar", isOn: Binding(get: { state.workspaces }, set: model.setWorkspaces))
+                Toggle("Show desktops on the bar", isOn: Binding(get: { model.state.workspaces }, set: model.setWorkspaces))
             } header: {
                 Text("Workspaces")
             } footer: {
                 Text("Each desktop is a tile with the icons of its apps; click one to go there. It uses the “Switch to Desktop” "
                     + "shortcuts in System Settings › Keyboard that are on, or else moves one desktop at a time.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .footnote()
             }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: Look
+
+private struct LookPage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let look = model.state.look
+        Form {
             Section {
-                ForEach(state.items) { item in
-                    Toggle(isOn: Binding(get: { item.hidden }, set: { model.setHidden(item.id, $0) })) {
-                        HStack(spacing: 10) {
-                            picture(item).frame(width: max(item.pictureWidth, 22), height: 22)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(item.name)
-                                Text(item.onBar ? item.detail : "Not on the bar now")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
+                BarPreview(theme: look.theme, menus: model.state.menus)
+                swatches(look)
+                if look.palette == "custom" {
+                    picker("Background", \.base)
+                    picker("Accent", \.accent)
+                }
+            } header: {
+                Text("Colours")
+            } footer: {
+                Text("The same colours run through the bar, its panels and the widgets. macOS draws the app icons white or black "
+                    + "to suit your wallpaper, so choose a background they read on.")
+                    .footnote()
+            }
+            Section("Style") {
+                Picker("Style", selection: Binding(get: { look.theme.style }, set: { style in change { $0.style = style } })) {
+                    ForEach(BarStyle.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                Picker("App menus", selection: Binding(get: { model.state.menus }, set: model.setMenus)) {
+                    ForEach(AppMenus.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func swatches(_ look: Look) -> some View {
+        let custom = Look(palette: "custom", base: look.base, accent: look.accent).colours
+        return VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 8), spacing: 8) {
+                ForEach(Palette.all + [custom]) { palette in
+                    Button { change { $0.palette = palette.id } } label: { Swatch(palette: palette, chosen: palette.id == look.palette) }
+                        .buttonStyle(.plain)
+                        .help(palette.name)
+                        .accessibilityLabel(palette.name)
+                        .accessibilityAddTraits(palette.id == look.palette ? .isSelected : [])
+                }
+            }
+            Text(look.colours.name).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+        }
+    }
+
+    private func picker(_ title: String, _ part: WritableKeyPath<Look, RGBA>) -> some View {
+        ColorPicker(title, selection: Binding(get: { Color(model.state.look[keyPath: part]) }, set: { color in
+            guard let color = NSColor(color).usingColorSpace(.sRGB) else { return }
+            let parts = [color.redComponent, color.greenComponent, color.blueComponent].map { UInt32((max(0, min(1, $0)) * 255).rounded()) }
+            change { $0[keyPath: part] = RGBA(parts[0] << 16 | parts[1] << 8 | parts[2]) }
+        }), supportsOpacity: false)
+    }
+
+    private func change(_ edit: (inout Look) -> Void) {
+        var look = model.state.look
+        edit(&look)
+        model.setLook(look)
+    }
+}
+
+private struct Swatch: View {
+    var palette: Palette
+    var chosen: Bool
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Color(palette.base))
+            Circle().inset(by: 8).fill(LinearGradient(colors: palette.glow.map { Color($0) }, startPoint: .topLeading, endPoint: .bottomTrailing))
+            Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
+            if palette.id == "custom" { Image(systemName: "eyedropper").font(.system(size: 9, weight: .bold)).foregroundStyle(Color(palette.accent.ink)) }
+            if chosen { Circle().inset(by: -3).strokeBorder(Color.accentColor, lineWidth: 2) }
+        }
+        .frame(width: 32, height: 32)
+        .padding(3)
+        .contentShape(Circle())
+    }
+}
+
+// MARK: Icons
+
+private struct IconsPage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let state = model.state, shown = state.items.filter { !$0.hidden }, hidden = state.items.filter(\.hidden)
+        VStack(spacing: 0) {
+            List {
+                Section("On the bar, from left to right") {
+                    ForEach(shown) { row($0).moveDisabled(!$0.movable) }
+                        .onMove { from, to in
+                            var ids = shown.map(\.id)
+                            ids.move(fromOffsets: from, toOffset: to)
+                            model.arrange(ids)
                         }
-                    }
+                    if shown.isEmpty { Text("No icons read yet.").foregroundStyle(.secondary) }
                 }
-                if state.items.isEmpty {
-                    Text("No items read yet.").foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Hidden items")
-            } footer: {
-                Text("A hidden item is covered on the bar and listed in the bar that opens below it. "
-                    + "Battery, Control Center and Clock are always under the status pill.")
-                    .font(.caption).foregroundStyle(.secondary)
+                if !hidden.isEmpty { Section("Hidden") { ForEach(hidden) { row($0) } } }
             }
-            Section {
-                Toggle("Gather hidden items at the left", isOn: Binding(get: { state.gatherHidden }, set: model.setGather))
-            } header: {
-                Text("Order")
-            } footer: {
-                Text("Hidden items move to the left end of the bar when this window closes; the pointer moves by itself "
-                    + "for a moment while they do. An item you show again goes back where it was. "
-                    + "To put shown items in another order, hold ⌘ and drag them on the bar.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Pictures") {
-                if state.captureAllowed {
-                    Label("The reveal bar shows pictures of hidden items.", systemImage: "checkmark.circle")
-                } else {
+            .listStyle(.inset)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 20).padding(.top, 8)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Drag to arrange. The icons move when this window closes; the pointer moves by itself for a moment while they do. "
+                    + "The order is kept, also when apps start again, and follows any icon you hold ⌘ and drag on the bar.")
+                    .footnote()
+                Toggle("Gather hidden icons at the left", isOn: Binding(get: { state.gatherHidden }, set: model.setGather))
+                if !state.captureAllowed {
                     HStack {
-                        Text("Without Screen Recording, the reveal bar shows app icons.")
+                        Text("Hidden icons show as app icons without Screen Recording.")
                         Spacer()
                         Button("Allow…", action: model.allowCapture)
                     }
                 }
             }
-            Section("App menus") {
-                Toggle("Collapse app menus behind “⋯”", isOn: Binding(get: { state.collapseMenus }, set: model.setCollapse))
+            .padding(.horizontal, 24).padding(.vertical, 12)
+        }
+    }
+
+    private func row(_ item: SettingsItem) -> some View {
+        HStack(spacing: 10) {
+            // One width for all, so that the names line up.
+            picture(item).frame(width: 46, height: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name).lineLimit(1)
+                let detail = item.onBar ? item.detail : "Not on the bar now"
+                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 8)
+            Button { model.setHidden(item.id, !item.hidden) } label: {
+                Image(systemName: item.hidden ? "eye.slash" : "eye").frame(width: 26, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(item.hidden ? .secondary : .primary)
+            .help(item.hidden ? "Show on the bar" : "Hide")
+            .accessibilityLabel(item.hidden ? "Show \(item.name)" : "Hide \(item.name)")
+            if !item.hidden {
+                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).opacity(item.movable ? 1 : 0).accessibilityHidden(true)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 440, height: 560)
+        .frame(height: 32)
     }
 
     @ViewBuilder private func picture(_ item: SettingsItem) -> some View {
         if let picture = item.picture {
-            Image(decorative: picture, scale: CGFloat(picture.width) / max(item.pictureWidth, 1))
+            let scale = CGFloat(picture.width) / max(item.pictureWidth, 1)
+            // A wide one is made to fit.
+            Image(decorative: picture, scale: max(scale, CGFloat(picture.width) / 46))
                 .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.75)))
         } else if let icon = item.icon {
             Image(nsImage: icon).resizable().frame(width: 20, height: 20)
@@ -136,8 +268,92 @@ struct SettingsView: View {
     }
 }
 
+// MARK: Clock
+
+private struct ClockPage: View {
+    @ObservedObject var clock: ClockModel
+    var theme: Theme
+
+    var body: some View {
+        Form {
+            Section("Clock") {
+                HStack(spacing: 0) {
+                    ForEach(ClockFace.allCases) { face in
+                        Button { clock.face = face } label: { choice(face) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(face.name)
+                            .accessibilityAddTraits(face == clock.face ? .isSelected : [])
+                    }
+                }
+            }
+            if let note = clock.access.note {
+                Section("Calendars") {
+                    Label(note.text, systemImage: note.symbol).foregroundStyle(.secondary)
+                    if clock.access == .unasked { Button("Show My Events…") { clock.ask() } }
+                    if clock.access == .refused { Button("Calendar Settings…") { clock.openPrivacySettings() } }
+                }
+            }
+            ForEach(accounts, id: \.name) { account in
+                Section {
+                    ForEach(account.calendars) { calendar in
+                        Toggle(isOn: binding([calendar])) {
+                            HStack(spacing: 8) {
+                                Circle().fill(Color(calendar.color)).frame(width: 9, height: 9)
+                                Text(calendar.name).lineLimit(1)
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text(account.name)
+                        Spacer()
+                        Toggle("All of \(account.name)", isOn: binding(account.calendars)).labelsHidden().controlSize(.mini)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .toggleStyle(.switch)
+        .controlSize(.small)
+    }
+
+    private func choice(_ face: ClockFace) -> some View {
+        let chosen = face == clock.face
+        return VStack(spacing: 5) {
+            AnalogClock(theme: theme, face: face, date: Self.sample).frame(width: 50, height: 50)
+            Text(face.name).font(.caption).foregroundStyle(chosen ? Color(theme.text) : Color(theme.secondaryText))
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(theme.panelFill)).padding(.horizontal, 2))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accentColor, lineWidth: chosen ? 2 : 0).padding(.horizontal, 2))
+        .contentShape(Rectangle())
+    }
+
+    /// Nine minutes past ten, as in a shop window.
+    private static let sample = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 10, minute: 9, second: 36)) ?? Date()
+
+    private var accounts: [(name: String, calendars: [CalendarChoice])] {
+        Dictionary(grouping: clock.calendars, by: \.account).sorted { $0.key < $1.key }.map { (name: $0.key, calendars: $0.value) }
+    }
+
+    /// On while any of them is.
+    private func binding(_ calendars: [CalendarChoice]) -> Binding<Bool> {
+        let ids = calendars.map(\.id)
+        return Binding(get: { !ids.allSatisfy(clock.off.contains) }, set: { clock.set(ids, on: $0) })
+    }
+}
+
+private extension View {
+    /// The notes under a section, which a form would set to the right.
+    func footnote() -> some View {
+        font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 final class SettingsWindow: NSObject, NSWindowDelegate {
     let model = SettingsModel()
+    private let clock: ClockModel
     private var window: NSWindow?
     /// The app to give focus back to: going background-only again would leave it to chance.
     private var previous: NSRunningApplication?
@@ -145,13 +361,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     var isOpen: Bool { window != nil }
 
+    init(clock: ClockModel) { self.clock = clock }
+
     func show() {
         if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 560),
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.size),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "menubar-fluid"
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView(model: model))
+            window.contentView = NSHostingView(rootView: SettingsView(model: model, clock: clock))
             window.delegate = self
             window.center()
             self.window = window
@@ -167,6 +385,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        if NSColorPanel.sharedColorPanelExists { NSColorPanel.shared.close() }
         window = nil
         if let previous, !previous.isTerminated {
             NSApp.yieldActivation(to: previous)

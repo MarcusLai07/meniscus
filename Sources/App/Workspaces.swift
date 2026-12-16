@@ -60,11 +60,11 @@ struct WorkspacesView: View {
         let theme = model.theme, tiles = model.tiles, limit = model.limit
         GeometryReader { proxy in
             let height = proxy.size.height
-            let shape = RoundedRectangle(cornerRadius: min(theme.radius, height / 2, DesktopStrip.dot / 2 - 1), style: .circular)
+            let radius = min(theme.radius, height / 2, DesktopStrip.dot / 2 - 1)
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             ZStack(alignment: .leading) {
                 row(tiles, limit) { _ in
-                    shape.fill(Color(theme.pillFill))
-                        .overlay(shape.strokeBorder(Color(theme.pillStroke ?? RGBA(0, alpha: 0)), lineWidth: 1))
+                    Island(theme: theme, radius: radius)
                 }
                 // One light that slides from tile to tile.
                 if let index = tiles.firstIndex(where: { $0.id == model.lit }) {

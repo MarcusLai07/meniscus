@@ -59,7 +59,7 @@ enum WorkspacesAlone {
     private static func place(_ tiles: [DesktopTile]) {
         let displays = Geometry.displays(barWindows: WindowWatch.read().bars, previous: [])
         for (id, strip) in strips where !displays.contains(where: { $0.id == id }) { strip.tile.hide() }
-        let theme = Theme.named(preferences.string(forKey: "theme"))
+        let theme = preferences.look.theme
         for display in displays {
             let here = DesktopsWatch.tiles(tiles, on: display.id)
             let strip = strips[display.id] ?? make(display.id)

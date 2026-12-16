@@ -11,7 +11,8 @@ import SwiftUI
 
 /// A title of the front app's menus that is highlighted under the cover (007 H).
 struct MenuHighlight: Equatable {
-    var title: String
+    /// Nil for the Apple menu.
+    var title: String?
     /// Global, top-left origin.
     var frame: CGRect
     var bold: Bool
@@ -21,6 +22,8 @@ final class Surface {
     var onAction: (PillAction, BarSnapshot) -> Void = { _, _ in }
     /// The "⋯" button was clicked on a bar.
     var onMenus: (BarSnapshot, MenusCover) -> Void = { _, _ in }
+    /// The Apple logo (0) or a title was clicked on a bar.
+    var onTitle: (BarSnapshot, Int) -> Void = { _, _ in }
     /// A cover over hidden items was clicked while the reveal bar was closed there.
     var onReveal: (BarSnapshot, HiddenRun) -> Void = { _, _ in }
 
@@ -63,11 +66,11 @@ final class Surface {
     /// Shows the lights widget even while no microphone or camera is in use, to try it.
     var alwaysShowLights = false
 
-    /// Cover the app menus with the "⋯" button, or leave them showing.
-    var collapseMenus = true {
+    /// How many of the app's titles are drawn before the "⋯" button, or all the real ones.
+    var menus = AppMenus.first {
         didSet {
-            guard collapseMenus != oldValue else { return }
-            for bar in bars.values { bar.kept = [] }
+            guard menus != oldValue else { return }
+            for bar in bars.values { bar.homes = .init() }
             layout(animated: true)
         }
     }
@@ -76,7 +79,7 @@ final class Surface {
         didSet {
             guard theme != oldValue else { return }
             panel.close()
-            for bar in bars.values { bar.kept = [] }
+            for bar in bars.values { bar.homes = .init() }
             layout(animated: true)
         }
     }
@@ -100,8 +103,9 @@ final class Surface {
         let desktopsModel = WorkspacesModel()
         let music = Tile(level: 26, clickThrough: false)
         var musicFrame: CGRect?
-        /// Where each widget last was, to stay there while it can.
-        var kept: [CGRect?] = []
+        var homes = Arrange.Homes()
+        /// Where the longest menus seen here ended.
+        var reach: CGFloat = 0
         var snapshot: BarSnapshot?
         var pillFrame: CGRect?
         var coverPlan: MenusCover?
@@ -128,6 +132,7 @@ final class Surface {
     private var battery: BatterySample?
     private var history: [BatterySample] = []
     private let panel = DropPanel()
+    private let clock: ClockModel
     private var highlight: MenuHighlight?
     /// The display whose "⋯" menu is open.
     private var menusOpen: UInt32?
@@ -135,8 +140,9 @@ final class Surface {
     private var uncovered: Set<ItemID> = []
     private var lights = PrivacyWatch.State()
 
-    init(theme: Theme) {
+    init(theme: Theme, clock: ClockModel) {
         self.theme = theme
+        self.clock = clock
         panel.onClose = { [weak self] in self?.layout(animated: false) }
     }
 
@@ -219,7 +225,7 @@ final class Surface {
         let id = snapshot.display.id
         if panel.kind == kind, panel.owner == id { return panel.close() }
         guard let pill = bars[id]?.pillFrame else { return }
-        let size = kind == .calendar ? CalendarView.size : BatteryView.size
+        let size = kind == .calendar ? ClockPanel.size : BatteryView.size
         let display = snapshot.display.frame
         let x = min(max(pill.maxX - size.width, display.minX + 6), display.maxX - size.width - 6)
         let frame = CGRect(x: x, y: snapshot.display.barRect.maxY + 6, width: size.width, height: size.height)
@@ -230,7 +236,7 @@ final class Surface {
     private func content(_ kind: PanelKind, on snapshot: BarSnapshot) -> AnyView {
         switch kind {
         case .calendar:
-            AnyView(CalendarView(theme: theme) { [weak self] in
+            AnyView(ClockPanel(theme: theme, model: clock) { [weak self] in
                 self?.panel.close()
                 NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
             })
@@ -277,20 +283,22 @@ final class Surface {
 
             let run = Plan.statusRun(snapshot)
             let pill = run.map { Plan.pillFrame(snapshot, run: $0, theme: theme) }
-            let cover = collapseMenus ? Plan.menusCover(snapshot, theme: theme) : nil
+            if snapshot.menusSource == .read, let end = snapshot.appMenus?.upperBound { bar.reach = max(bar.reach, end + theme.padding) }
+            let cover = menus.drawn.flatMap { Plan.menusCover(snapshot, theme: theme, showing: $0, reach: bar.reach) }
             let runs = Arrange.hiddenRuns(snapshot, wishes: Wishes(hidden: wishes.hidden.subtracting(uncovered)), theme: theme)
             let barRect = display.barRect
-            let shapes = Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover?.rect,
-                                       hidden: runs).map { shape -> BarShape in
+            let backdrop = Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover?.rect, runs: runs)
+            let shapes = backdrop.map { shape -> BarShape in
                 var local = shape
                 local.rect = shape.rect.offsetBy(dx: -barRect.minX, dy: -barRect.minY)
                 return local
             }
-            bar.backdropModel.apply(BackdropState(theme: theme, shapes: shapes))
+            let holes = theme.opaqueBar ? [] : runs.map { $0.rect.offsetBy(dx: -barRect.minX, dy: -barRect.minY) }
+            bar.backdropModel.apply(BackdropState(theme: theme, shapes: shapes, holes: holes))
             bar.backdrop.move(to: barRect.offsetBy(dx: 0, dy: dy), animated: false)
             bar.backdrop.show()
-            place(cover, on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
-            place(runs, on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
+            place(cover ?? Plan.appleCover(snapshot, theme: theme), on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
+            place(runs, pieces: backdrop.filter { $0.role == .items }.map(\.rect), on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
             placeWidgets(on: bar, snapshot: snapshot, cover: cover, pill: pill, dy: dy, animated: animated && !sliding)
 
             bar.pillFrame = pill
@@ -306,7 +314,7 @@ final class Surface {
                 showsClock: run.item(.clock) != nil,
                 battery: battery,
                 open: panel.owner == display.id ? panel.kind : nil,
-                collapsed: collapseMenus
+                menus: menus
             ))
             bar.pill.move(to: pill.offsetBy(dx: 0, dy: dy), animated: animated && !sliding)
             bar.pill.show()
@@ -320,17 +328,20 @@ final class Surface {
         func local(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: -origin.x, dy: -origin.y) }
         var shown: CoverHighlight?
         if let highlight, highlight.frame.intersects(cover.rect) {
-            let rect = CGRect(x: highlight.frame.minX, y: cover.button.minY,
-                              width: highlight.frame.width, height: cover.button.height)
+            let rect = CGRect(x: highlight.frame.minX, y: cover.apple.minY,
+                              width: highlight.frame.width, height: cover.apple.height)
             shown = CoverHighlight(title: highlight.title, rect: local(rect), bold: highlight.bold)
         }
         bar.coverModel.apply(CoverState(
             theme: theme,
             dimmed: !snapshot.focused,
             open: menusOpen == snapshot.display.id,
-            button: local(cover.button),
+            apple: local(cover.apple),
+            titles: cover.titles.map { BarTitle(name: $0.name, span: $0.span.lowerBound - origin.x ... $0.span.upperBound - origin.x) },
+            button: cover.button.map(local),
+            island: cover.island.map(local),
             highlight: shown,
-            collapsed: collapseMenus
+            menus: menus
         ))
         let target = cover.rect.offsetBy(dx: 0, dy: dy)
         // A cover that grows jumps there: while it animated, the new app's titles would show.
@@ -342,7 +353,7 @@ final class Surface {
 
     /// Covers over hidden items. Like the menus cover, a cover that grows or moves to another
     /// run jumps there: while it animated, what it hides would show.
-    private func place(_ runs: [HiddenRun], on bar: Bar, snapshot: BarSnapshot, dy: CGFloat, animated: Bool) {
+    private func place(_ runs: [HiddenRun], pieces: [CGRect], on bar: Bar, snapshot: BarSnapshot, dy: CGFloat, animated: Bool) {
         bar.runs = runs
         let display = snapshot.display.id
         for (index, run) in runs.enumerated() {
@@ -361,7 +372,9 @@ final class Surface {
             }
             let (tile, model) = bar.hidden[index]
             model.apply(HiddenCoverState(theme: theme, dimmed: !snapshot.focused,
-                                         open: revealOpen == display, collapsed: collapseMenus))
+                                         open: revealOpen == display, menus: menus,
+                                         handle: run.handle.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY),
+                                         pieces: pieces.filter { $0.intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY) }))
             let target = run.rect.offsetBy(dx: 0, dy: dy)
             let old = tile.target
             let grows = !tile.isVisible || target.minX < old.minX - 0.5 || target.maxX > old.maxX + 0.5
@@ -371,10 +384,9 @@ final class Surface {
         for extra in bar.hidden.dropFirst(runs.count) { extra.tile.hide() }
     }
 
-    /// The widgets, side by side in the first gaps after the menus that hold them (4.4): the
-    /// lights (2e), then this display's desktops, then the music pill, with its title where that
-    /// fits. Where the menus are covered by plain bar, the first gap starts right after "⋯".
-    /// Once placed, each stays until something needs its room.
+    /// The widgets, side by side after the menus (4.4): this display's desktops first, which are
+    /// always there, then the lights (2e) and the music pill, with its title where that fits. Each has
+    /// a home it stays in, and returns to when something was in the way.
     private func placeWidgets(on bar: Bar, snapshot: BarSnapshot, cover: MenusCover?, pill: CGRect?, dy: CGFloat, animated: Bool) {
         var state = LightsState(theme: theme, microphone: lights.microphone, camera: lights.camera)
         if alwaysShowLights, !state.microphone, !state.camera { (state.microphone, state.camera) = (true, true) }
@@ -383,11 +395,15 @@ final class Surface {
         if let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: theme) {
             let free = Arrange.freeSpans(snapshot, theme: theme, menusEnd: menusEnd, pill: pill, others: windows.others)
             let shown = music?.look == .pill ? music : nil
+            // Most wanted first.
             let widgets = [state.microphone || state.camera ? [LightsView.width(state)] : [], DesktopStrip.widths(tiles),
                            shown.map { MusicPillView.widths($0.playback.song) } ?? []]
-            rects = Arrange.place(widgets: widgets, keeping: bar.kept, in: free, snapshot: snapshot, theme: theme)
-            // One that only waits for room comes back where it was; one that is off doesn't.
-            bar.kept = widgets.indices.map { widgets[$0].isEmpty ? nil : rects[$0] ?? ($0 < bar.kept.count ? bar.kept[$0] : nil) }
+            // Without a cover while there should be one, the menus are still being read.
+            let sure = menus.drawn == nil || cover != nil
+            if sure { bar.homes.settle(edge: menusEnd + theme.gap, longer: bar.homes.start == nil ? Self.longerNames(than: cover?.titles.first?.name) : 0) }
+            rects = Arrange.place(widgets: widgets, homes: bar.homes.homes(of: widgets, first: 1), start: bar.homes.start,
+                                  in: free, snapshot: snapshot, theme: theme)
+            if sure { bar.homes.learn(widgets, at: rects, first: 1) }
         }
         if let rect = rects[0] {
             bar.lightsModel.apply(state)
@@ -420,6 +436,16 @@ final class Surface {
         }
     }
 
+    /// How much wider the longest name among the apps in the Dock is than `name` in the menu bar.
+    private static func longerNames(than name: String?) -> CGFloat {
+        guard let name else { return 0 }
+        let font = NSFontManager.shared.convert(.menuBarFont(ofSize: 0), toHaveTrait: .boldFontMask)
+        func width(_ name: String) -> CGFloat { (name as NSString).size(withAttributes: [.font: font]).width }
+        let widest = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName).map(width).max() ?? 0
+        // A little more, as the menu bar sets a name slightly differently.
+        return min(max(widest - width(name), 0) + 4, 160).rounded(.up)
+    }
+
     private func makeBar(_ id: UInt32) -> Bar {
         let bar = Bar()
         bar.pillModel.act = { [weak self, weak bar] action in
@@ -431,6 +457,10 @@ final class Surface {
         bar.coverModel.open = { [weak self, weak bar] in
             guard let self, let snapshot = bar?.snapshot, let cover = bar?.coverPlan else { return }
             self.onMenus(snapshot, cover)
+        }
+        bar.coverModel.press = { [weak self, weak bar] index in
+            guard let self, let snapshot = bar?.snapshot else { return }
+            self.onTitle(snapshot, index)
         }
         bars[id] = bar
         return bar

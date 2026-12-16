@@ -149,6 +149,37 @@ import Testing
         #expect(state.tiles.map(\.apps) == [[20, 30], [30, 20], [30], [40]])
     }
 
+    /// Seen live: the second screen was unplugged, every desktop got new windows behind it, and macOS
+    /// left its file as it was. Window 7 is behind all of them.
+    @Test func staysRightWhileTheFileIsOld() {
+        func behind(_ id: Int) -> DesktopWindow { DesktopWindow(id: id, app: 1, ordinary: false, behind: true) }
+        let windows = [7, 71, 75, 76].map(behind) + all.filter { !$0.behind }.map { DesktopWindow(id: $0.id, app: $0.app) }
+        var state = DesktopsState()
+        // Desktop 5 by its apps' windows, then desktop 1; 6 is empty, and the only one left.
+        see(&state, [7, 75, 51, 52], windows, at: 0)
+        #expect(state.showing.contains(5))
+        see(&state, [7, 71, 11], windows, at: 10)
+        #expect(state.showing.contains(1))
+        see(&state, [7, 76], windows, at: 20)
+        #expect(state.showing.contains(6))
+        #expect(state.tiles.prefix(3).map(\.apps) == [[20], [30, 20], []])
+        // Known from now on by what is behind, also when a window was taken along.
+        see(&state, [7, 71, 11, 51], windows, at: 30)
+        #expect(state.showing.contains(1))
+        #expect(state.tiles.prefix(3).map(\.apps) == [[20, 30], [20], []])
+        // One only the file doesn't have: nothing new is behind it, so the last one stays.
+        see(&state, [7, 91], windows, at: 40)
+        #expect(state.showing.contains(1))
+        // Started anew, on the empty one: the others' windows would be on screen.
+        var fresh = DesktopsState()
+        see(&fresh, [7, 76], windows, at: 0)
+        #expect(fresh.showing.contains(6))
+        // New windows behind again: learned again from the apps' windows.
+        let newer = [8, 81, 85, 86].map(behind) + windows.filter { !$0.behind }
+        see(&state, [8, 85, 52], newer, at: 50)
+        #expect(state.showing.contains(5))
+    }
+
     /// Minimised, hidden or closed: some closed windows stay in the list.
     @Test func aWindowPutAwayGoes() {
         var state = started()

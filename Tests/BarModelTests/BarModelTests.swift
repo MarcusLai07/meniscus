@@ -195,28 +195,64 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
                  frame: CGRect(x: x, y: 0, width: 20, height: 24), source: .read, kind: .thirdParty)
         }
         // 100–120 and 118–138 overlap; 160 is 22 pt further on, inside the 24 pt gap.
-        #expect(Plan.groups(items) == [100...180])
-        #expect(Plan.groups(Array(items.prefix(2)) + [items[2].moved(by: 10)]) == [100...138, 170...190])
+        #expect(Plan.groups(items.map(\.frame)) == [100...180])
+        #expect(Plan.groups((items.prefix(2) + [items[2].moved(by: 10)]).map(\.frame)) == [100...138, 170...190])
     }
 
     @Test func theCoverIsPlainBarUpToTheFirstItem() throws {
         let bar = try #require(snapshots(externalBar, menus: testAppMenus).first { $0.display.id == external.id })
         let theme = Theme.nord
         let cover = try #require(Plan.menusCover(bar, theme: theme))
-        // From the app's name to the first item's shape, the bar's whole height.
-        #expect(cover.rect == CGRect(x: 43, y: 0, width: 1877 - theme.padding - theme.gap - 43, height: 30))
+        // From the bar's edge to the first item's shape, the bar's whole height.
+        #expect(cover.rect == CGRect(x: 0, y: 0, width: 1877 - theme.padding - theme.gap, height: 30))
         #expect(cover.button == CGRect(x: 43, y: theme.inset, width: Plan.menusButtonWidth, height: 30 - 2 * theme.inset))
-        // The menus' shape keeps only the Apple menu.
-        let menus = try #require(Plan.backdrop(bar, theme: theme, pill: nil, cover: cover.rect).first { $0.role == .menus })
-        #expect(menus.rect.minX == 10 - theme.padding && menus.rect.maxX == 43 - theme.gap)
+        // One piece from the logo to the button, in place of the menus' shape.
+        #expect(cover.island == CGRect(x: theme.gap, y: theme.inset, width: 43 + Plan.menusButtonWidth - theme.gap, height: 30 - 2 * theme.inset))
+        #expect(cover.apple.minX == 10 && cover.apple.maxX == 43)
+        #expect(!Plan.backdrop(bar, theme: theme, pill: nil, cover: cover.rect).contains { $0.role == .menus })
     }
 
-    @Test func withoutABarFillTheCoverIsAPillOverTheTitles() throws {
+    @Test func theFirstTitlesStayWhereTheRealOnesAre() throws {
+        let names = ["Apple", "Example", "File", "Edit", "View"], frames = [(10, 33), (43, 70), (112, 40), (151, 42), (192, 50)]
+            .map { CGRect(x: $0.0, y: 0, width: $0.1, height: 30) }
+        func cover(_ raw: [RawItem], _ theme: Theme) -> MenusCover? {
+            let ids = Identity.assign(raw, displays: displays)
+            let bars = Layout.snapshots(items: zip(ids, raw).map { (id: $0, raw: $1) }, menus: frames, names: names, displays: displays)
+            // Another bar's app has other titles.
+            #expect(bars.first { $0.display.id == builtIn.id }?.titles.isEmpty == true)
+            return bars.first { $0.display.id == external.id }.flatMap { Plan.menusCover($0, theme: theme) }
+        }
+        for theme in [Theme.nord, .classic] {
+            let cover = try #require(cover(externalBar, theme))
+            #expect(cover.titles == [BarTitle(name: "Example", span: 43...113), BarTitle(name: "File", span: 112...152)])
+            #expect(cover.button?.minX == 152)
+        }
+        // With an item close by there is only room for the name.
+        #expect(cover([other("com.example.near", 170, 30)] + externalBar, .nord)?.titles.map(\.name) == ["Example"])
+    }
+
+    @Test func whereTheRealTitlesShowOnlyTheLogoIsDrawn() throws {
+        let bar = try #require(snapshots(externalBar, menus: testAppMenus).first { $0.display.id == external.id })
+        let cover = try #require(Plan.appleCover(bar, theme: .classic))
+        #expect(cover.rect == CGRect(x: 10, y: 0, width: 33, height: 30))
+        // On the piece the real titles have.
+        #expect(cover.island == Plan.backdrop(bar, theme: .classic, pill: nil).first { $0.role == .menus }?.rect)
+        #expect(cover.button == nil && cover.titles.isEmpty)
+        #expect(Arrange.menusEnd(bar, cover: cover, theme: .classic) == 265 + Theme.classic.padding)
+    }
+
+    @Test func withoutABarFillTheCoverIsAsLongAsTheTitles() throws {
         let bars = snapshots(externalBar, menus: testAppMenus)
         let theme = Theme.classic
         let ext = try #require(bars.first { $0.display.id == external.id })
         let cover = try #require(Plan.menusCover(ext, theme: theme))
-        #expect(cover.rect == CGRect(x: 43, y: theme.inset, width: 265 + theme.padding - 43, height: 30 - 2 * theme.inset))
+        #expect(cover.rect == CGRect(x: 0, y: 0, width: 265 + theme.padding, height: 30))
+        // The piece is only as long as what is on it, and widgets may sit on the rest.
+        #expect(cover.island?.maxX == cover.button?.maxX && cover.button?.maxX == 43 + Plan.menusButtonWidth)
+        // It goes on to where longer menus ended before, and no further than the first item.
+        #expect(Plan.menusCover(ext, theme: theme, reach: 500)?.rect.maxX == 500)
+        #expect(Plan.menusCover(ext, theme: theme, reach: 100)?.rect.maxX == 265 + theme.padding)
+        #expect(try #require(Plan.menusCover(ext, theme: theme, reach: 9000)).rect.maxX < #require(ext.items.first).frame.minX)
         // Not where the titles were only carried over from another bar.
         let built = try #require(bars.first { $0.display.id == builtIn.id })
         #expect(Plan.menusCover(built, theme: theme) == nil)
@@ -231,7 +267,7 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         }
         let rightOfNotch = [apple("battery", -150, 26, on: builtIn), apple("clock", -100, 90, on: builtIn)]
         let plain = try #require(Plan.menusCover(built(rightOfNotch), theme: .nord))
-        #expect(plain.rect.minX == -1427 && plain.rect.maxX == -825)
+        #expect(plain.rect.minX == builtIn.frame.minX && plain.rect.maxX == -825)
         // Expanded overflow draws hidden items left of the notch (006 D): the cover steps back.
         let revealed = rightOfNotch + [other("com.example.hidden", -1000, 30, on: builtIn)]
         let theme = Theme.nord
@@ -281,11 +317,10 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         let run = try #require(runs.first)
         #expect(runs.count == 1)
         #expect(run.items.map(\.id.owner) == ["com.example.vpn", "com.example.tool"])
-        // Plain bar, the bar's full height, on a theme with an opaque bar.
-        #expect(run.rect == CGRect(x: 2267, y: 0, width: 2335 - 2267, height: 30))
-        // A pill otherwise.
-        let classic = try #require(Arrange.hiddenRuns(bar, wishes: wishes, theme: .classic).first)
-        #expect(classic.rect.minY == Theme.classic.inset && classic.rect.height == 30 - 2 * Theme.classic.inset)
+        // A little more at the end where the bar is empty, and the arrow at the other.
+        let padding = Theme.nord.padding
+        #expect(run.rect == CGRect(x: 2267 - padding, y: 0, width: 2335 - 2267 + padding, height: 30))
+        #expect(run.handle.maxX == 2335 && run.handle.width == Plan.handleWidth)
     }
 
     @Test func aCoverMeetsAShownNeighbourHalfwayThroughTheirOverlap() throws {
@@ -302,17 +337,20 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(apart.count == 2)
     }
 
-    @Test func hiddenItemsLeaveTheirBackdropShapeWhichKeepsClearOfTheCover() throws {
+    @Test func onlyTheArrowOfHiddenItemsHasAShape() throws {
         let theme = Theme.nord
         let pill = Plan.pillFrame(bar, run: Plan.statusRun(bar)!, theme: theme)
         let runs = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.vpn")]), theme: theme)
-        let cover = try #require(runs.first).rect
-        #expect(cover.minX == 2267 && cover.maxX == 2302)
-        let shapes = Plan.backdrop(bar, theme: theme, pill: pill, hidden: runs)
-        // The tool's shape would start at 2301 - 6; it starts a gap after the cover instead.
-        let near = try #require(shapes.first { $0.id == "items-0" })
-        #expect(near.rect.minX == cover.maxX + theme.gap)
-        #expect(near.rect.maxX <= pill.minX - theme.gap)
+        let run = try #require(runs.first)
+        #expect(run.rect.minX == 2267 - theme.padding && run.rect.maxX == 2302)
+        // It shares the shape of the item beside it, which starts inside the cover.
+        let near = try #require(Plan.backdrop(bar, theme: theme, pill: pill, runs: runs).first { $0.id == "items-0" })
+        #expect(near.rect.minX == run.handle.minX - theme.padding && near.rect.minX > run.rect.minX)
+        #expect(near.rect.maxX <= pill.minX - theme.gap && near.rect.maxX > 2320)
+        // With nothing beside it, it has one of its own.
+        let far = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.far")]), theme: theme)
+        let own = try #require(Plan.backdrop(bar, theme: theme, pill: pill, runs: far).last)
+        #expect(own.rect.width == Plan.handleWidth + 2 * theme.padding)
     }
 
     @Test func freeSpansStepAroundTheMenusItemsAndThePill() {
@@ -358,9 +396,9 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     @Test func theMenusEndWhereTheCoverOrTheTitlesDo() throws {
         let menus = try #require(snapshots(externalBar, menus: testAppMenus).first { $0.display.id == external.id })
         let plain = try #require(Plan.menusCover(menus, theme: .nord))
-        #expect(Arrange.menusEnd(menus, cover: plain, theme: .nord) == plain.button.maxX)
+        #expect(Arrange.menusEnd(menus, cover: plain, theme: .nord) == plain.button?.maxX)
         let pill = try #require(Plan.menusCover(menus, theme: .classic))
-        #expect(Arrange.menusEnd(menus, cover: pill, theme: .classic) == pill.rect.maxX)
+        #expect(Arrange.menusEnd(menus, cover: pill, theme: .classic) == pill.button?.maxX)
         #expect(Arrange.menusEnd(menus, cover: nil, theme: .classic) == 265 + Theme.classic.padding)
         #expect(Arrange.menusEnd(bar, cover: nil, theme: .classic) == nil)
     }
@@ -373,7 +411,7 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Arrange.menusEnd(other, cover: Plan.menusCover(other, theme: .classic), theme: .classic) == nil)
         // A plain bar over all the room up to the items covers whatever is there.
         let cover = try #require(Plan.menusCover(other, theme: .nord))
-        #expect(Arrange.menusEnd(other, cover: cover, theme: .nord) == cover.button.maxX)
+        #expect(Arrange.menusEnd(other, cover: cover, theme: .nord) == cover.button?.maxX)
     }
 }
 
@@ -663,10 +701,48 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Order.neighbour(of: id("x"), on: bar("a b clock"), wishes: hide()) == nil)
     }
 
+    func order(_ names: String, hidden: Set<ItemID> = []) -> Wishes {
+        Wishes(hidden: hidden, order: names.split(separator: " ").map { id(String($0)) })
+    }
+
+    @Test func itemsTakeTheOrderTheyWereGivenInTheFewestMoves() {
+        #expect(settle("a b c d clock", order("d a b c")) == ("d a b c clock", 1))
+        #expect(settle("a b c d clock", order("b c d a")) == ("b c d a clock", 1))
+        #expect(settle("a b c d clock", order("d c b a")) == ("d c b a clock", 3))
+        #expect(settle("a b clock", order("a b")).moves == 0)
+        // One that has no place in it stays beside its neighbours, and one that is gone is no trouble.
+        let end = settle("a new b c clock", order("a c gone b"))
+        #expect(end.moves == 1 && end.order.replacingOccurrences(of: " new", with: "") == "a c b clock")
+    }
+
+    @Test func hiddenItemsGatherWhateverTheOrderAndReturnToTheirPlaceInIt() {
+        #expect(settle("a b h c clock", order("c h b a", hidden: [id("h")])).order == "h c b a clock")
+        #expect(settle("h c b a clock", order("c h b a")) == ("c h b a clock", 1))
+        // Its old neighbour has no say once there is an order.
+        var wishes = order("c h b a")
+        wishes.homes = [id("h"): id("a")]
+        #expect(settle("c h b a clock", wishes).moves == 0)
+        #expect(Order.settledHomes(bar("c h b a clock"), wishes: wishes) == [id("h")])
+    }
+
+    @Test func withoutGatheringHiddenItemsAreArrangedToo() {
+        let wishes = order("c h a", hidden: [id("h")])
+        #expect(Order.next(bar("a h c clock"), wishes: wishes, gather: false) != nil)
+        #expect(Order.next(bar("c h a clock"), wishes: wishes, gather: false) == nil)
+    }
+
+    @Test func theOrderFollowsAHandOnTheBar() {
+        func ids(_ names: String) -> [ItemID] { names.split(separator: " ").map { id(String($0)) } }
+        // Away has kept its place; new came in after c.
+        #expect(Order.adopting(ids("c new a b"), into: ids("a away b c")) == ids("c new away a b"))
+        #expect(Order.adopting(ids("a b"), into: []) == ids("a b"))
+        #expect(Order.arranged(ids("a x b c"), by: ids("c gone b a")) == ids("c x b a"))
+    }
+
     @Test func wishesSavedBeforeHomesStillLoad() throws {
         let old = Data(##"{"hidden":[{"owner":"a","key":"#0"}]}"##.utf8)
         #expect(try JSONDecoder().decode(Wishes.self, from: old) == hide("a"))
-        let new = Wishes(hidden: [id("a")], homes: [id("a"): id("b")])
+        let new = Wishes(hidden: [id("a")], homes: [id("a"): id("b")], order: [id("b"), id("a")])
         #expect(try JSONDecoder().decode(Wishes.self, from: JSONEncoder().encode(new)) == new)
     }
 }
@@ -807,12 +883,62 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     @Test func textOnTheAccentReads() {
         #expect(Theme.classic.onAccent == RGBA(0xFFFFFF))
         #expect(Theme.nord.onAccent == RGBA(0x000000))
-        #expect(Theme.all.filter(\.opaqueBar).map(\.id) == ["nord", "catppuccin", "gruvbox", "phosphor", "notch"])
+        #expect(Theme.all.filter(\.opaqueBar).map(\.id) == ["notch", "nord", "catppuccin", "gruvbox", "phosphor"])
+    }
+
+    @Test func textReadsInEveryPaletteAndStyle() {
+        for palette in Palette.all {
+            for style in BarStyle.allCases {
+                let theme = Theme(palette, style: style)
+                #expect(abs(theme.text.luminance - theme.pillFill.luminance) > 0.4, "\(palette.id) \(style)")
+                #expect(abs(theme.secondaryText.luminance - theme.pillFill.luminance) > 0.25, "\(palette.id) \(style)")
+                // Every piece of the bar has the pill's colour, or none of its own.
+                #expect([theme.menusFill, theme.itemsFill].allSatisfy { $0 == theme.pillFill || (style == .flat && $0 == nil) })
+            }
+        }
+    }
+
+    @Test func twoColoursMakeAWholePalette() {
+        let dark = Look(palette: "custom", style: .solid, base: RGBA(0x101828), accent: RGBA(0xFF0000)).theme
+        #expect(dark.barFill == RGBA(0x101828) && dark.text.luminance > 0.8)
+        #expect(Look(palette: "custom", base: RGBA(0xFAF4E8)).theme.text.luminance < 0.2)
+        #expect(dark.glow[1] == RGBA(0xFF0000) && Set(dark.glow).count == 3)
+    }
+
+    @Test func coloursTurnAndSave() {
+        #expect(RGBA(0xFF0000).turned(120) == RGBA(0x00FF00))
+        #expect(RGBA(0xFF0000).turned(-120) == RGBA(0x0000FF))
+        #expect(RGBA(0x808080).turned(90) == RGBA(0x808080))
+        #expect(RGBA(hex: RGBA(0x17A2F0).hex) == RGBA(0x17A2F0))
+        #expect(RGBA(hex: "nope") == nil && RGBA(hex: "12345") == nil)
+    }
+
+    @Test func aStyleOnceChosenOutlivesThePalette() {
+        #expect(Look(palette: "nord").theme.style == .solid)
+        #expect(Look(palette: "nord", style: .neon).theme.style == .neon)
+        #expect(Look(palette: "nord", style: .neon).theme.edge.count == 3)
     }
 
     @Test func unknownNamesFallBackToClassic() {
         #expect(Theme.named("nope") == .classic)
         #expect(Theme.named(nil) == .classic)
         #expect(Theme.named("nord") == .nord)
+    }
+}
+
+@Suite struct PowerReadingTests {
+    @Test func thePowerComesFromTheAdapterTheBatteryOrBoth() {
+        let adapter = PowerReading.Adapter(watts: 13.5, limit: 15)
+        #expect(PowerReading(system: 9, adapter: nil, battery: -9, charging: false).source == .battery)
+        #expect(PowerReading(system: 11, adapter: adapter, battery: 40, charging: true).source == .adapter)
+        #expect(PowerReading(system: 7, adapter: adapter, battery: -0.2, charging: false).source == .adapter)
+        // A small adapter and a busy Mac (read 2026-12-16): 27.7 W used, 13.5 W coming in.
+        #expect(PowerReading(system: 27.7, adapter: adapter, battery: -14.3, charging: false).source == .both)
+    }
+
+    @Test func aHistoryFromBeforeTemperaturesStillOpens() throws {
+        let old = #"{"time":0,"percent":80,"watts":7.2,"charging":false,"pluggedIn":true}"#
+        let sample = try JSONDecoder().decode(BatterySample.self, from: Data(old.utf8))
+        #expect(sample.temperature == nil && sample.percent == 80)
     }
 }
