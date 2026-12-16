@@ -11,7 +11,7 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
-import FluidAX
+import MeniscusAX
 
 func rect(_ r: CGRect) -> String {
     String(format: "x %7.1f–%7.1f  y %6.1f  w %6.1f  h %5.1f", r.minX, r.maxX, r.minY, r.width, r.height)

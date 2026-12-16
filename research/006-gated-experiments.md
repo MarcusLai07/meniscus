@@ -83,7 +83,7 @@ right of the notch).
 - Focus was given back afterwards, and Menubar was relaunched. Its control items returned
   to the same places.
 
-Seen on 2026-12-16, with menubar-fluid on the bar:
+Seen on 2026-12-16, with Meniscus on the bar:
 
 - The indicator's identifier changes within 0.1 s of a press; the icons take the half second.
 - A real click elsewhere leaves it expanded (3 s watched).

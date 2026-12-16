@@ -197,7 +197,7 @@ struct BarMenu: View {
         Divider()
         Button("YouTube Music") { act(.music) }
         Button("Settings…") { act(.settings) }
-        Button("Quit menubar-fluid") { act(.quit) }
+        Button("Quit Meniscus") { act(.quit) }
     }
 
     private func pick(_ name: String, chosen: Bool, _ act: @escaping () -> Void) -> some View {

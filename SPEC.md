@@ -1,4 +1,4 @@
-# menubar-fluid: spec (draft)
+# Meniscus: spec (draft)
 
 Status: draft. Items marked **?** wait on a decision from Marcus. What is
 built is in [docs/ENGINE.md](docs/ENGINE.md#6-stages). Update this file as decisions
@@ -18,8 +18,8 @@ Menubar's settings and saved layouts.
 - A new repo with its own engine. No PlatformRuntimeKit (see README clean-room rule).
 - Per-item hiding is wanted. Note that macOS hides by owning app, so "per item"
   means the best the engine can do; the engine research (§5) says how close it gets.
-- The current Menubar stays the daily driver while menubar-fluid is on trial. Test
-  copies run on the live bar in its place, by the rules in [AGENTS.md](AGENTS.md).
+- **Called Meniscus** since 2026-12-17, and released from then on, to the owner alone: the repository
+  and its builds are private. Test copies run on the live bar by the rules in [AGENTS.md](AGENTS.md).
 - The functionality is being reworked, not ported one for one.
 - **The bar manager comes first.** The engine (hide, order, reveal) is the
   product; widgets sit on top of it.

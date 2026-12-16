@@ -396,8 +396,8 @@ private enum Script {
     }
 
     static let style = """
-    let s = document.getElementById('fluid-theme');
-    if (!s) { s = document.createElement('style'); s.id = 'fluid-theme'; document.documentElement.append(s); }
+    let s = document.getElementById('meniscus-theme');
+    if (!s) { s = document.createElement('style'); s.id = 'meniscus-theme'; document.documentElement.append(s); }
     s.textContent = css;
     """
 

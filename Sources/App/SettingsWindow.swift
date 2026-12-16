@@ -212,7 +212,7 @@ private struct LookPage: View {
             }
             if let login = model.state.login {
                 Section("When You Log In") {
-                    Toggle("Open menubar-fluid", isOn: Binding(get: { login != .off }, set: model.setLogin))
+                    Toggle("Open Meniscus", isOn: Binding(get: { login != .off }, set: model.setLogin))
                     if login == .refused {
                         LabeledContent("It is turned off in System Settings.") { Button("Login Items…", action: LoginItem.openSettings) }
                     }
@@ -459,7 +459,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         if window == nil {
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.size),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            window.title = "menubar-fluid"
+            window.title = "Meniscus"
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: SettingsView(model: model, clock: clock))
             window.delegate = self

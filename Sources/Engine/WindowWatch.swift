@@ -38,7 +38,7 @@ public final class WindowWatch {
     /// How often to look, in milliseconds. Asleep, only in case no one says the display woke.
     private enum Pace: Int { case fast = 16, idle = 200, asleep = 5000 }
 
-    private let queue = DispatchQueue(label: "menubar-fluid.windows", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "meniscus.windows", qos: .userInteractive)
     private var timer: DispatchSourceTimer?
     private var pace = Pace.idle
     private var asleep = false

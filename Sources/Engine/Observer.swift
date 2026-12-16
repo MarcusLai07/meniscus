@@ -8,7 +8,7 @@
 import AppKit
 import ApplicationServices
 import BarModel
-import FluidAX
+import MeniscusAX
 
 public final class Observer {
     /// Called on the main thread when what the bar shows changes.
@@ -41,7 +41,7 @@ public final class Observer {
     }
 
     // Owned by `queue`.
-    private let queue = DispatchQueue(label: "menubar-fluid.observer", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "meniscus.observer", qos: .userInitiated)
     private var known: [Known] = []
     /// Apps with no items, asked again only now and then. An app whose items all went into
     /// the system's overflow looks the same, so one that ever had an item stays out of it.

@@ -36,7 +36,7 @@ public final class SoundShaper {
     private var rig: Rig?
     /// Setting up waits for as long as macOS's question to the person is open, so it has a
     /// queue of its own. Taking down goes there too, to keep the order.
-    private let queue = DispatchQueue(label: "menubar-fluid.sound", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "meniscus.sound", qos: .userInitiated)
     private var settingUp = false
     private var round = 0
     private var timer: Timer?
@@ -172,10 +172,10 @@ public final class SoundShaper {
         /// macOS asks the person in here, the first time, and nothing goes on until they answer.
         init?(_ helper: AudioObjectID, equalizer: Equalizer, silent: Bool) {
             let description = CATapDescription(stereoMixdownOfProcesses: [helper])
-            description.name = "menubar-fluid equalizer"
+            description.name = "Meniscus equalizer"
             description.isPrivate = true
             description.muteBehavior = .unmuted
-            guard let (tap, device) = HAL.join(description, name: "menubar-fluid equalizer") else { return nil }
+            guard let (tap, device) = HAL.join(description, name: "Meniscus equalizer") else { return nil }
             let rate = HAL.read(device, kAudioDevicePropertyNominalSampleRate, 0.0)
             guard rate > 0, let renderer = Renderer(rate: rate, filters: equalizer.filters(rate: rate), silent: silent) else {
                 AudioHardwareDestroyAggregateDevice(device)

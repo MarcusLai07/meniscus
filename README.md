@@ -1,9 +1,9 @@
-# menubar-fluid
+# Meniscus
 
 A from-scratch macOS menu bar manager: minimal, smooth and fluid, with its own
-engine. A successor to [menubar](../menubar), which is a fork of Thaw. The
-current Menubar stays the daily driver until this one is ready; test builds of
-this one go on the live bar only when a step needs it.
+engine. A successor to [menubar](../menubar), which is a fork of Thaw. A meniscus is the
+curved top edge of a liquid in a glass. Until 2026-12-17 this app was called menubar-fluid,
+and older commits still call it that.
 
 Status: stage 1 of [the engine design](docs/ENGINE.md#6-stages) is written. That's a
 themed backdrop behind the real items, and one status pill over Battery, Control Center
@@ -23,6 +23,35 @@ first round is written and was tried signed out, beside Menubar and on the live 
 It ran on the live bar on 2026-12-16. The third is the [Timeline](docs/TIMELINE.md): today as a ruler down an edge of the
 desktop, with a card for each event; the clock counts down to the next one and has a button to join its call. The fourth is
 the [Visualizer](docs/VISUALIZER.md): light on the wallpaper, Aurora or Curtain, that moves to whatever the Mac plays.
+
+## Install
+
+Releases are on this repository's [Releases page](https://github.com/MarcusLai07/meniscus/releases), which is
+private: sign in to GitHub as its owner. Quit Menubar first, as only one of the two can have the bar.
+
+- **In the browser:** download `Meniscus-<version>.zip`, unzip it, and move `Meniscus.app` to Applications. The app is
+  signed but not notarized by Apple, so macOS stops the first launch: open System Settings › Privacy & Security and click
+  Open Anyway.
+- **In a terminal**, where macOS doesn't stop it:
+
+  ```sh
+  GH_TOKEN=$(gh auth token --user MarcusLai07) gh release download --repo MarcusLai07/meniscus --pattern '*.zip' --output /tmp/Meniscus.zip --clobber && ditto -x -k /tmp/Meniscus.zip /Applications
+  ```
+
+It asks for Accessibility, which it needs, and waits until it's allowed. Screen Recording, Calendars and System Audio
+Recording are asked for by the parts that use them. All of them last across updates, as every release is
+signed with the same certificate. The app doesn't update itself: quit it, put it in the
+Trash, and install the next release.
+
+## Release
+
+```sh
+scripts/release.sh 0.2.0 notes.md   # from main, with nothing uncommitted
+```
+
+It runs the tests, packs the app, tags the commit, pushes, and puts the zip on GitHub. Without `notes.md` the notes list the
+commits since the last release; with `--dry-run` it only packs and zips. The version is in `VERSION`, and the icon in
+`Icon/AppIcon.icon`, which Xcode's Icon Composer opens.
 
 ## Goals
 
@@ -52,33 +81,33 @@ So in this repo:
 ## Try it
 
 ```sh
-swift run menubar-fluid --plan  # read the bar once and print what would be drawn where
-swift run menubar-fluid --menus [BUNDLE-ID]  # read an app's menus as "⋯" would, as counts
-swift run menubar-fluid --pictures [DIR]  # picture the bar's items as the reveal bar would
-swift run menubar-fluid --lights  # whether a microphone or camera is in use, for 20 s
-swift run menubar-fluid         # on the live bar; quit with Ctrl-C or the right-click menu
+swift run meniscus --plan  # read the bar once and print what would be drawn where
+swift run meniscus --menus [BUNDLE-ID]  # read an app's menus as "⋯" would, as counts
+swift run meniscus --pictures [DIR]  # picture the bar's items as the reveal bar would
+swift run meniscus --lights  # whether a microphone or camera is in use, for 20 s
+swift run meniscus         # on the live bar; quit with Ctrl-C or the right-click menu
                                 #   of the pill or a cover, which also picks the theme,
                                 #   chooses how many app menus show, and opens
-                                #   Settings. FLUID_LIGHTS=always shows the lights widget.
-swift run menubar-fluid --music [card|pill]  # only the YouTube Music player (docs/MUSIC.md), beside
+                                #   Settings. MENISCUS_LIGHTS=always shows the lights widget.
+swift run meniscus --music [card|pill]  # only the YouTube Music player (docs/MUSIC.md), beside
                                 #   another menu bar manager: draws nothing on the bar
-swift run menubar-fluid --music check-sign-in 45  # copy the browser's YouTube sign-in into a
+swift run meniscus --music check-sign-in 45  # copy the browser's YouTube sign-in into a
                                 #   throwaway session, watch it for 45 minutes, sign out there
-swift run menubar-fluid --music check-keys 5 12 play  # for 5 minutes, say who answers the media
+swift run meniscus --music check-keys 5 12 play  # for 5 minutes, say who answers the media
                                 #   keys: plays, pauses, and sleeps after 12 quiet seconds
-scripts/app.sh                  # pack it as a signed app, .build/app/menubar-fluid.app. macOS
+scripts/app.sh                  # pack it as a signed app, .build/app/Meniscus.app. macOS
                                 #   then counts its sound as its own, and the equalizer needs it:
-                                #   open .build/app/menubar-fluid.app --args --music card
-swift run menubar-fluid --music check DIR    # it walks through both looks by itself, silent and signed
+                                #   open .build/app/Meniscus.app --args --music card
+swift run meniscus --music check DIR    # it walks through both looks by itself, silent and signed
                                 #   out, and saves pictures of its own window
-swift run menubar-fluid --panels DIR  # pictures of the panels and the pill in every palette, the bar in
+swift run meniscus --panels DIR  # pictures of the panels and the pill in every palette, the bar in
                                 #   every style, the clocks and Settings, with made-up events and icons;
                                 #   draws nothing on the screen
-swift run menubar-fluid --workspaces [arrows]  # only the desktops' tiles (docs/WORKSPACES.md), below
+swift run meniscus --workspaces [arrows]  # only the desktops' tiles (docs/WORKSPACES.md), below
                                 #   the bar; `arrows` goes one desktop at a time
-swift run menubar-fluid --workspaces check DIR  # read the desktops once, as counts, and save pictures
+swift run meniscus --workspaces check DIR  # read the desktops once, as counts, and save pictures
                                 #   of the tiles in every theme
-.build/app/menubar-fluid.app/Contents/MacOS/menubar-fluid --visualizer [aurora|curtain]  # only the
+.build/app/Meniscus.app/Contents/MacOS/Meniscus --visualizer [aurora|curtain]  # only the
                                 #   light on the desktop (docs/VISUALIZER.md), after scripts/app.sh; prints
                                 #   how loud bass, middle and treble are
 swift test                      # the pure model's tests
@@ -96,7 +125,7 @@ swift run lab displays      # rounds 2 and 3: displays | clicktile | menus NAME 
                             #   music DIR [look]
 ```
 
-`observe`, `watch` and the `menubar-fluid` modes with `--` are read-only. The reveal bar's
+`observe`, `watch` and the `meniscus` modes with `--` are read-only. The reveal bar's
 pictures need Screen Recording for the app you run it from; without it, it shows app
 icons. `probe` and `lab` draw panels, press or click
 items, or open Mission Control, and undo it before exiting. Read a mode's comment before

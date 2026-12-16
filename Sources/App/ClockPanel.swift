@@ -30,8 +30,8 @@ final class ClockModel: ObservableObject {
     /// Who wants to know about today.
     private var followers: Set<String> = []
     private var observers: [NSObjectProtocol] = []
-    /// Made-up events instead of the person's, to try things: FLUID_EVENTS=sample.
-    private let trial = ProcessInfo.processInfo.environment["FLUID_EVENTS"] == "sample"
+    /// Made-up events instead of the person's, to try things: MENISCUS_EVENTS=sample.
+    private let trial = ProcessInfo.processInfo.environment["MENISCUS_EVENTS"] == "sample"
 
     init(defaults: UserDefaults) {
         let reader = CalendarReader()
@@ -129,8 +129,8 @@ extension CalendarReader.Access {
         switch self {
         case .allowed: nil
         case .unasked: ("calendar.badge.plus", "See your events here. macOS asks you first, and they stay on this Mac.")
-        case .refused: ("calendar.badge.exclamationmark", "menubar-fluid isn’t allowed to read your calendars.")
-        case .borrowed: ("calendar", "Events need menubar-fluid opened as an app of its own, not from a terminal.")
+        case .refused: ("calendar.badge.exclamationmark", "Meniscus isn’t allowed to read your calendars.")
+        case .borrowed: ("calendar", "Events need Meniscus opened as an app of its own, not from a terminal.")
         }
     }
 }

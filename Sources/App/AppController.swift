@@ -7,14 +7,14 @@ import Engine
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
     /// The same file either way: as an app it is our own, which can't be opened as a suite.
-    private let defaults = Bundle.main.bundleIdentifier == "com.marcuslai.menubar-fluid"
-        ? .standard : UserDefaults(suiteName: "com.marcuslai.menubar-fluid") ?? .standard
+    private let defaults = Bundle.main.bundleIdentifier == "com.marcuslai.Meniscus"
+        ? .standard : UserDefaults(suiteName: "com.marcuslai.Meniscus") ?? .standard
     private let observer = Observer()
     private let windows = WindowWatch()
     private lazy var actuator = Actuator(observer: observer)
     private let battery = BatteryRecorder(directory: FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("menubar-fluid"))
+        .appendingPathComponent("Meniscus"))
     private var surface: Surface!
     private var displays: [DisplayInfo] = []
     private var themeTimer: Timer?
@@ -96,13 +96,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         if !AXIsProcessTrusted(), CalendarReader.opensItself { return waitForAccess() }
         guard AXIsProcessTrusted() else {
             print("""
-            menubar-fluid needs Accessibility to read the menu bar. Allow the app you run it from \
+            Meniscus needs Accessibility to read the menu bar. Allow the app you run it from \
             under System Settings › Privacy & Security › Accessibility, then start it again.
             """)
             NSApp.terminate(nil)
             return
         }
-        actuator.dryRun = ProcessInfo.processInfo.environment["FLUID_DRY_RUN"] == "1"
+        actuator.dryRun = ProcessInfo.processInfo.environment["MENISCUS_DRY_RUN"] == "1"
         if CommandLine.arguments.contains("--plan") { return printPlan() }
         if let index = CommandLine.arguments.firstIndex(of: "--menus") { return printMenus(CommandLine.arguments.dropFirst(index + 1).first) }
         if let index = CommandLine.arguments.firstIndex(of: "--pictures") { return savePictures(to: CommandLine.arguments.dropFirst(index + 1).first) }
@@ -111,8 +111,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         surface = Surface(theme: defaults.theme, clock: clock)
         surface.menus = appMenusShown
         surface.wishes = wishes
-        // FLUID_LIGHTS=always shows the lights widget with nothing in use, to see where it goes.
-        surface.alwaysShowLights = ProcessInfo.processInfo.environment["FLUID_LIGHTS"] == "always"
+        // MENISCUS_LIGHTS=always shows the lights widget with nothing in use, to see where it goes.
+        surface.alwaysShowLights = ProcessInfo.processInfo.environment["MENISCUS_LIGHTS"] == "always"
         surface.onAction = { [weak self] action, snapshot in self?.handle(action, on: snapshot) }
         // Later, when what closed it has begun.
         surface.onPanelClosed = { [weak self] in
@@ -125,8 +125,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.foldMusic()
             if self?.surface.revealOpen == snapshot.display.id { self?.surface.closePanel() } else { self?.reveal(on: snapshot, under: run) }
         }
-        // FLUID_MUSIC_TRIAL=1: a silent page in a session that is thrown away, to try it.
-        let music = Music(defaults: defaults, trial: ProcessInfo.processInfo.environment["FLUID_MUSIC_TRIAL"] == "1")
+        // MENISCUS_MUSIC_TRIAL=1: a silent page in a session that is thrown away, to try it.
+        let music = Music(defaults: defaults, trial: ProcessInfo.processInfo.environment["MENISCUS_MUSIC_TRIAL"] == "1")
         self.music = music
         surface.music = music.model
         music.theme = surface.theme
@@ -211,11 +211,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reloadDisplays() } }
-        // The theme can also be set from outside: defaults write com.marcuslai.menubar-fluid theme nord
+        // The theme can also be set from outside: defaults write com.marcuslai.Meniscus theme nord
         themeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.readPreferences() }
         }
-        print("menubar-fluid running: theme \(surface.theme.name), \(displays.count) display(s), battery \(battery.available ? "yes" : "no")")
+        print("Meniscus running: theme \(surface.theme.name), \(displays.count) display(s), battery \(battery.available ? "yes" : "no")")
     }
 
     /// Opened as an app, there is no terminal to say it in: macOS asks, and the bar starts once it is

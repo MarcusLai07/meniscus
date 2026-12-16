@@ -28,7 +28,7 @@
 
 import AppKit
 import ApplicationServices
-import FluidAX
+import MeniscusAX
 import ScreenCaptureKit
 
 setbuf(stdout, nil)
@@ -372,7 +372,7 @@ case "statusitem":
     // bundle in /Applications), logging whether it is visible.
     let seconds = Double(CommandLine.arguments.dropFirst(2).first ?? "60") ?? 60
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    item.button?.title = "◆fluid"
+    item.button?.title = "◆meniscus"
     keep.append(item)
     log("status item made; holding \(Int(seconds)) s")
     Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in

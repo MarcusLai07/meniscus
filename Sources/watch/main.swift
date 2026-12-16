@@ -12,7 +12,7 @@
 
 import AppKit
 import ApplicationServices
-import FluidAX
+import MeniscusAX
 
 setbuf(stdout, nil)
 // A command-line tool may not get workspace notifications unless it has an NSApplication.

@@ -1,6 +1,6 @@
 # 014: who gets the media keys
 
-2026-12-16, macOS 27.2.1. `menubar-fluid --music check-keys` in a packed copy with a name of its own, too quiet to
+2026-12-16, macOS 27.2.1. `meniscus --music check-keys` in a packed copy with a name of its own, too quiet to
 hear; real key events; and a small second player that only says it plays. Who holds the keys was read from what
 `mediaremoted` writes to the system log ("ActiveNowPlayingClient changed").
 
@@ -8,7 +8,7 @@ hear; real key events; and a small second player that only says it plays. Who ho
 
 | Tried | Seen |
 | --- | --- |
-| A song in the page, nothing done for it | WebKit registers it with Now Playing, as `menubar-fluid` in the packed app |
+| A song in the page, nothing done for it | WebKit registers it with Now Playing, as `Meniscus` in the packed app |
 | Next, Previous, Play/Pause with the song there | All three work, through WebKit and the site |
 | Paused for 11 minutes, page kept | WebKit stays registered until the page is unloaded |
 | Page unloaded, nothing done for it | The keys go to the app that played before, here the browser |

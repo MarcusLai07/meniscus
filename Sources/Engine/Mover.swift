@@ -5,12 +5,12 @@
 import AppKit
 import ApplicationServices
 import BarModel
-import FluidAX
+import MeniscusAX
 
 public final class Mover {
     /// Log moves instead of doing them.
     public var dryRun = false
-    private let queue = DispatchQueue(label: "menubar-fluid.mover", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "meniscus.mover", qos: .userInteractive)
 
     public init() {}
 

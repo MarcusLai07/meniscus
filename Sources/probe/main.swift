@@ -9,7 +9,7 @@
 
 import AppKit
 import ApplicationServices
-import FluidAX
+import MeniscusAX
 import ScreenCaptureKit
 
 setbuf(stdout, nil)

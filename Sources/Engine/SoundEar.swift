@@ -25,7 +25,7 @@ public final class SoundEar {
     private var wanted = false
     private var tap: Tap?
     /// Setting up waits for as long as macOS's question to the person is open.
-    private let queue = DispatchQueue(label: "menubar-fluid.ear", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "meniscus.ear", qos: .userInitiated)
     private var settingUp = false
     private var round = 0
     private var timer: Timer?
@@ -173,12 +173,12 @@ private final class Tap: @unchecked Sendable {
     init?() {
         // Not muted, not shared with other apps, and in mono.
         let description = CATapDescription(monoGlobalTapButExcludeProcesses: [])
-        description.name = "menubar-fluid visualizer"
+        description.name = "Meniscus visualizer"
         description.isPrivate = true
         description.muteBehavior = .unmuted
         // Without the output: with it, a headset's own microphone would come along.
         guard let transform = vDSP.FFT(log2n: 11, radix: .radix2, ofType: DSPSplitComplex.self),
-              let (tap, device) = HAL.join(description, name: "menubar-fluid visualizer", withOutput: false) else { return nil }
+              let (tap, device) = HAL.join(description, name: "Meniscus visualizer", withOutput: false) else { return nil }
         let rate = HAL.read(device, kAudioDevicePropertyNominalSampleRate, 0.0)
         (self.tap, self.device, self.rate, self.transform) = (tap, device, rate, transform)
         steps = Spectrum.steps(rate: max(rate, 8000), size: Self.size)

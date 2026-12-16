@@ -4,7 +4,7 @@ This repo follows the owner's workflow from Graphitree: the stations work moves 
 
 ## Workflow in this repo
 
-The owner's own menu bar app, built from scratch. It's on trial: Menubar (`../menubar`) is still the daily one. [SPEC.md](SPEC.md) says what it should do, [docs/ENGINE.md](docs/ENGINE.md) how it works, and [README.md](README.md) has every command.
+The owner's own menu bar app, built from scratch to succeed Menubar (`../menubar`). Only one of the two can have the bar. [SPEC.md](SPEC.md) says what it should do, [docs/ENGINE.md](docs/ENGINE.md) how it works, and [README.md](README.md) has every command.
 
 **The clean-room rule comes first** ([README](README.md#clean-room-rule-read-before-touching-the-engine)): nothing from `prk-bin`, or learned from it, comes in here. Widgets are designed fresh, with Menubar's as a reference only, and no code is copied.
 
@@ -16,19 +16,19 @@ The owner's own menu bar app, built from scratch. It's on trial: Menubar (`../me
 - **Shape:** a widget or a change to the engine gets a page in `docs/`, with two or three looks to pick from. What macOS really does is found out by experiment and written down in `research/`.
 - **Plan:** only for work of more than one session, in `plans/`, which git ignores.
 - **Build:** what can be worked out without macOS goes in `BarModel`, test first. `Engine` talks to macOS, and `App` draws.
-- **Prove:** `swift build`, `swift test`, then `swift run menubar-fluid --panels DIR`: look at the pictures right to their edges, and at its warnings. Then the real bar, as below. There is no linter, formatter or CI.
+- **Prove:** `swift build`, `swift test`, then `swift run meniscus --panels DIR`: look at the pictures right to their edges, and at its warnings. Then the real bar, as below. There is no linter, formatter or CI.
 - **Review:** by a fresh reviewer for anything bigger than a quick fix, against the page in `docs/`.
-- **Integrate:** a branch for each task. Commit only when the owner asks. The message reads like those in `git log`: what changed, the number of tests, what was checked on the real bar and what wasn't, and the AI trailer. There is no remote, so no pull request: on the owner's yes, merge into `main` here, though `release` leaves that out. Don't add a remote or push.
-- **Ship:** not while it's on trial. When that ends, settle this with the owner.
+- **Integrate:** a branch for each task. Commit only when the owner asks. The message reads like those in `git log`: what changed, the number of tests, what was checked on the real bar and what wasn't, and the AI trailer. The remote is a private repository of the owner's, with no pull requests: on the owner's yes, merge into `main` here and push it. Never make the repository public.
+- **Ship:** when the owner asks for a release, `scripts/release.sh VERSION NOTES` ([README](README.md#release)). The notes are for a reader, not a developer. The owner installs it.
 
 ### Testing on this Mac
 
 The owner allows test copies of this app on their own Mac (2026-12-16). Here this replaces the rules in `house-rules` and `mac-conventions` about asking before a launch, never launching a built copy, and giving it another bundle ID: several faults only showed on the real bar.
 
-- **Check offscreen first:** `swift test`, and `swift run menubar-fluid --panels DIR` for how things look.
-- **Fine without asking:** pack it with `scripts/app.sh`, close Menubar and run it on the real bar in its place, and change its own settings for a test, if they're put back. Pictures show only the wallpaper and our own windows.
+- **Check offscreen first:** `swift test`, and `swift run meniscus --panels DIR` for how things look.
+- **Fine without asking:** pack it with `scripts/app.sh`, close Menubar or the installed Meniscus and run it on the real bar in its place, and change its own settings for a test, if they're put back. Pictures show only the wallpaper and our own windows.
 - **Only while the Mac is idle:** anything that moves the pointer, takes the focus or switches desktops. Put all of it back.
 - **Ask first:** quitting any other app, resetting permissions or settings, and experiments that move the real icons or add one. The app gathering its hidden icons as it runs is not an experiment.
 - **The owner's alone:** macOS's permission questions, passwords and sign-ins.
-- **The copy on trial** runs from `.build/app`, where `scripts/app.sh` packs. You may stop it, whoever started it, and put the new one in its place.
-- **Afterwards:** leave one copy running if one was, stop anything else you started by its process ID, and say what wasn't checked live.
+- **Two copies:** the owner's is in `/Applications`, and only a release replaces it. Test copies run from `.build/app`, where `scripts/app.sh` packs. They share their settings and permissions, so never run both at once.
+- **Afterwards:** open the installed copy again if it was running, stop anything else you started by its process ID, and say what wasn't checked live.

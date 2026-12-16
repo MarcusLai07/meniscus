@@ -14,7 +14,7 @@
 // (12) and prints what changes, while something else presses the media keys. Plays too quietly to hear; with `play` it
 // starts by itself after 10 seconds, and pauses a little into the song.
 //
-// FLUID_MUSIC_TRIAL=1 gives the other modes the same silent, throwaway session to click around in.
+// MENISCUS_MUSIC_TRIAL=1 gives the other modes the same silent, throwaway session to click around in.
 
 import AppKit
 import BarModel
@@ -31,8 +31,8 @@ enum MusicAlone {
     static func start(_ arguments: [String], defaults: UserDefaults) {
         let checking = arguments.first == "check", signingIn = arguments.first == "check-sign-in", sounding = arguments.first == "check-sound"
         let keying = arguments.first == "check-keys"
-        let name = "com.marcuslai.menubar-fluid.check"
-        let trial = checking || signingIn || sounding || keying || ProcessInfo.processInfo.environment["FLUID_MUSIC_TRIAL"] == "1"
+        let name = "com.marcuslai.Meniscus.check"
+        let trial = checking || signingIn || sounding || keying || ProcessInfo.processInfo.environment["MENISCUS_MUSIC_TRIAL"] == "1"
         let store = trial ? UserDefaults(suiteName: name) ?? defaults : defaults
         if trial { store.removePersistentDomain(forName: name) }
         if keying {

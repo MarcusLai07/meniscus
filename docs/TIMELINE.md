@@ -47,7 +47,7 @@ the ruler and the countdown are off.
 
 ## 4. On the real desktop
 
-Run on 2026-12-16 on the laptop's display, with made-up events (`FLUID_EVENTS=sample`) and a moving pointer:
+Run on 2026-12-16 on the laptop's display, with made-up events (`MENISCUS_EVENTS=sample`) and a moving pointer:
 
 - The ruler stands at x 6, 58 pt wide, from under the menu bar to the bottom, with the line at the right time.
 - The card opens on an event and stays away between them, lists both of two at the same time, stays while the pointer goes
@@ -62,4 +62,4 @@ Run on 2026-12-16 on the laptop's display, with made-up events (`FLUID_EVENTS=sa
 A link to an event that doesn't exist opens Calendar without a complaint (2026-12-17).
 
 Looked at only in pictures: the right edge and the countdown on the bar. Not tried: the person's own events, which need
-menubar-fluid opened as an app of its own, joining a call, and a second display.
+Meniscus opened as an app of its own, joining a call, and a second display.

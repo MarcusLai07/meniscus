@@ -91,7 +91,7 @@ struct WorkspacesView: View {
                     Button("Hide Workspaces") { model.act(.hide) }
                     Button("Settings…") { model.act(.settings) }
                 }
-                Button("Quit menubar-fluid") { model.act(.quit) }
+                Button("Quit Meniscus") { model.act(.quit) }
             }
         }
         .animation(Motion.spring, value: tiles)

@@ -106,7 +106,7 @@ final class Visualizer {
             switch self {
             case .reducedMotion: "It stands still while Reduce motion is on in System Settings › Accessibility."
             case .notPacked: "It hears nothing when started from a terminal. scripts/app.sh makes the app that can."
-            case .silence: "Only silence came through so far. If something does play, macOS may not allow menubar-fluid to hear it."
+            case .silence: "Only silence came through so far. If something does play, macOS may not allow Meniscus to hear it."
             }
         }
     }

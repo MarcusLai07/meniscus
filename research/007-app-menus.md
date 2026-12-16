@@ -105,7 +105,7 @@ Menubar, and for the first run the built-in wasn't connected. Tried in K.
 
 ## J. Reading one menu at a time (2026-12-15)
 
-While writing the "⋯" menu, `menubar-fluid --menus` read the menus of Finder and of an
+While writing the "⋯" menu, `meniscus --menus` read the menus of Finder and of an
 Electron app, neither in front (the screen was locked). Read-only.
 
 - **Cost:** titles in 14–36 ms for 8 (one call each for title, position and size).
@@ -128,7 +128,7 @@ Electron app, neither in front (the screen was locked). Read-only.
 
 ## K. Live, with the cover built (2026-12-15)
 
-Menubar quit, menubar-fluid running, focus on the notched bar, its overflow collapsed.
+Menubar quit, Meniscus running, focus on the notched bar, its overflow collapsed.
 
 - **Expanded overflow:** a click on the indicator drew 8 items left of the notch, from
   x 2220, and the cover's right edge went from 2565 (the notch) to 2220 once a scan saw

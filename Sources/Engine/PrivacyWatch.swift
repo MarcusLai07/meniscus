@@ -23,7 +23,7 @@ public final class PrivacyWatch {
     /// The first read is always reported.
     private var reported = false
 
-    private let queue = DispatchQueue(label: "menubar-fluid.privacy")
+    private let queue = DispatchQueue(label: "meniscus.privacy")
     private let microphones = HAL.Runs()
     /// The cameras followed so far: once and for good, as in `HAL.Runs`.
     private var cameras: Set<CMIOObjectID> = []

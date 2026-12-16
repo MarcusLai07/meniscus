@@ -292,7 +292,7 @@ struct SignInView: View {
                 if offer.copying {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small).tint(Color(theme.text))
-                        Text("macOS may ask for your Mac password, to let menubar-fluid read \(offer.browser)’s key.")
+                        Text("macOS may ask for your Mac password, to let Meniscus read \(offer.browser)’s key.")
                     }
                 } else if let trouble = offer.trouble {
                     Label(trouble, systemImage: "exclamationmark.triangle")

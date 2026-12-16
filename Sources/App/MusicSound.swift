@@ -172,7 +172,7 @@ struct SoundView: View {
         if !SoundShaper.isPossible { return "The equalizer works in the packed app only: scripts/app.sh makes it." }
         switch model.shaping {
         case .listening where !waited: return nil
-        case .listening, .unheard: return "macOS has to allow “System Audio Recording” for menubar-fluid. Until then the music plays as it is."
+        case .listening, .unheard: return "macOS has to allow “System Audio Recording” for Meniscus. Until then the music plays as it is."
         case .failed: return "This output can’t be shaped. The music plays as it is."
         case .off, .shaping: return nil
         }

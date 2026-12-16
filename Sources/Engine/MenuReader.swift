@@ -5,7 +5,7 @@
 import ApplicationServices
 import BarModel
 import CoreGraphics
-import FluidAX
+import MeniscusAX
 import Foundation
 
 /// One title of an app's menu bar.

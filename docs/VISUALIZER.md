@@ -43,7 +43,7 @@ It needs the packed app (`scripts/app.sh`), as the equalizer does.
 Thirty pictures a second, twenty in Low Power Mode; a pixel a point for the Curtain and half that for the Aurora, as it is all
 soft. The light covers as much of the wallpaper as it is strong, so it also shows on a pale one.
 
-`menubar-fluid --panels DIR` draws both with made-up sound, and `--visualizer [aurora|curtain]` runs only the light and prints what
+`meniscus --panels DIR` draws both with made-up sound, and `--visualizer [aurora|curtain]` runs only the light and prints what
 it hears, as loudness.
 
 ## 4. On the real desktop

@@ -33,7 +33,7 @@ public final class CalendarReader {
     /// Events were added, changed or removed, in any app. On the main thread.
     public var onChange: () -> Void = {}
 
-    private let queue = DispatchQueue(label: "menubar-fluid.calendar", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "meniscus.calendar", qos: .userInitiated)
     private lazy var store = EKEventStore()
     private var observer: NSObjectProtocol?
 

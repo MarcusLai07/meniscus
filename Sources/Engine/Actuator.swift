@@ -33,7 +33,7 @@ public final class Actuator {
 
     // MARK: The system's overflow
 
-    private let overflowQueue = DispatchQueue(label: "menubar-fluid.overflow", qos: .userInitiated)
+    private let overflowQueue = DispatchQueue(label: "meniscus.overflow", qos: .userInitiated)
     private var overflowTurn = 0
 
     /// Opens or closes the system's overflow on the bar with focus, and says whether it got there. A

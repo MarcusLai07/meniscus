@@ -1,6 +1,6 @@
 # 018: hearing what the Mac plays
 
-2026-12-16, macOS 27.2.1, built-in speakers. `menubar-fluid --visualizer aurora|curtain` in the packed app, with a made-up
+2026-12-16, macOS 27.2.1, built-in speakers. `meniscus --visualizer aurora|curtain` in the packed app, with a made-up
 tune at a fiftieth of full loudness (`afplay`), and throwaway tools. Counts and loudness only; no sound was kept.
 
 **Questions.** Can one tap hear every app? What does macOS show meanwhile? Does it let go when nothing plays?

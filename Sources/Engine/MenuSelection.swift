@@ -14,7 +14,7 @@ public final class MenuSelection {
     public var onChange: ((pid_t, Int?) -> Void)?
 
     // Owned by `queue`.
-    private let queue = DispatchQueue(label: "menubar-fluid.selection", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "meniscus.selection", qos: .userInteractive)
     private var timer: DispatchSourceTimer?
     private var pid: pid_t = 0
     private var titles: [AXUIElement] = []

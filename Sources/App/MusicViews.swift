@@ -250,7 +250,7 @@ struct MusicMenu: View {
             Button("Sign In with \(browser.name)…") { model.act(.signIn) }
         }
         if model.hasSettings { Button("Settings…") { model.act(.settings) } }
-        Button("Quit menubar-fluid") { model.act(.quit) }
+        Button("Quit Meniscus") { model.act(.quit) }
     }
 }
 

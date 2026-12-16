@@ -1,7 +1,7 @@
 # 008: Spaces, auto-hide, display changes and the lights, live
 
 Date: 2026-12-15. macOS 27.2.1, the external (1920×1080, bar 30 pt) and the notched built-in
-(1470×956, bar 33 pt). Menubar quit, menubar-fluid running, a test app with menus of its own.
+(1470×956, bar 33 pt). Menubar quit, Meniscus running, a test app with menus of its own.
 The bar was filmed at 60 fps while the window list was read every 8 ms. Every setting was put
 back afterwards and checked.
 

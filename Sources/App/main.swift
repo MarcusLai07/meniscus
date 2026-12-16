@@ -1,4 +1,4 @@
-// menubar-fluid, stages 1 and 2 (docs/ENGINE.md §6): a themed backdrop behind the real menu
+// Meniscus, stages 1 and 2 (docs/ENGINE.md §6): a themed backdrop behind the real menu
 // bar items, one status pill over Battery, Control Center and Clock, a cover over the app
 // menus with a "⋯" button that opens them, covers over the items the person hides with a
 // reveal bar below, and microphone and camera lights where nothing blocks them. Other apps'
@@ -25,7 +25,7 @@ application.mainMenu = {
         for (name, action, key) in items { menu.addItem(withTitle: name, action: action, keyEquivalent: key) }
         main.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = menu
     }
-    add("menubar-fluid", [("Close", #selector(NSWindow.performClose(_:)), "w")])
+    add("Meniscus", [("Close", #selector(NSWindow.performClose(_:)), "w")])
     add("Edit", [("Undo", Selector(("undo:")), "z"), ("Redo", Selector(("redo:")), "Z"), ("Cut", #selector(NSText.cut(_:)), "x"),
                  ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")])
     return main

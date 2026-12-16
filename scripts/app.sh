@@ -1,31 +1,38 @@
 #!/bin/sh
-# Packs menubar-fluid as a real app in .build/app, signed. As a bare program it belongs, for
+# Packs Meniscus as a real app in .build/app, signed. As a bare program it belongs, for
 # macOS, to the terminal it was started from: that one is listed for its sound and asked for its
 # permissions. Signed the same way each time, the app keeps what it was allowed across builds.
 #
-#   scripts/app.sh && open .build/app/menubar-fluid.app --args --music card
+#   scripts/app.sh && open .build/app/Meniscus.app --args --music card
 #
-# FLUID_IDENTITY names the certificate; without one the app is signed for this build only, and
+# MENISCUS_IDENTITY names the certificate; without one the app is signed for this build only, and
 # macOS asks again after the next.
 set -eu
 cd "$(dirname "$0")/.."
 
-swift build -c release --product menubar-fluid
-app=.build/app/menubar-fluid.app
+version=$(cat VERSION)
+swift build -c release --product meniscus
+app=.build/app/Meniscus.app
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
-cp "$(swift build -c release --show-bin-path)/menubar-fluid" "$app/Contents/MacOS/"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$(swift build -c release --show-bin-path)/meniscus" "$app/Contents/MacOS/Meniscus"
+# The icon's layers are in Icon/AppIcon.icon, which Icon Composer opens. Compiling them needs Xcode.
+xcrun actool Icon/AppIcon.icon --compile "$app/Contents/Resources" --app-icon AppIcon --platform macosx \
+    --minimum-deployment-target 15.0 --output-partial-info-plist .build/icon.plist > .build/icon.log \
+    || { cat .build/icon.log >&2; exit 1; }
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.marcuslai.menubar-fluid</string>
-    <key>CFBundleName</key><string>menubar-fluid</string>
-    <key>CFBundleExecutable</key><string>menubar-fluid</string>
+    <key>CFBundleIdentifier</key><string>com.marcuslai.Meniscus</string>
+    <key>CFBundleName</key><string>Meniscus</string>
+    <key>CFBundleExecutable</key><string>Meniscus</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$version</string>
+    <key>CFBundleIconName</key><string>AppIcon</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSAppSleepDisabled</key><true/>
@@ -37,7 +44,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-identity=${FLUID_IDENTITY:-$(security find-identity -v -p codesigning | grep -o '"Apple Development[^"]*"' | head -1 | tr -d '"')}
+identity=${MENISCUS_IDENTITY:-$(security find-identity -v -p codesigning | grep -o '"Apple Development[^"]*"' | head -1 | tr -d '"')}
 codesign --force --timestamp=none --sign "${identity:--}" "$app" 2>/dev/null
 codesign --verify --strict "$app"
 echo "Packed $app"

@@ -80,7 +80,7 @@ Stage 1 keeps the parts as files in three targets rather than a target each:
 | `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill, the menus cover and the backdrop shapes go), `Arrange` (wishes, covers over hidden items, the free gaps and the widget slot, 4.4), `Order` (which item to move next, 4.9), `Ink` (item pictures in the theme's colour, 4.8), `AppMenu` (menu entries, shortcuts, alternates), `Theme`, `BatteryHistory`, `Kept` (what is known of each running app). No AppKit; tested in `Tests/BarModelTests` |
 | `Engine` | no | `Observer` (scans and signals → snapshots and the front app's menu titles), `MenuReader` (titles and entries), `MenuSelection` (the highlighted title), `WindowWatch` (bar windows, Mission Control, open menus), `Actuator` (presses and forwarded clicks), `Mover` (one Command-drag, 4.9), `Capture` (pictures of items, 2d), `PrivacyWatch` (microphone and camera in use, 2e), `BatteryRecorder`, `Geometry` |
 | `App` | no | `Surface` (tiles per display: backdrop, pill, menus cover, covers over hidden items, the widget, re-placing, hiding), the pill and its panels, the cover and its "⋯" menu (`AppMenusMenu`), the reveal bar (`HiddenViews`), `SettingsWindow`, `Gatherer` (when an item may be moved, 4.9) |
-| `FluidAX` | no | Accessibility helpers shared with the tools |
+| `MeniscusAX` | no | Accessibility helpers shared with the tools |
 
 Stage 2 added `Arrange` (the planner for hiding and widgets) and `Capture` (pulled forward
 from stage 3 for the reveal bar's pictures). Stage 3 added
@@ -240,7 +240,7 @@ is a bolt while it charges and a plug while the adapter runs the Mac.
 while the panel is open, and today's for the Timeline and the clock's countdown
 ([TIMELINE.md](TIMELINE.md)), from the calendars left on in Settings › Clock, and only once the
 person allows it; the panel has the button that makes macOS ask. A process started from a terminal
-would ask in the terminal's name, so it doesn't ask and says why. Opened as an app, menubar-fluid
+would ask in the terminal's name, so it doesn't ask and says why. Opened as an app, Meniscus
 waits for Accessibility rather than quitting, and starts its bar once that is allowed. Which events
 a day has, what comes next and how that is said are `Agenda`'s, which is pure. The clock ticks once
 a second, and stops when the panel closes. A click on an event opens Calendar at it, with the kind of link Calendar
@@ -409,7 +409,7 @@ themselves by holding ⌘ and dragging them on the bar.
 - **Other displays** share the order, so what was remembered of them is put in the order just
   read (`Layout.reordered`), with the gaps seen on either bar.
 
-`defaults write com.marcuslai.menubar-fluid gatherHidden -bool false`, or the switch in
+`defaults write com.marcuslai.Meniscus gatherHidden -bool false`, or the switch in
 Settings, turns it off; hidden items are then covered where they are, as in stage 2.
 
 **An order of one's own** (2026-12-16). Settings › Icons lists the items as they sit on the bar, to be
@@ -538,7 +538,7 @@ pictures still have them.
      and animates to another when that one is taken; with no such gap it hides rather than cover
      anything. Where a bar's menus were never read, it stays hidden. The first widget is
      the microphone and camera lights (SPEC 3.2), shown only while one is in use
-     (`FLUID_LIGHTS=always` to see where it goes).
+     (`MENISCUS_LIGHTS=always` to see where it goes).
    - **Layers.** Covers sit at 25, above the bar and below what other apps float over it (a
      now-playing app's island window was at 26); the pill, the widget and the panels are at
      26.

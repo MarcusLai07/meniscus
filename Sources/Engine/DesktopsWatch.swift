@@ -14,7 +14,7 @@ public final class DesktopsWatch {
     /// Off to try going one desktop at a time while the direct shortcuts are on.
     public var usesNumbers = true
 
-    private let queue = DispatchQueue(label: "menubar-fluid.desktops", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "meniscus.desktops", qos: .userInitiated)
     /// Owned by `queue`.
     private var state = DesktopsState()
     private var regular = Kept<pid_t, Bool>()
