@@ -6,12 +6,10 @@ import CoreGraphics
 public struct Pour: Equatable, Sendable {
     /// How a side of the neck begins at the piece.
     public enum Edge: Equatable, Sendable {
-        /// Somewhere along the piece's lower edge.
+        /// Somewhere along the piece's lower edge, or where that goes on into a neighbour's.
         case inside
         /// At the piece's own end, whose side it goes on from.
         case corner
-        /// At the notch beside a neighbour, so far out.
-        case joined(CGFloat)
     }
 
     public struct Mouth: Equatable, Sendable {
@@ -125,15 +123,12 @@ public struct Pour: Equatable, Sendable {
         var side = Self.mix(middle + out * half, end, body)
         if wide { side = out * max(out * side, out * x) }
 
-        let notch = top + (foot - top) * Outline.notch
         // Outwards from the neck's side, and down.
         var ends: [(CGFloat, CGFloat)] = switch kind {
         case .inside: [(11, foot), (4, foot), (0, foot + 2), (0, foot + 5)]
         case .corner: [(0, foot - Self.corner), (0, foot - 8), (0, foot - 4), (0, foot - 2)]
-        case let .joined(far): [(far, notch), (far - 3, notch + 1), (-5, notch + 4), (-5, foot + 1)]
         }
-        if !wide, kind != .inside { ends.replaceSubrange(2 ..< 4, with: [(-8, foot + 2), (-8, foot + 10)]) }
-        if !wide, kind == .corner { ends[1] = (0, foot + 1) }
+        if !wide, kind == .corner { ends.replaceSubrange(1 ..< 4, with: [(0, foot + 1), (-8, foot + 2), (-8, foot + 10)]) }
         let waist = ends[3]
         if wide {
             ends += [(waist.0, waist.1 + (into.minY - waist.1) * 0.6), (waist.0 + 5, into.minY), (12, into.minY)]

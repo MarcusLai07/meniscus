@@ -101,8 +101,6 @@ final class Surface {
         let lightsModel = LightsModel()
         let desktops = Tile(level: 26, clickThrough: false)
         let desktopsModel = WorkspacesModel()
-        /// What they lie on, where it hangs below the bar.
-        let hanging = Tile(level: 26, clickThrough: true)
         let music = Tile(level: 26, clickThrough: false)
         let musicSeat = SeatModel()
         var musicFrame: CGRect?
@@ -123,10 +121,9 @@ final class Surface {
             cover.fill { [coverModel] in CoverView(model: coverModel) }
             widget.fill { [lightsModel] in LightsView(model: lightsModel) }
             desktops.fill { [desktopsModel] in WorkspacesView(model: desktopsModel) }
-            hanging.fill { [desktopsModel] in HangingDesktops(model: desktopsModel) }
         }
 
-        var windows: [NSWindow] { [backdrop, pill, cover, widget, hanging, desktops, music] + hidden.map(\.tile) }
+        var windows: [NSWindow] { [backdrop, pill, cover, widget, desktops, music] + hidden.map(\.tile) }
         /// The same for the bar's other desktops, and where its display was.
         let standIns = StandIns()
         var stoodOn: CGRect?
@@ -142,7 +139,7 @@ final class Surface {
         func landed(on place: CGRect, dy: CGFloat) {
             if place != stoodOn || WindowWatch.barsHide { standIns.close() }
             stoodOn = place
-            standIns.landed([backdrop, cover] + hidden.map(\.tile) + [pill, widget, hanging, desktops, music], on: place, dy: dy,
+            standIns.landed([backdrop, cover] + hidden.map(\.tile) + [pill, widget, desktops, music], on: place, dy: dy,
                             stays: !comesAndGoes && !WindowWatch.barsHide)
         }
     }
@@ -580,15 +577,8 @@ final class Surface {
             bar.desktopsModel.apply(widgets.tiles, theme: bar.theme, width: rect.width, seat: seat)
             bar.desktops.move(piece: piece, in: seat, animated: animated)
             bar.desktops.show()
-            if bar.theme.kit == .standard {
-                bar.hanging.hide()
-            } else {
-                bar.hanging.move(piece: piece, in: seat, below: HangingDesktops.below(bar.theme), animated: animated)
-                bar.hanging.show(under: bar.desktops)
-            }
         } else {
             bar.desktops.hide()
-            bar.hanging.hide()
         }
         let song = widgets.rects[.song], moved = song != nil && song != bar.musicFrame
         bar.musicFrame = song

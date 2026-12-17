@@ -40,8 +40,10 @@ Run with real clicks on 2026-12-16, with Menubar quit.
 - **Settings opened behind the front app.** macOS passes over the plain request for the front; the window now asks in the way
   that is granted.
 - **Full screen:** a full-screen app gets a tile some seconds after it enters, lit, with its icon. Going from it to desktop 1
-  and back worked; the way back was three steps and took about 3 s. After it quits, its tile stays as a dot until macOS
-  writes its file, again some seconds.
+  and back worked; the way back was three steps and took about 3 s. Its tile is there as long as one of its
+  windows is and isn't on another desktop now, so a hidden app keeps it. Before
+  (until 2026-12-17) the tile stayed as a dot until macOS wrote its file, usually some seconds. But when an app ended in full
+  screen the desktop stayed in the file for an hour, and the widget showed four desktops where there were three.
 - **The second display** has its tile beside the menus while it is in use. While its bar shows an app whose menus were never
   read, there is none, as with every widget (ENGINE 4.4).
 - **Cost:** 1.0% of one core at rest with the widget, 0.8% without.

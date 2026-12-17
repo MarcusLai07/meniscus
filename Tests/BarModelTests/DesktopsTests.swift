@@ -119,6 +119,87 @@ import Testing
         #expect(state.tiles.map(\.apps) == [[20], [30, 20], [], [50], [40]])
     }
 
+    /// Desktop 7 is a full-screen app's, whose window is 99. Window 3 is on every desktop.
+    func fullScreen(_ windows: Set<Int>) -> DesktopsFile {
+        var file = DesktopsFile(DesktopsFileTests.configuration(main: [(1, 0), (5, 0), (6, 0), (7, 4)]))
+        file.windows[7] = windows
+        for id in [1, 5, 6, 7] { file.windows[id]?.insert(3) }
+        return file
+    }
+
+    /// Seen live 2026-12-17: an app ended while its window filled the screen, and macOS's file kept that desktop for an hour.
+    @Test func aFullScreenAppThatEndedLeavesNoTile() {
+        let more = all + [DesktopWindow(id: 3, app: 60), DesktopWindow(id: 99, app: 50)], ended = more.filter { $0.id != 99 }
+        var state = DesktopsState()
+        see(&state, [900, 91, 3, 99], more, file: fullScreen([99]), at: 0)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 7, 9] && state.showing == [7, 9])
+        // On another desktop it's still there, as long as its window is.
+        see(&state, [500, 900, 3, 51, 52, 91], more, file: fullScreen([99]), at: 10)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 7, 9])
+        see(&state, [500, 900, 3, 51, 52, 91], ended, file: fullScreen([99]), at: 20)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 9] && state.showing == [5, 9])
+        // Nor when the file was written after the end, or is all there is to go by.
+        see(&state, [100, 900, 3, 11, 91], ended, file: fullScreen([]), at: 30)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 9])
+        var fresh = DesktopsState()
+        see(&fresh, [100, 900, 3, 11, 91], ended, file: fullScreen([]), at: 0)
+        #expect(fresh.tiles.map(\.id) == [1, 5, 6, 9])
+        // A full-screen app again: its window comes before the file knows of it.
+        see(&state, [900, 91, 3, 99], more, file: fullScreen([]), at: 40)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 7, 9] && state.showing == [7, 9])
+    }
+
+    @Test func aWindowBackFromFullScreenLeavesNoTile() {
+        let more = all + [DesktopWindow(id: 99, app: 50)]
+        var state = DesktopsState()
+        see(&state, [900, 91, 99], more, file: fullScreen([99]), at: 0)
+        see(&state, [500, 900, 51, 52, 91, 99], more, file: fullScreen([99]), at: 10)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 9])
+        #expect(state.tiles[1].apps == [30, 20, 50])
+        // Nor once another desktop shows.
+        see(&state, [100, 900, 11, 91], more, file: fullScreen([99]), at: 20)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 9])
+        // A background app's window has no icon, but is seen all the same.
+        var background = DesktopsState()
+        see(&background, [500, 900, 51, 52, 91, 99], all + [DesktopWindow(id: 99, app: 50, ordinary: false)], file: fullScreen([99]), at: 0)
+        #expect(background.tiles.map(\.id) == [1, 5, 6, 9])
+    }
+
+    /// The file lists it under every desktop, and its window stands on the other display.
+    @Test func aWindowOnEveryDesktopKeepsNoTile() {
+        var everywhere = fullScreen([99])
+        everywhere.windows[9]?.insert(3)
+        var state = DesktopsState()
+        see(&state, [500, 900, 51, 52, 91, 3], all + [DesktopWindow(id: 3, app: 60, display: "Side")], file: everywhere, at: 0)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 9])
+    }
+
+    @Test func aFullScreenAppKeepsItsTile() {
+        let more = all + [DesktopWindow(id: 99, app: 50)]
+        var state = DesktopsState()
+        see(&state, [500, 900, 51, 52, 91], more, file: fullScreen([99]), at: 0)
+        // Half a swipe towards it, a rest, and back.
+        see(&state, [500, 900, 51, 52, 91, 99], more, file: fullScreen([99]), at: 10)
+        see(&state, [500, 900, 51, 52, 91], more, file: fullScreen([99]), at: 20)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 7, 9])
+        // Hidden: the file leaves its window out.
+        see(&state, [500, 900, 51, 52, 91], more, file: fullScreen([]), at: 30)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 7, 9])
+        // The list of windows came back empty once, with nothing on the desktop that shows.
+        let few = more.filter { ![91, 51, 52].contains($0.id) }
+        see(&state, [600, 900], few, file: fullScreen([99]), at: 40)
+        _ = state.read(file: fullScreen([99]), onScreen: [], all: [], now: 50)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 7, 9])
+    }
+
+    /// Of an app without a place in the Dock: no icon, but a desktop all the same.
+    @Test func aFullScreenWindowOfABackgroundAppKeepsItsTile() {
+        var state = DesktopsState()
+        let more = all + [DesktopWindow(id: 99, app: 50, ordinary: false)]
+        see(&state, [500, 900, 51, 52, 91], more, file: fullScreen([99]), at: 0)
+        #expect(state.tiles.map(\.id) == [1, 5, 6, 7, 9])
+    }
+
     @Test func aNewWindowGoesWhereItShows() {
         var state = started()
         let more = all + [DesktopWindow(id: 99, app: 50, display: "Side")]

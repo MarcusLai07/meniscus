@@ -144,6 +144,8 @@ public final class DesktopsWatch {
         let desktop = Int(CGWindowLevelForKey(.desktopWindow))
         let displays = Self.displays().map { (name: Self.name(of: $0, in: file.desktops) ?? "", frame: CGDisplayBounds($0)) }
         var all: [DesktopWindow] = [], onScreen: Set<Int> = []
+        // A full-screen app's desktop is there as long as its window, whatever kind of app it is.
+        let filling = Set(file.desktops.filter { $0.number == nil }.flatMap { file.windows[$0.id] ?? [] })
         regular.keep(only: Set(windows.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t }))
         for window in windows {
             guard let id = window[kCGWindowNumber as String] as? Int, let pid = window[kCGWindowOwnerPID as String] as? pid_t,
@@ -161,6 +163,8 @@ public final class DesktopsWatch {
                       // windows as high as the menu bar, which are no content.
                       frame.width >= 40, frame.height >= 40, isRegular(pid) {
                 all.append(DesktopWindow(id: id, app: pid, display: display, frame: frame))
+            } else if filling.contains(id), pid != getpid() {
+                all.append(DesktopWindow(id: id, app: pid, ordinary: false, display: display, frame: frame))
             }
         }
         return state.read(file: file, onScreen: onScreen, all: all, now: ProcessInfo.processInfo.systemUptime)

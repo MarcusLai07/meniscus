@@ -1169,8 +1169,33 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         }
     }
 
+    /// Asked for on 2026-12-17: the words were too large and too bold.
+    @Test func smallerTextStaysInOrderAndReadable() {
+        let drawn: [CGFloat] = [8.5, 10, 10.5, 11, 12, 12.5, 13, 14, 14.5, 16, 17, 20, 28, 46, 56]
+        let sizes = { (size: TextLook.Size) in drawn.map { TextLook(size: size).size($0) } }
+        #expect(sizes(.large) == drawn)
+        for size in [TextLook.Size.small, .medium] {
+            #expect(sizes(size) == sizes(size).sorted())
+            // What is small already stays as it is, and nothing goes below 9.5.
+            #expect(sizes(size)[0] == 8.5 && sizes(size).dropFirst().allSatisfy { $0 >= 9.5 })
+        }
+        // The bar's words, and the battery's large figure, which gives up more.
+        #expect(TextLook(size: .medium).size(13) == 12 && TextLook(size: .small).size(13) == 11)
+        #expect(TextLook(size: .medium).size(56) == 46.5 && TextLook(size: .small).size(56) == 39)
+    }
+
+    @Test func lighterTextKeepsItsHeadings() {
+        // From ultra light, 0, over regular, 3, and bold, 6, to black, 8. Liquid draws each a step heavier.
+        let weights = { (bold: Bool, kit: Kit) in [3, 4, 5, 6, 7, 8].map { TextLook(isBold: bold).weight($0, kit) } }
+        #expect(weights(true, .liquid) == [4, 5, 6, 7, 8, 8])
+        #expect(weights(false, .liquid) == [3, 3, 4, 5, 5, 5])
+        // The other styles have no such step, so there is nothing to choose.
+        #expect(weights(true, .standard) == [3, 4, 5, 6, 7, 8] && weights(false, .standard) == [3, 4, 5, 6, 7, 8])
+    }
+
     @Test func opacityStopsAtRoundNumbers() {
         #expect(Look(opacity: 0.4234).opacity == 0.4)
+        #expect(Look(text: TextLook(size: .small, isBold: false)).theme.textLook == TextLook(size: .small, isBold: false))
         var look = Look()
         #expect(look.opacity == 1)
         look.opacity = 7

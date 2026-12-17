@@ -220,14 +220,12 @@ struct DesktopLight: View {
     var theme: Theme
     /// The tiles' corners.
     var radius: CGFloat
-    /// As an `Island` has them.
-    var sides: Sides?
 
     var body: some View {
         let _ = Draws.count("desktop light")
         switch theme.kit {
         case .standard: box
-        case .liquid: if let sides { HangingLight(theme: theme, sides: sides) } else { box }
+        case .liquid: LiquidLight(theme: theme)
         }
     }
 
@@ -273,9 +271,9 @@ struct SongLevel: View {
             if let sides, playback.song != nil {
                 Group {
                     if playback.playing, !playback.ad, seen, !isStandIn, moment == nil {
-                        TimelineView(.periodic(from: playback.at, by: 5)) { _ in foot(Date()) }
+                        TimelineView(.periodic(from: playback.at, by: 5)) { _ in foot(Date(), sides) }
                     } else {
-                        foot(moment ?? Date())
+                        foot(moment ?? Date(), sides)
                     }
                 }
                 .clipShape(Hanging(sides: sides, top: theme.inset))
@@ -283,9 +281,10 @@ struct SongLevel: View {
         }
     }
 
-    private func foot(_ now: Date) -> some View {
+    private func foot(_ now: Date, _ sides: Sides) -> some View {
         let _ = Draws.count("song level")
-        return SongFoot(fraction: playback.fraction(now: now)).fill(theme.pour)
+        let joined = if case .joined = sides.left { true } else { false }
+        return SongFoot(fraction: playback.fraction(now: now), startsRound: joined).fill(theme.pour)
     }
 }
 

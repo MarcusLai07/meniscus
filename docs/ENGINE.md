@@ -212,8 +212,7 @@ so the arrow beside them doesn't look cut off.
 **Pieces that run together** ([THEMES](THEMES.md), [research/021](../research/021-liquid-joins.md)): in Liquid the sides of every piece on a
 bar are worked out together (`BarPieces`), and each window draws the stretch of the outline that lies in it. A window is as wide
 as that stretch and no wider, since it takes the clicks even where it is clear. While a piece moves it's on its own, and once it's
-there the bar is laid out again and it joins. The desktop that shows hangs below the bar, so what the desktops lie on is in a window
-that lets clicks through, right under the one with their icons.
+there the bar is laid out again and it joins.
 
 Surface also owns three housekeeping rules from the experiments:
 

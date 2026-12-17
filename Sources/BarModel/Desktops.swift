@@ -108,6 +108,11 @@ public struct DesktopsState: Equatable, Sendable {
     /// The windows behind everything that were on screen with each desktop. After a screen comes or
     /// goes, macOS makes new ones and can leave its file as it was for hours (research/015).
     private var signs: [Int: Set<Int>] = [:]
+    /// The windows, of any kind of app, that each full-screen app's desktop was last known to have.
+    private var full: [Int: Set<Int>] = [:]
+    /// Those of them that have none left. macOS can leave them in its file for an hour when the app ended in full screen (seen
+    /// live 2026-12-17).
+    private var gone: Set<Int> = []
     private var last: [DesktopWindow] = []
     private var lastMoved = -Double.infinity
 
@@ -122,12 +127,13 @@ public struct DesktopsState: Equatable, Sendable {
     /// `onScreen` are the windows on screen at `now`, in seconds, and `all` every window there is.
     /// Returns whether anything the tiles show changed.
     public mutating func read(file next: DesktopsFile, onScreen: Set<Int>, all: [DesktopWindow], now time: Double) -> Bool {
-        // There is always a desktop: the file wasn't read.
-        guard !next.desktops.isEmpty else { return false }
+        // There is always a desktop, and a window: one of them wasn't read.
+        guard !next.desktops.isEmpty, !all.isEmpty else { return false }
         let before = tiles
         let fresh = next != file
         file = next
         let backs = all.filter(\.behind), behind = Set(backs.map(\.id)), ordinary = all.filter(\.ordinary)
+        let open = all.filter { !$0.behind }
         let visible = ordinary.filter { onScreen.contains($0.id) }.sorted { $0.id < $1.id }
         if visible != last { (last, lastMoved) = (visible, time) }
         settled = time - lastMoved >= Self.still
@@ -141,6 +147,12 @@ public struct DesktopsState: Equatable, Sendable {
         for desktop in next.desktops where fresh || known[desktop.id] == nil { known[desktop.id] = next.windows[desktop.id] ?? [] }
         known = known.filter { id, _ in next.desktops.contains { $0.id == id } }
         for id in known.keys { known[id]?.formIntersection(apps.keys) }
+        // A hidden app's desktop stays, with the windows it had.
+        for desktop in next.desktops where desktop.number == nil && (fresh || full[desktop.id] == nil) {
+            let written = (next.windows[desktop.id] ?? []).filter { uses[$0] == 1 }
+            if !written.isEmpty || full[desktop.id] == nil { full[desktop.id] = written }
+        }
+        full = full.filter { id, _ in known[id] != nil }
         // One whose windows behind everything were replaced has to be learned again.
         signs = signs.filter { id, windows in known[id] != nil && (!settled || windows.isSubset(of: behind)) }
 
@@ -170,7 +182,16 @@ public struct DesktopsState: Equatable, Sendable {
             // Some windows are on every desktop; the rest can have come from another one.
             let moved = here.filter { uses[$0, default: 0] < 2 }
             for id in known.keys where id != sure.id { known[id]?.subtract(moved) }
+            if sure.number == nil { full[sure.id] = Set(open.filter { $0.display == display && onScreen.contains($0.id) && uses[$0.id, default: 0] < 2 }.map(\.id)) }
+            // A full-screen app's desktop is there as long as one of its windows is, and isn't on another one now.
+            for desktop in desktops where desktop.number == nil && desktop.id != sure.id {
+                let left = open.contains { window in
+                    full[desktop.id]?.contains(window.id) == true && !onScreen.contains(window.id) && !known.contains { $0 != desktop.id && $1.contains(window.id) }
+                }
+                if left { gone.remove(desktop.id) } else { gone.insert(desktop.id) }
+            }
         }
+        gone = gone.intersection(full.keys).subtracting(now)
         showing = now
         return tiles != before
     }
@@ -190,7 +211,7 @@ public struct DesktopsState: Equatable, Sendable {
     }
 
     public var tiles: [DesktopTile] {
-        file.desktops.map { desktop in
+        file.desktops.filter { !gone.contains($0.id) }.map { desktop in
             var seen: Set<Int32> = []
             let order = (known[desktop.id] ?? []).sorted().compactMap { apps[$0] }.filter { seen.insert($0).inserted }
             return DesktopTile(desktop: desktop, apps: order, showing: showing.contains(desktop.id))

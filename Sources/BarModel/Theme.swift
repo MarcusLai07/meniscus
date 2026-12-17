@@ -195,14 +195,16 @@ public struct Look: Hashable, Sendable {
     public var accent: RGBA
     /// How solid the bar's pieces and the Timeline are: 0 lets all of what is behind them through, 1 nothing.
     public var opacity: Double { didSet { opacity = Self.step(opacity) } }
+    public var text: TextLook
 
     public init(palette: String = "classic", style: BarStyle? = nil, base: RGBA = RGBA(0x17132A), accent: RGBA = RGBA(0xFF5CAA),
-                opacity: Double = 1) {
+                opacity: Double = 1, text: TextLook = TextLook()) {
         self.palette = palette
         self.style = style
         self.base = base
         self.accent = accent
         self.opacity = Self.step(opacity)
+        self.text = text
     }
 
     /// Another look for one run, as "STYLE", "STYLE/PALETTE" or "STYLE/PALETTE/OPACITY"; what it leaves out stays as in `mine`.
@@ -240,7 +242,11 @@ public struct Look: Hashable, Sendable {
     private static func step(_ opacity: Double) -> Double { (min(max(opacity, 0), 1) * 20).rounded() / 20 }
 
     public var colours: Palette { palette == "custom" ? Palette(base: base, accent: accent) : .named(palette) }
-    public var theme: Theme { Theme(colours, style: style, opacity: opacity) }
+    public var theme: Theme {
+        var theme = Theme(colours, style: style, opacity: opacity)
+        theme.textLook = text
+        return theme
+    }
 }
 
 public struct Theme: Hashable, Sendable, Identifiable {
@@ -262,6 +268,8 @@ public struct Theme: Hashable, Sendable, Identifiable {
     public var edge: [RGBA]
     public var text: RGBA
     public var secondaryText: RGBA
+    /// How large and heavy the words are.
+    public var textLook = TextLook()
     public var accent: RGBA
     /// The panels that open under the pill (clock, battery).
     public var panelFill: RGBA

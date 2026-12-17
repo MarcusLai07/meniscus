@@ -222,7 +222,7 @@ final class DayTimeline {
         set {
             guard newValue != model.theme else { return }
             // The card has another size in the new one.
-            if newValue.kit != model.theme.kit { leave() }
+            if newValue.kit != model.theme.kit || newValue.textLook != model.theme.textLook { leave() }
             model.theme = newValue
         }
     }

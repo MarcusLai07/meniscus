@@ -8,7 +8,8 @@ public enum Side: Hashable, Sendable {
     /// Widens into the screen's edge, like water climbing glass.
     case flare
     case straight
-    /// Runs on for so many points, to where the next piece does: the middle of the gap, or as `BarPieces` shares it out.
+    /// Runs on for so many points, to where the next piece does: the middle of the gap, or as `BarPieces` shares it out. The lower
+    /// edge goes on straight from one to the other.
     case joined(CGFloat)
     /// Runs on for so many points, into the notch or the screen's end.
     case wall(CGFloat)
@@ -24,8 +25,6 @@ public enum Outline {
     static let corner: CGFloat = 13, flare: CGFloat = 10
     /// Pieces nearer than this run together.
     static let near: CGFloat = 20
-    /// Where the notch between joined pieces ends, as a part of the way from the bar's top to their lower edge.
-    static let notch: CGFloat = 22.0 / 30
 
     /// One for each piece, in the order they came. `bare`: real icons with no piece behind them, which nothing may reach over.
     public static func sides(of pieces: [CGRect], on display: DisplayInfo, bare: [CGRect] = []) -> [Sides] {
@@ -99,7 +98,7 @@ public enum Outline {
         var top: CGFloat, height: CGFloat, width: CGFloat
 
         func add(_ side: Side, to path: CGMutablePath, x: (CGFloat) -> CGFloat, down: Bool) {
-            let low = top + height, corner = min(Outline.corner, width / 2, height / 2), part = corner / Outline.corner
+            let low = top + height, corner = min(Outline.corner, width / 2, height / 2)
             func at(_ out: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x(out), y: y) }
             // From the top edge to the lower one, as steps that can be gone through either way.
             var steps: [(from: CGPoint, one: CGPoint?, two: CGPoint?, to: CGPoint)] = []
@@ -115,12 +114,8 @@ public enum Outline {
                 round(from: top + flare)
             case .straight:
                 round(from: top)
-            case let .wall(out):
+            case let .wall(out), let .joined(out):
                 steps.append((at(out, top), nil, nil, at(out, low)))
-            case let .joined(out):
-                let end = top + height * Outline.notch
-                steps.append((at(out, top), nil, nil, at(out, end)))
-                steps.append((at(out, end), at(-2 * part, min(end + 3, low)), at(-4 * part, low), at(-11 * part, low)))
             }
             if !down { steps = steps.reversed().map { ($0.to, $0.two, $0.one, $0.from) } }
             for step in steps {
@@ -212,7 +207,8 @@ extension BarPieces {
         return Set(order[first ... last])
     }
 
-    private static func edge(_ side: Side) -> Pour.Edge { if case let .joined(far) = side { .joined(far) } else { .corner } }
+    /// Where it runs on into a neighbour, its end is in the middle of a straight edge.
+    private static func edge(_ side: Side) -> Pour.Edge { if case .joined = side { .inside } else { .corner } }
 }
 
 /// One bar's pieces over time. Windows and what the backdrop draws don't move quite alike (research 021), so a piece that moves is

@@ -44,21 +44,30 @@ struct DigitalClock: View {
             HStack(alignment: .lastTextBaseline, spacing: 5) {
                 figures(words.figures.string(from: date).trimmingCharacters(in: .whitespaces))
                 VStack(alignment: .leading, spacing: 0) {
-                    if words.halves { Text(words.half.string(from: date)).font(.system(size: 10, weight: .bold)) }
+                    if words.halves { Text(words.half.string(from: date)).font(.system(size: size(10), weight: .bold)) }
                     if face != .minimal, face != .liquid {
-                        Text(String(format: "%02d", seconds)).font(.system(size: 14, weight: .medium, design: face == .retro ? .monospaced : .rounded).monospacedDigit())
+                        Text(String(format: "%02d", seconds)).font(.system(size: size(14), weight: .medium, design: face == .retro ? .monospaced : .rounded).monospacedDigit())
                             .contentTransition(.numericText(value: Double(seconds)))
                     }
                 }
                 .foregroundStyle(Color(theme.secondaryText))
             }
             .lineLimit(1)
-            Text(date.formatted(.dateTime.weekday(.wide))).font(.system(size: face == .liquid ? 17 : 13, weight: face == .liquid ? .heavy : .semibold, design: design))
-            Text(date.formatted(.dateTime.day().month(.wide))).font(.system(size: face == .liquid ? 13.5 : 12, weight: face == .liquid ? .semibold : .regular, design: design)).foregroundStyle(Color(theme.secondaryText))
+            Text(date.formatted(.dateTime.weekday(.wide)))
+                .font(.system(size: size(face == .liquid ? 17 : 13), weight: face == .liquid ? heavy : .semibold, design: design))
+            Text(date.formatted(.dateTime.day().month(.wide)))
+                .font(.system(size: size(face == .liquid ? 13.5 : 12), weight: face == .liquid && isBold ? .semibold : .regular, design: design))
+                .foregroundStyle(Color(theme.secondaryText))
         }
         .animation(Motion.isReduced ? nil : .easeOut(duration: 0.2), value: seconds)
         .fixedSize()
     }
+
+    private func size(_ drawn: CGFloat) -> CGFloat { theme.textLook.size(drawn) }
+    /// For figures that are drawn rather than written.
+    private var scale: CGFloat { size(38) / 38 }
+    private var isBold: Bool { theme.kit == .standard || theme.textLook.isBold }
+    private var heavy: Font.Weight { isBold ? .heavy : .semibold }
 
     private var design: Font.Design {
         switch face {
@@ -72,27 +81,27 @@ struct DigitalClock: View {
     @ViewBuilder private func figures(_ text: String) -> some View {
         switch face {
         case .liquid:
-            Text(text).font(.system(size: ClockWords.now.halves ? 46 : 54, weight: .heavy, design: .rounded).monospacedDigit()).tracking(-1.5)
+            Text(text).font(.system(size: size(ClockWords.now.halves ? 46 : 54), weight: heavy, design: .rounded).monospacedDigit()).tracking(-1.5)
         case .neon, .orbit:
-            Text(text).font(.system(size: 38, weight: .semibold, design: .rounded).monospacedDigit())
+            Text(text).font(.system(size: size(38), weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(Neon.sweep(theme))
                 .shadow(color: Color(theme.glow[1]).opacity(face == .neon ? 0.75 : 0), radius: 8)
         case .classic:
-            Text(text).font(.system(size: 38, weight: .regular, design: .serif).monospacedDigit())
+            Text(text).font(.system(size: size(38), weight: .regular, design: .serif).monospacedDigit())
         case .minimal:
-            Text(text).font(.system(size: 42, weight: .thin).monospacedDigit())
+            Text(text).font(.system(size: size(42), weight: .thin).monospacedDigit())
         case .flip:
             HStack(spacing: 3) { ForEach(Array(text.enumerated()), id: \.offset) { _, figure in card(figure) } }
                 .padding(.bottom, 4)
         case .retro:
-            Segments(text: text, color: Color(theme.glow[1]), unlit: Color(theme.text).opacity(0.07)).padding(.bottom, 5)
+            Segments(text: text, color: Color(theme.glow[1]), unlit: Color(theme.text).opacity(0.07), scale: scale).padding(.bottom, 5)
         }
     }
 
     @ViewBuilder private func card(_ figure: Character) -> some View {
         if figure.isNumber {
-            Text(String(figure)).font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
-                .frame(width: 25, height: 38)
+            Text(String(figure)).font(.system(size: 30 * scale, weight: .bold, design: .rounded).monospacedDigit())
+                .frame(width: 25 * scale, height: 38 * scale)
                 .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(theme.panelFill.mixed(with: theme.text, 0.14))))
                 .overlay(Rectangle().fill(Color(theme.panelFill)).frame(height: 1.5))
                 .contentTransition(.numericText())
@@ -109,6 +118,7 @@ struct Segments: View {
     var text: String
     var color: Color
     var unlit: Color
+    var scale: CGFloat = 1
 
     /// The bars of each figure: top, upper left, upper right, middle, lower left, lower right, bottom.
     private static let bars: [Character: [Int]] = [
@@ -119,6 +129,7 @@ struct Segments: View {
     var body: some View {
         let widths = text.map { $0.isNumber ? Self.digit.width : Self.colon }
         Canvas { context, _ in
+            context.scaleBy(x: scale, y: scale)
             var lit = context
             lit.addFilter(.shadow(color: color.opacity(0.8), radius: 4))
             var x: CGFloat = 2
@@ -135,7 +146,7 @@ struct Segments: View {
                 x += width + Self.gap
             }
         }
-        .frame(width: widths.reduce(0, +) + Self.gap * CGFloat(max(text.count - 1, 0)) + 4, height: Self.digit.height + 4)
+        .frame(width: (widths.reduce(0, +) + Self.gap * CGFloat(max(text.count - 1, 0)) + 4) * scale, height: (Self.digit.height + 4) * scale)
         .alignmentGuide(.lastTextBaseline) { $0[.bottom] - 2 }
         .accessibilityElement()
         .accessibilityLabel(text)

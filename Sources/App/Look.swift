@@ -19,7 +19,7 @@ extension UserDefaults {
 
     private var isTrying: Bool { Self.trial != nil }
 
-    /// The look, as it is saved: `theme`, `barStyle`, `opacity`, and two colours for a look of one's own.
+    /// The look, as it is saved: `theme`, `barStyle`, `opacity`, `textSize`, `textBold`, and two colours for a look of one's own.
     var look: Look {
         get {
             var look = Look(palette: string(forKey: "theme") ?? "classic", style: string(forKey: "barStyle").flatMap(BarStyle.init))
@@ -27,6 +27,7 @@ extension UserDefaults {
             if let accent = string(forKey: "customAccent").flatMap(RGBA.init(hex:)) { look.accent = accent }
             // `timelineOpacity` was the Timeline's alone.
             look.opacity = ["opacity", "timelineOpacity"].lazy.compactMap { self.object(forKey: $0) as? Double }.first ?? Self.usualOpacity
+            look.text = TextLook(size: string(forKey: "textSize").flatMap(TextLook.Size.init) ?? .large, isBold: object(forKey: "textBold") as? Bool ?? true)
             return Self.trial.flatMap { Look.trial($0, over: look) } ?? look
         }
         set {
@@ -36,6 +37,8 @@ extension UserDefaults {
             set(newValue.base.hex, forKey: "customBase")
             set(newValue.accent.hex, forKey: "customAccent")
             set(newValue.opacity, forKey: "opacity")
+            set(newValue.text.size.rawValue, forKey: "textSize")
+            set(newValue.text.isBold, forKey: "textBold")
         }
     }
 }
@@ -75,7 +78,7 @@ struct BarPreview: View {
                 HStack(spacing: 10) {
                     AppleLogo(theme: theme, size: 12)
                     if menus != .button {
-                        Text("Finder").fontWeight(.bold)
+                        Text("Finder").font(theme.font(11, .bold))
                         Text("File")
                     }
                     if menus == .all { Text("Edit") } else { Image(systemName: "ellipsis").fontWeight(.bold) }

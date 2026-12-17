@@ -59,19 +59,20 @@ struct HangingPiece: View {
         ZStack {
             shape.fill(Color(theme.tint(fill)))
             if let line = theme.edge.first {
-                // Inside its edge, but not along the screen's nor where it goes on in another window.
-                shape.stroke(Color(line), lineWidth: 2).clipShape(shape).mask {
-                    Rectangle().padding(EdgeInsets(top: 1 - theme.inset, leading: Self.start(sides.left), bottom: pours ? Pour.corner : 0, trailing: Self.start(sides.right)))
+                // Inside its edge, but not along the screen's nor down where it goes on in another window.
+                Hanging(sides: Sides(left: Self.on(sides.left), right: Self.on(sides.right)), top: theme.inset).stroke(Color(line), lineWidth: 2).clipShape(shape).mask {
+                    Rectangle().padding(EdgeInsets(top: 1 - theme.inset, leading: -24, bottom: pours ? Pour.corner : 0, trailing: -24))
                 }
             }
         }
     }
 
-    private static func start(_ side: Side) -> CGFloat {
+    /// With its end out of sight, where it goes on.
+    private static func on(_ side: Side) -> Side {
         switch side {
-        case .flare: -12
-        case .straight: 0
-        case let .joined(out), let .wall(out): 1 - out
+        case .flare, .straight: side
+        case let .joined(out): .joined(out + 2)
+        case let .wall(out): .wall(out + 2)
         }
     }
 }
@@ -138,11 +139,30 @@ extension Theme {
     var pour: LinearGradient { LinearGradient(colors: liquid.map { Color($0) }, startPoint: .leading, endPoint: .trailing) }
 }
 
+/// Liquid that fills something from its left end, 0 to 1. Its surface bulges a little.
+struct Filling: Shape {
+    var level: Double
+    var animatableData: Double { get { level } set { level = newValue } }
+
+    func path(in rect: CGRect) -> Path {
+        guard level > 0 else { return Path() }
+        // Never less than can be seen in the round end.
+        let x = rect.minX + (level >= 1 ? rect.width + 2 : max(rect.width * level, 4))
+        return Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: x - 0.8, y: rect.minY))
+            path.addQuadCurve(to: CGPoint(x: x - 0.8, y: rect.maxY), control: CGPoint(x: x + 1.2, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.closeSubpath()
+        }
+    }
+}
+
 /// Liquid that stands up to a level, 0 to 1. Its surface climbs the walls a little.
 struct Level: Shape {
     var level: Double
-    /// How far: 1 in the battery's capsule, more in something larger.
-    var climb: CGFloat = 1
+    /// How far, for something about 16 points high as 1.
+    var climb: CGFloat
     var animatableData: Double { get { level } set { level = newValue } }
 
     func path(in rect: CGRect) -> Path {
@@ -173,7 +193,8 @@ struct Drop: Shape {
     }
 }
 
-/// The charge as liquid in a capsule. Its number is light above the surface and dark in the liquid, so it reads at every level.
+/// The charge as liquid that fills a capsule from the left. Its number is dark in the liquid and light beside it, so it reads at
+/// every level.
 struct LiquidBattery: View {
     static let size = CGSize(width: 28, height: 16)
 
@@ -185,7 +206,7 @@ struct LiquidBattery: View {
     @Environment(\.isStandIn) private var isStandIn
 
     var body: some View {
-        let level = Level(level: Double(sample?.percent ?? 0) / 100), colours = colours
+        let level = Double(sample?.percent ?? 0) / 100, colours = colours
         HStack(spacing: -2) {
             ZStack {
                 Capsule().fill(Color(theme.text).opacity(0.14))
@@ -193,11 +214,11 @@ struct LiquidBattery: View {
                 ZStack {
                     LinearGradient(colors: colours.liquid, startPoint: .leading, endPoint: .trailing)
                     number.foregroundStyle(colours.ink)
-                    if let still { Bubbles(time: still) } else if let rising, !isStandIn {
-                        TimelineView(.animation(minimumInterval: 1 / 30)) { context in Bubbles(time: context.date.timeIntervalSince(rising)) }
+                    if let still { Bubbles(time: still, level: level) } else if let rising, !isStandIn {
+                        TimelineView(.animation(minimumInterval: 1 / 30)) { context in Bubbles(time: context.date.timeIntervalSince(rising), level: level) }
                     }
                 }
-                .mask(level)
+                .mask(Filling(level: level))
                 Capsule().strokeBorder(Color(theme.text).opacity(0.25), lineWidth: 1)
             }
             .frame(width: Self.size.width, height: Self.size.height)
@@ -232,12 +253,13 @@ struct LiquidBattery: View {
     }
 }
 
-/// A few bubbles that rise for a moment and are gone.
+/// A few bubbles that rise for a moment and are gone, in as much of the capsule as is full.
 struct Bubbles: View {
     static let lasting = 4.0
     private static let all: [(x: CGFloat, size: CGFloat, late: Double)] = [(6, 2.5, 0), (22, 2.5, 0.5), (18, 2, 1.1), (10, 2, 1.6)]
 
     var time: Double
+    var level: Double
 
     var body: some View {
         let _ = Draws.count("bubbles")
@@ -245,44 +267,22 @@ struct Bubbles: View {
             for bubble in Self.all where time > bubble.late {
                 let turn = ((time - bubble.late) / 1.8).truncatingRemainder(dividingBy: 1), y = size.height - 2 - turn * (size.height - 3)
                 context.opacity = 0.8 * (1 - turn) * min(max((Self.lasting - time) / 0.6, 0), 1)
-                context.fill(Path(ellipseIn: CGRect(x: bubble.x - bubble.size / 2, y: y - bubble.size / 2, width: bubble.size, height: bubble.size)), with: .color(.white))
+                context.fill(Path(ellipseIn: CGRect(x: bubble.x * level - bubble.size / 2, y: y - bubble.size / 2, width: bubble.size, height: bubble.size)), with: .color(.white))
             }
         }
     }
 }
 
-/// The desktop that shows hangs lower than the rest, with a line of light at its foot.
-struct HangingLight: View {
-    /// How far below the bar it ends.
-    static let below: CGFloat = 6
-
+/// Lights up the desktop that shows, around its icons, inside the piece all desktops lie on.
+struct LiquidLight: View {
     var theme: Theme
-    var sides: Sides
-
-    /// Of the whole drop, on tiles so high.
-    static func height(_ tile: CGFloat, _ theme: Theme) -> CGFloat { tile + theme.inset + below }
 
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size
-            HangingPiece(theme: theme, fill: theme.pillFill, sides: sides).frame(height: Self.height(size.height, theme))
-            Capsule().fill(theme.pour).frame(width: max(size.width / 2, min(size.width - 6, 10)), height: 4)
-                .position(x: size.width / 2, y: size.height + 2)
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            // On a low bar the icons need all of the piece's height.
+            shape.fill(theme.pour).opacity(0.4).overlay(shape.strokeBorder(theme.pour, lineWidth: 1.5)).padding(.vertical, proxy.size.height < 22 ? 0 : 2)
         }
-    }
-}
-
-/// Everything but the light, to be filled even-odd. It slides along with the light.
-struct Around: Shape {
-    var light: Hanging?
-    var left: CGFloat, width: CGFloat
-    var height: CGFloat
-    var animatableData: AnimatablePair<CGFloat, CGFloat> { get { .init(left, width) } set { (left, width) = (newValue.first, newValue.second) } }
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path(rect.insetBy(dx: -40, dy: -40))
-        if let light { path.addPath(light.path(in: CGRect(x: rect.minX + left, y: rect.minY, width: width, height: height))) }
-        return path
     }
 }
 
@@ -290,14 +290,24 @@ struct Around: Shape {
 struct SongFoot: Shape {
     static let height: CGFloat = 5.5
     var fraction: Double
+    /// Beside a neighbour the piece has no round corner for it to start in, so it starts round itself.
+    var startsRound = false
     var animatableData: Double { get { fraction } set { fraction = newValue } }
 
     func path(in rect: CGRect) -> Path {
-        let end = rect.minX + rect.width * fraction, top = rect.maxY - Self.height
+        let end = rect.minX + rect.width * fraction, reach = startsRound ? min(11, (end + 3 - rect.minX) / 2) : 11
+        // At first a low mound, or it would be a thorn.
+        let top = rect.maxY - min(Self.height, reach)
         return Path { path in
             guard end > rect.minX else { return }
-            path.move(to: CGPoint(x: rect.minX, y: top))
-            path.addLine(to: CGPoint(x: max(end - 8, rect.minX), y: top))
+            if startsRound {
+                path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+                path.addQuadCurve(to: CGPoint(x: rect.minX + reach, y: top), control: CGPoint(x: rect.minX + reach * 3 / 11, y: top))
+                path.addLine(to: CGPoint(x: end + 3 - reach, y: top))
+            } else {
+                path.move(to: CGPoint(x: rect.minX, y: top))
+                path.addLine(to: CGPoint(x: max(end - 8, rect.minX), y: top))
+            }
             path.addQuadCurve(to: CGPoint(x: end + 3, y: rect.maxY), control: CGPoint(x: end, y: top))
             path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
             path.closeSubpath()

@@ -107,7 +107,7 @@ struct PanelButton: View {
             Button(action: action) {
                 Text(title)
                     .font(theme.font(12, .medium))
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 15)
                     .padding(.vertical, 6)
                     .background(RoundedRectangle(cornerRadius: 7).fill(Color(theme.text).opacity(0.08)))
                     .contentShape(Rectangle())
@@ -279,8 +279,9 @@ struct SectionTitle: View {
 
     var body: some View {
         switch theme.kit {
-        case .standard: Text(text).font(theme.font(11, .semibold)).foregroundStyle(Neon.sweep(theme))
-        case .liquid: Text(text).font(theme.font(14, .bold)).foregroundStyle(Color(theme.secondaryText))
+        // As tall with smaller words, or a list under it shows a sliver of its next row.
+        case .standard: Text(text).font(theme.font(11, .semibold)).foregroundStyle(Neon.sweep(theme)).frame(minHeight: 14)
+        case .liquid: Text(text).font(theme.font(14, .bold)).foregroundStyle(Color(theme.secondaryText)).frame(minHeight: 17)
         }
     }
 }

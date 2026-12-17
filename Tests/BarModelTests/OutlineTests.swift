@@ -37,9 +37,10 @@ import Testing
     @Test func theOutlineCoversItsPieceAndNothingElse() {
         let pill = piece(1246, 210), sides = Sides(left: .joined(2), right: .flare)
         let path = Outline.path(pill, sides, bar: display.barRect)
-        #expect([CGPoint(x: 1350, y: 0.5), CGPoint(x: 1350, y: 29.5), CGPoint(x: 1244.5, y: 10), CGPoint(x: 1459, y: 0.5)].allSatisfy { path.contains($0) })
-        // Under the flare, in the notch, at the round corner, below the piece.
-        #expect([CGPoint(x: 1459, y: 12), CGPoint(x: 1244.5, y: 29), CGPoint(x: 1455.5, y: 29.5), CGPoint(x: 1350, y: 31)].allSatisfy { !path.contains($0) })
+        // Also where it runs on into its neighbour, right down to their lower edge, which is one straight line.
+        #expect([CGPoint(x: 1350, y: 0.5), CGPoint(x: 1350, y: 29.5), CGPoint(x: 1244.5, y: 10), CGPoint(x: 1244.5, y: 29.5), CGPoint(x: 1459, y: 0.5)].allSatisfy { path.contains($0) })
+        // Under the flare, at the round corner, below the piece.
+        #expect([CGPoint(x: 1459, y: 12), CGPoint(x: 1455.5, y: 29.5), CGPoint(x: 1350, y: 31)].allSatisfy { !path.contains($0) })
         #expect(path.boundingBoxOfPath == CGRect(x: 1244, y: 0, width: 222, height: 30))
         // Its window is no wider: it takes the clicks even where it is clear, and an icon may end a point before the pill.
         #expect(Outline.room(pill, sides, bar: display.barRect) == CGRect(x: 1244, y: 0, width: 222, height: 30))
@@ -49,7 +50,7 @@ import Testing
         let tile = CGRect(x: 500, y: 3, width: 16, height: 18), path = Outline.path(tile, Sides(left: .flare, right: .flare), bar: low.barRect)
         #expect(path.contains(CGPoint(x: 508, y: 12)) && path.boundingBoxOfPath.maxY <= 21 && path.boundingBoxOfPath.minX >= 490)
         let joined = Outline.path(tile, Sides(left: .joined(2), right: .joined(2)), bar: low.barRect)
-        #expect(joined.contains(CGPoint(x: 498.5, y: 8)) && !joined.contains(CGPoint(x: 498.5, y: 20)) && joined.boundingBoxOfPath.maxY <= 21)
+        #expect(joined.boundingBoxOfPath == CGRect(x: 498, y: 0, width: 20, height: 21) && joined.contains(CGPoint(x: 498.5, y: 20.5)))
     }
 
     @Test func aPieceOnItsWayIsOnItsOwn() {

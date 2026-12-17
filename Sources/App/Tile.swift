@@ -16,7 +16,7 @@ final class Tile: NSPanel {
     private var flight: (to: NSRect, number: Int)?
     private var flights = 0
     /// How the piece in it lies there.
-    private var seat = Seat(), below: CGFloat = 0
+    private var seat = Seat()
 
     /// Makes what is in it once more, for a stand-in, which gives it its size.
     private(set) var twin: (() -> NSView)?
@@ -68,21 +68,14 @@ final class Tile: NSPanel {
         place(animated: animated)
     }
 
-    /// Moves the piece in it there. `below`: how much further down the window goes than the piece. When the room around the
-    /// piece changes, the window has it at once, without the piece stirring, and only then they move.
-    func move(piece: CGRect, in seat: Seat, below: CGFloat = 0, animated: Bool) {
-        func window(_ piece: CGRect) -> CGRect {
-            var window = seat.window(piece)
-            window.size.height += below
-            return window
+    /// Moves the piece in it there. When the room around the piece changes, the window has it at once, without the piece
+    /// stirring, and only then they move.
+    func move(piece: CGRect, in seat: Seat, animated: Bool) {
+        if animated, isVisible, !seat.hasSameRoom(as: self.seat) {
+            move(to: seat.window(self.seat.piece(in: Geometry.global(frame))), animated: false)
         }
-        if animated, isVisible, !seat.hasSameRoom(as: self.seat) || below != self.below {
-            var now = Geometry.global(frame)
-            now.size.height -= self.below
-            move(to: window(self.seat.piece(in: now)), animated: false)
-        }
-        (self.seat, self.below) = (seat, below)
-        move(to: window(piece), animated: animated)
+        self.seat = seat
+        move(to: seat.window(piece), animated: animated)
     }
 
     private func place(animated: Bool) {

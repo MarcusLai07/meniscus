@@ -39,7 +39,10 @@ official means were used: no calls into the private parts of the window server.
 announces, took 0.07 to 0.08 s of CPU with the windows left alone.
 
 A full-screen app's desktop is in the file some seconds after it enters and leaves, at the end of its display's row, without
-a number (seen on the real bar the same day).
+a number (seen on the real bar the same day). **An app that ends in full screen can stay there much longer**: after a test ended that way on
+2026-12-17 the file listed its desktop for about an hour, while Mission Control had none. So such a desktop counts only while one of the
+windows it had is left. Not seen live, only in tests: a hidden full-screen app, whose window the file leaves out, and one whose app
+keeps its closed window off screen. The first keeps its tile, the second too, until the file is written.
 
 **With the second screen unplugged** (the same day, one display left):
 

@@ -116,6 +116,7 @@ enum PanelPictures {
                 draw(bar(theme, sample(80)), CGSize(width: 1470, height: 45), folder, "bar-liquid-\(look.palette)\(clear)")
                 if look.palette == "ocean" { draw(bar(theme, sample(80), filled: true), CGSize(width: 1470, height: 45), folder, "bar-liquid-filled\(clear)") }
                 if look.palette == "ocean" { draw(bar(theme, sample(34), lit: true), CGSize(width: 1470, height: 45), folder, "bar-liquid-lit\(clear)") }
+                if look.palette == "ocean" { for at in [6.0, 83, 219] { draw(bar(theme, sample(8, charging: true), beside: at), CGSize(width: 1470, height: 45), folder, "bar-liquid-beside-\(Int(at))\(clear)") } }
             }
         }
         let cues = VStack(spacing: 9) { ForEach([8.0, 10, 0], id: \.self) { pill(Theme(.named("meniscus"), style: .liquid), sample(55), [cue($0)]).frame(width: 211, height: 27) } }
@@ -177,27 +178,78 @@ enum PanelPictures {
             let panel = Opened(kind: .battery, size: DropPanel.size(view, width: look.panel.battery), content: AnyView(view))
             draw(open(look, sample(80, plugged: true), panel), CGSize(width: 430, height: panel.size.height + 59), folder, "open-liquid-battery-\(name)")
         }
+        // The sizes and weights to choose for the words.
+        let texts: [(String, BarStyle, TextLook)] = [("small", .liquid, TextLook(size: .small)), ("small-light", .liquid, TextLook(size: .small, isBold: false)),
+                                                     ("medium-light", .liquid, TextLook(size: .medium, isBold: false)), ("light", .liquid, TextLook(isBold: false)),
+                                                     ("small-neon", .neon, TextLook(size: .small)), ("large-neon", .neon, TextLook())]
+        for (name, style, text) in texts {
+            let look = Look(palette: "ocean", style: style, text: text).theme, model = ClockModel(access: .allowed, sample: AgendaEvent.samples(now), face: .liquid)
+            let view = BatteryView(theme: look, latest: powers[1].2, history: history, sample: (powers[1].1, 100)) {}
+            let battery = Opened(kind: .battery, size: DropPanel.size(view, width: look.panel.battery), content: AnyView(view))
+            let calendar = Opened(kind: .calendar, size: look.panel.clock, content: AnyView(ClockPanel(theme: look, model: model, openCalendar: { _ in })))
+            for (kind, panel) in [("battery", battery), ("clock", calendar)] {
+                // A bar is laid out here for Liquid only.
+                if look.kit == .liquid { draw(open(look, sample(80, plugged: true), panel), CGSize(width: 430, height: panel.size.height + 59), folder, "text-\(name)-\(kind)") }
+                else { draw(panel.content, panel.size, folder, "text-\(name)-\(kind)") }
+            }
+            if look.kit == .liquid { draw(bar(look, sample(80)), CGSize(width: 1470, height: 45), folder, "text-\(name)-bar") }
+            timeline(look, .left, noon, folder, "text-\(name)-timeline")
+        }
         for palette in Palette.all {
             let theme = Theme(palette, style: .neon)
             draw(VStack(spacing: 0) { tray(theme, out: nil); tray(theme, out: 4) }, CGSize(width: 440, height: 172), folder, "tray-\(theme.id)")
         }
         for face in ClockFace.allCases {
             draw(PanelChrome(theme: .classic) { ClockRow(theme: .classic, face: face) }, CGSize(width: 320, height: 136), folder, "face-\(face)")
+            let small = Look(text: TextLook(size: .small)).theme
+            draw(PanelChrome(theme: small) { ClockRow(theme: small, face: face) }, CGSize(width: 320, height: 136), folder, "text-small-face-\(face)")
         }
         let calendars = [("Home", "iCloud", 0x30D158), ("Work", "iCloud", 0xBF5AF2), ("Birthdays", "Other", 0xFF9F0A)].map {
             CalendarChoice(id: $0.0, name: $0.0, account: $0.1, color: RGBA(UInt32($0.2)))
         }
-        let settings = SettingsModel(), clock = ClockModel(access: .allowed, sample: [], calendars: calendars, off: ["Work"])
+        let settings = SettingsModel()
+        var clock = ClockModel(access: .allowed, sample: [], calendars: calendars, off: ["Work"])
         settings.state.items = (1 ... 7).map { index in
             SettingsItem(id: ItemID(owner: "sample.\(index)", key: "#0"), name: "App \(index)", detail: "", icon: NSImage(systemSymbolName: "\(index).square", accessibilityDescription: nil),
                          pictureWidth: 22, hidden: index > 5, onBar: true, movable: index != 2)
         }
         settings.state.look = Look(palette: "custom")
-        for page in SettingsPage.allCases {
+        func whole(_ page: SettingsPage, _ height: CGFloat, _ name: String) {
             settings.page = page
-            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: .latest(now), version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)),
-                 SettingsView.size, folder, "settings-\(page.rawValue.lowercased())")
+            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: .latest(now), version: Version("0.2.0")), height: height).background(Color(NSColor.windowBackgroundColor)),
+                 CGSize(width: SettingsView.size.width, height: height), folder, "settings-\(name)")
         }
+        for page in SettingsPage.allCases { whole(page, SettingsView.size.height, page.rawValue.lowercased()) }
+        // All of a page at once, in a window as high as it needs.
+        settings.state.look = Look(palette: "ocean", style: .liquid, opacity: 0.4, text: TextLook(size: .medium, isBold: false))
+        whole(.look, 620, "look-whole")
+        // What a page shows only at times: two colours of one's own, more icons and calendars than fit, and what is in the way.
+        let few = (clock, settings.state)
+        settings.state.look.palette = "custom"
+        whole(.look, 720, "look-own")
+        settings.state.items = (1 ... 40).map { index in
+            SettingsItem(id: ItemID(owner: "sample.\(index)", key: "#0"), name: "App \(index)", detail: index % 4 == 0 ? "Icon \(index)" : "", icon: NSImage(systemSymbolName: "\(index).square", accessibilityDescription: nil),
+                         symbol: index % 7 == 0 ? "wifi" : nil, pictureWidth: 22, hidden: index > 34, onBar: index % 9 != 0, movable: index % 5 != 0)
+        }
+        settings.state.captureAllowed = true
+        whole(.icons, SettingsView.size.height, "icons-many")
+        whole(.icons, 1700, "icons-whole")
+        settings.state.items = []
+        whole(.icons, SettingsView.size.height, "icons-none")
+        clock = ClockModel(access: .allowed, sample: [], calendars: (0 ..< 30).map { index in
+            CalendarChoice(id: "\(index)", name: "Calendar \(index + 1)", account: ["Home", "Work", "Club", "Other"][index % 4], color: RGBA([0x30D158, 0xBF5AF2, 0xFF9F0A, 0x0A84FF, 0xFF453A][index % 5]))
+        }, off: ["1", "2", "5", "9", "13", "17", "21", "25", "29"])
+        whole(.clock, SettingsView.size.height, "clock-many")
+        whole(.clock, 1500, "clock-whole")
+        for (name, access) in [("ask", CalendarReader.Access.unasked), ("refused", .refused)] {
+            clock = ClockModel(access: access, sample: [])
+            whole(.clock, SettingsView.size.height, "clock-\(name)")
+        }
+        (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
+        (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
+        whole(.widgets, 900, "widgets-whole")
+        (clock, settings.state) = few
+        (settings.state.look, settings.page) = (Look(palette: "custom"), .general)
         settings.state.login = .refused
         let release = Release(version: Version("0.3.0")!, notes: "**New**\n- A widget for the weather, with the week ahead in a panel that opens below it.\n- Icons keep their order when a display is unplugged.\n\n**Fixed**\n- The clock no longer skips a second.",
                               zip: URL(filePath: "/"), size: 1, digest: "")
@@ -317,15 +369,15 @@ enum PanelPictures {
 
     /// The desktops with all their icons and with none, and the lights.
     private static func widgets(_ theme: Theme, _ folder: URL, _ name: String) {
-        let tiles = samples(), seat = alone(theme), deep = theme.kit == .liquid ? HangingDesktops.below(theme) : 0, room = EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right)
-        let strips = VStack(alignment: .leading, spacing: 6 + deep) {
+        let tiles = samples(), seat = alone(theme), room = EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right)
+        let strips = VStack(alignment: .leading, spacing: 6) {
             ForEach([DesktopStrip.limits.first!, 0], id: \.self) { limit in
                 let model = WorkspacesModel(), width = DesktopStrip.width(tiles, limit: limit)
                 let _ = model.apply(tiles, theme: theme, width: width, seat: seat)
-                hanging(model, CGRect(x: 0, y: 0, width: width, height: 27)).frame(width: width, height: 27, alignment: .topLeading)
+                WorkspacesView(model: model).padding(room).frame(width: width, height: 27)
             }
         }
-        draw(onWall(strips, theme), CGSize(width: 190, height: 76 + 2 * deep), folder, "bar-desktops-\(name)")
+        draw(onWall(strips, theme), CGSize(width: 190, height: 76), folder, "bar-desktops-\(name)")
         let lights = HStack(spacing: 6) {
             ForEach([(true, false), (false, true), (true, true)].map { LightsState(theme: theme, microphone: $0.0, camera: $0.1, seat: seat) }, id: \.self) { state in
                 let model = LightsModel()
@@ -422,16 +474,6 @@ enum PanelPictures {
             .padding(EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right))
     }
 
-    /// The desktops' two windows: what they lie on, and they themselves.
-    private static func hanging(_ model: WorkspacesModel, _ strip: CGRect) -> some View {
-        var deep = model.seat.window(strip)
-        deep.size.height += HangingDesktops.below(model.theme)
-        return ZStack(alignment: .topLeading) {
-            if model.seat.sides != nil { HangingDesktops(model: model).at(deep) }
-            WorkspacesView(model: model).at(model.seat.window(strip))
-        }
-    }
-
     /// What the clock counts down to, so many minutes away. The one in ten has no link to join.
     private static func cue(_ minutes: Double) -> AgendaEvent {
         let start = now.addingTimeInterval(minutes * 60)
@@ -448,7 +490,8 @@ enum PanelPictures {
 
     /// A whole bar with the built-in display's sizes and a made-up app, laid out as `Surface` does it: menus, three desktops and the
     /// song, then hidden icons with their arrow, icons and the pill. `filled`: macOS has given the bar a background of its own.
-    private static func bar(_ look: Theme, _ battery: BatterySample, filled: Bool = false, lit: Bool = false, opened: Opened? = nil) -> some View {
+    /// `beside`: the song stands right beside the desktops, and is so many seconds in.
+    private static func bar(_ look: Theme, _ battery: BatterySample, filled: Bool = false, lit: Bool = false, opened: Opened? = nil, beside: Double? = nil) -> some View {
         let theme = filled ? look.withoutBackdrop : look
         let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956), barHeight: 33, notch: 645.5 ... 824.5), place = display.barRect
         let names: [(String, CGFloat, CGFloat)] = [("Finder", 43, 62), ("File", 104, 38), ("Edit", 141, 41), ("View", 181, 45), ("Window", 225, 64), ("Help", 288, 46)]
@@ -465,10 +508,10 @@ enum PanelPictures {
         let runs = Arrange.hiddenRuns(snapshot, wishes: Wishes(hidden: Set(icons.prefix(3).map(\.id))), theme: theme)
         var shapes = Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover.rect, runs: runs)
         let tiles = samples(), strip = CGRect(x: 411, y: 3, width: DesktopStrip.width(tiles, limit: 5), height: 27), song = MusicModel()
-        song.playback = Playback(song: Song(title: "Slow tide", artist: "Paper Harbour", length: 220), playing: true, position: 83, at: now)
+        song.playback = Playback(song: Song(title: "Slow tide", artist: "Paper Harbour", length: 220), playing: true, position: beside ?? 83, at: now)
         (song.theme, song.awake, song.browsing) = (theme, true, lit)
         let lights = CGRect(x: 384, y: 3, width: LightsView.width(LightsState(microphone: true)), height: 27)
-        let tune = CGRect(x: 882, y: 3, width: MusicPillView.widths(nil, theme)[0], height: 27)
+        let tune = CGRect(x: beside == nil ? 882 : strip.maxX + 4, y: 3, width: MusicPillView.widths(nil, theme)[0], height: 27)
         let pieces = BarPieces(snapshot, shapes: shapes, cover: cover, pill: pill, runs: runs, widgets: [.desktops: strip, .song: tune, .lights: lights])
         func seat(_ id: BarPieces.ID) -> Seat { Seat(pieces.rects[id]!, pieces.sides[id]!, drawn: pieces.sides[id]!, bar: place) }
         for index in shapes.indices { shapes[index].sides = pieces.sides[.icons(shapes[index].id)] }
@@ -490,7 +533,7 @@ enum PanelPictures {
             ForEach(icons.dropFirst(3).indices, id: \.self) { index in Image(systemName: symbols[index]).foregroundStyle(.white).at(icons[index].frame) }
             CoverView(model: front).at(cover.rect)
             HiddenCoverView(model: hidden).at(run.rect)
-            hanging(desktops, strip)
+            WorkspacesView(model: desktops).at(desktops.seat.window(strip))
             LightsView(model: lamps).at(seat(.lights).window(lights))
             MusicPillView(model: song, place: tuneSeat) {}.at(seat(.song).window(tune))
             if let opened {

@@ -78,91 +78,79 @@ struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var clock: ClockModel
     var updates: Updates
+    var height = size.height
 
     var body: some View {
+        let theme = model.state.look.theme
         VStack(spacing: 0) {
-            Picker("Page", selection: $model.page) {
-                ForEach(SettingsPage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden()
-            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 4)
+            SettingsChoice(label: "Page", selection: $model.page, options: SettingsPage.allCases.map { ($0, $0.rawValue) }, kind: .tabs, theme: theme)
+                .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 4)
             switch model.page {
-            case .look: LookPage(model: model)
-            case .icons: IconsPage(model: model)
-            case .clock: ClockPage(clock: clock, theme: model.state.look.theme)
-            case .widgets: widgets
-            case .general: GeneralPage(model: model, updates: updates)
+            case .look: LookPage(model: model, theme: theme)
+            case .icons: IconsPage(model: model, theme: theme)
+            case .clock: ClockPage(clock: clock, theme: theme)
+            case .widgets: WidgetsPage(model: model, theme: theme)
+            case .general: GeneralPage(model: model, updates: updates, theme: theme)
             }
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width, height: height)
     }
+}
 
-    private var widgets: some View {
-        Form {
-            Section {
-                Picker("Show the player", selection: Binding(get: { model.state.music }, set: model.setMusic)) {
-                    Text("Off").tag(MusicLook.off)
-                    Text("Desktop card").tag(MusicLook.card)
-                    Text("Menu bar pill").tag(MusicLook.pill)
-                }
-            } header: {
-                Text("YouTube Music")
-            } footer: {
-                Text("The card sits on the desktop and unfolds to browse. The pill sits in the first free gap on the bar and "
-                    + "opens below it; on a full bar it shrinks, then waits for room. Off stops the music and keeps you signed in.")
-                    .footnote()
+// MARK: Widgets
+
+private struct WidgetsPage: View {
+    @ObservedObject var model: SettingsModel
+    var theme: Theme
+
+    var body: some View {
+        let state = model.state
+        SettingsPageBody(theme: theme) {
+            SettingsGroup(
+                title: "YouTube Music",
+                note: "The card sits on the desktop and unfolds to browse. The pill sits in the first free gap on the bar and "
+                    + "opens below it; on a full bar it shrinks, then waits for room. Off stops the music and keeps you signed in.", theme: theme
+            ) {
+                SettingsChoice(label: "Show the player", selection: Binding(get: { model.state.music }, set: model.setMusic),
+                               options: [(.off, "Off"), (.card, "Desktop card"), (.pill, "Menu bar pill")], theme: theme)
             }
-            Section {
-                Toggle("Show desktops on the bar", isOn: Binding(get: { model.state.workspaces }, set: model.setWorkspaces))
-            } header: {
-                Text("Workspaces")
-            } footer: {
-                Text("Each desktop is a tile with the icons of its apps; click one to go there. It uses the “Switch to Desktop” "
-                    + "shortcuts in System Settings › Keyboard that are on, or else moves one desktop at a time.")
-                    .footnote()
+            SettingsGroup(
+                title: "Workspaces",
+                note: "Each desktop is a tile with the icons of its apps; click one to go there. It uses the “Switch to Desktop” "
+                    + "shortcuts in System Settings › Keyboard that are on, or else moves one desktop at a time.", theme: theme
+            ) {
+                SettingsSwitch(label: "Show desktops on the bar", isOn: Binding(get: { model.state.workspaces }, set: model.setWorkspaces), theme: theme)
             }
-            Section {
-                Picker("Show today", selection: Binding(get: { model.state.timeline }, set: model.setTimeline)) {
-                    Text("Off").tag(TimelineEdge.off)
-                    Text("Left edge").tag(TimelineEdge.left)
-                    Text("Right edge").tag(TimelineEdge.right)
+            SettingsGroup(
+                title: "Timeline",
+                note: "Today’s hours down an edge of the desktop, with your events and a line for now. Point at an event to see "
+                    + "what it is and join its call. It shows the calendars you choose under Clock.", theme: theme
+            ) {
+                SettingsChoice(label: "Show today", selection: Binding(get: { model.state.timeline }, set: model.setTimeline),
+                               options: [(.off, "Off"), (.left, "Left edge"), (.right, "Right edge")], theme: theme)
+                if state.displays.count > 1, state.timeline != .off {
+                    SettingsChoice(label: "Display", selection: Binding(get: { model.state.timelineDisplay }, set: model.setTimelineDisplay),
+                                   options: state.displays.map { ($0.id, $0.name) }, theme: theme)
                 }
-                if model.state.displays.count > 1, model.state.timeline != .off {
-                    Picker("Display", selection: Binding(get: { model.state.timelineDisplay }, set: model.setTimelineDisplay)) {
-                        ForEach(model.state.displays) { Text($0.name).tag($0.id) }
-                    }
-                }
-            } header: {
-                Text("Timeline")
-            } footer: {
-                Text("Today’s hours down an edge of the desktop, with your events and a line for now. Point at an event to see "
-                    + "what it is and join its call. It shows the calendars you choose under Clock.")
-                    .footnote()
             }
-            Section {
-                Picker("Light on the desktop", selection: Binding(get: { model.state.visualizer }, set: model.setVisualizer)) {
-                    Text("Off").tag(VisualizerLook.off)
-                    Text("Aurora").tag(VisualizerLook.aurora)
-                    Text("Curtain").tag(VisualizerLook.curtain)
-                }
-                if let hindrance = model.state.hindrance {
-                    Label(hindrance.text, systemImage: "exclamationmark.triangle").font(.callout)
+            SettingsGroup(
+                title: "Visualizer",
+                note: "Moves to whatever your Mac plays, behind your windows. Aurora fills the desktop; Curtain hangs from the menu bar. "
+                    + "macOS asks once for System Audio Recording, and shows no dot for it. It listens only while something plays "
+                    + "and the light is in view, and keeps nothing.", theme: theme
+            ) {
+                SettingsChoice(label: "Light on the desktop", selection: Binding(get: { model.state.visualizer }, set: model.setVisualizer),
+                               options: [(.off, "Off"), (.aurora, "Aurora"), (.curtain, "Curtain")], theme: theme)
+                if let hindrance = state.hindrance {
+                    SettingsAlert(text: hindrance.text, theme: theme).font(.callout)
                     if hindrance == .silence {
-                        Button("Privacy Settings…") {
+                        SettingsButton(title: "Privacy Settings…", theme: theme) {
                             if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(pane) }
                         }
                     }
                 }
-            } header: {
-                Text("Visualizer")
-            } footer: {
-                Text("Moves to whatever your Mac plays, behind your windows. Aurora fills the desktop; Curtain hangs from the menu bar. "
-                    + "macOS asks once for System Audio Recording, and shows no dot for it. It listens only while something plays "
-                    + "and the light is in view, and keeps nothing.")
-                    .footnote()
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -172,50 +160,42 @@ private struct LookPage: View {
     @ObservedObject var model: SettingsModel
     /// System Settings › Accessibility › Reduce transparency.
     @Environment(\.accessibilityReduceTransparency) private var solid
+    var theme: Theme
 
     var body: some View {
         let look = model.state.look
-        Form {
-            Section {
+        SettingsPageBody(theme: theme) {
+            SettingsGroup(
+                title: "Colours",
+                note: "The same colours run through the bar, its panels and the widgets. macOS draws the app icons white or black "
+                    + "to suit your wallpaper, so choose a background they read on.", theme: theme
+            ) {
                 BarPreview(theme: look.theme, menus: model.state.menus)
                 swatches(look)
                 if look.palette == "custom" {
                     picker("Background", \.base)
                     picker("Accent", \.accent)
                 }
-            } header: {
-                Text("Colours")
-            } footer: {
-                Text("The same colours run through the bar, its panels and the widgets. macOS draws the app icons white or black "
-                    + "to suit your wallpaper, so choose a background they read on.")
-                    .footnote()
             }
-            Section {
-                Picker("Style", selection: Binding(get: { look.theme.style }, set: { style in change { $0.style = style } })) {
-                    ForEach(BarStyle.allCases, id: \.self) { Text($0.name).tag($0) }
+            SettingsGroup(
+                title: "Style",
+                note: solid ? "Everything stays solid while Reduce transparency is on in System Settings."
+                    : "Opacity is for the bar and the Timeline. The panels that open from the bar stay solid.", theme: theme
+            ) {
+                SettingsChoice(label: "Style", selection: Binding(get: { look.theme.style }, set: { style in change { $0.style = style } }),
+                               options: BarStyle.allCases.map { ($0, $0.name) }, kind: .tabs, theme: theme)
+                SettingsSlider(label: "Opacity", value: Binding(get: { solid ? 1 : look.opacity }, set: { opacity in change { $0.opacity = opacity } }), theme: theme)
+                    .disabled(solid)
+                SettingsChoice(label: "Text size", selection: Binding(get: { look.text.size }, set: { size in change { $0.text.size = size } }),
+                               options: TextLook.Size.allCases.map { ($0, $0.name) }, kind: .few, theme: theme)
+                // Only Liquid draws its words heavier than macOS does.
+                if look.theme.kit == .liquid {
+                    SettingsSwitch(label: "Bold text", isOn: Binding(get: { look.text.isBold }, set: { bold in change { $0.text.isBold = bold } }), theme: theme)
                 }
-                .pickerStyle(.segmented).labelsHidden()
-                LabeledContent("Opacity") {
-                    HStack {
-                        Slider(value: Binding(get: { solid ? 1 : look.opacity }, set: { opacity in change { $0.opacity = opacity } }), in: 0 ... 1)
-                            .labelsHidden().frame(width: 190).accessibilityLabel("Opacity")
-                        Text((solid ? 1 : look.opacity).formatted(.percent.precision(.fractionLength(0))))
-                            .monospacedDigit().foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
-                    }
-                }
-                .disabled(solid)
-                Picker("App menus", selection: Binding(get: { model.state.menus }, set: model.setMenus)) {
-                    ForEach(AppMenus.allCases, id: \.self) { Text($0.name).tag($0) }
-                }
-            } header: {
-                Text("Style")
-            } footer: {
-                Text(solid ? "Everything stays solid while Reduce transparency is on in System Settings."
-                    : "Opacity is for the bar and the Timeline. The panels that open from the bar stay solid.")
-                    .footnote()
+                SettingsChoice(label: "App menus", selection: Binding(get: { model.state.menus }, set: model.setMenus),
+                               options: AppMenus.allCases.map { ($0, $0.name) }, theme: theme)
             }
         }
-        .formStyle(.grouped)
     }
 
     private func swatches(_ look: Look) -> some View {
@@ -271,6 +251,7 @@ private struct Swatch: View {
 
 private struct IconsPage: View {
     @ObservedObject var model: SettingsModel
+    var theme: Theme
 
     var body: some View {
         let state = model.state, shown = state.items.filter { !$0.hidden }, hidden = state.items.filter(\.hidden)
@@ -294,12 +275,12 @@ private struct IconsPage: View {
                 Text("Drag to arrange. The icons move when this window closes; the pointer moves by itself for a moment while they do. "
                     + "The order is kept, also when apps start again, and follows any icon you hold ⌘ and drag on the bar.")
                     .footnote()
-                Toggle("Gather hidden icons at the left", isOn: Binding(get: { state.gatherHidden }, set: model.setGather))
+                SettingsSwitch(label: "Gather hidden icons at the left", isOn: Binding(get: { state.gatherHidden }, set: model.setGather), theme: theme)
                 if !state.captureAllowed {
                     HStack {
                         Text("Hidden icons show as app icons without Screen Recording.")
                         Spacer()
-                        Button("Allow…", action: model.allowCapture)
+                        SettingsButton(title: "Allow…", theme: theme, action: model.allowCapture)
                     }
                 }
             }
@@ -357,8 +338,8 @@ private struct ClockPage: View {
     var theme: Theme
 
     var body: some View {
-        Form {
-            Section("Clock") {
+        SettingsPageBody(theme: theme) {
+            SettingsGroup(title: "Clock", theme: theme) {
                 HStack(spacing: 0) {
                     ForEach(ClockFace.allCases) { face in
                         Button { clock.face = face } label: { choice(face) }
@@ -368,39 +349,26 @@ private struct ClockPage: View {
                     }
                 }
             }
-            Section {
-                Toggle("Count down to the next event", isOn: $clock.countsDown)
-            } footer: {
-                Text("From ten minutes before, the clock shows the minutes left in place of the date, with a button to join a video call.")
-                    .footnote()
+            SettingsGroup(note: "From ten minutes before, the clock shows the minutes left in place of the date, with a button to join a video call.", theme: theme) {
+                SettingsSwitch(label: "Count down to the next event", isOn: $clock.countsDown, theme: theme)
             }
             if let note = clock.access.note {
-                Section("Calendars") {
-                    Label(note.text, systemImage: note.symbol).foregroundStyle(.secondary)
-                    if clock.access == .unasked { Button("Show My Events…") { clock.ask() } }
-                    if clock.access == .refused { Button("Calendar Settings…") { clock.openPrivacySettings() } }
+                SettingsGroup(title: "Calendars", theme: theme) {
+                    SettingsAlert(text: note.text, symbol: note.symbol, theme: theme).foregroundStyle(.secondary)
+                    if clock.access == .unasked { SettingsButton(title: "Show My Events…", theme: theme) { clock.ask() } }
+                    if clock.access == .refused { SettingsButton(title: "Calendar Settings…", theme: theme) { clock.openPrivacySettings() } }
                 }
             }
             ForEach(accounts, id: \.name) { account in
-                Section {
+                SettingsGroup(title: account.name, theme: theme) {
                     ForEach(account.calendars) { calendar in
-                        Toggle(isOn: binding([calendar])) {
-                            HStack(spacing: 8) {
-                                Circle().fill(Color(calendar.color)).frame(width: 9, height: 9)
-                                Text(calendar.name).lineLimit(1)
-                            }
-                        }
+                        SettingsSwitch(label: calendar.name, isOn: binding([calendar]), tint: calendar.color, theme: theme)
                     }
-                } header: {
-                    HStack {
-                        Text(account.name)
-                        Spacer()
-                        Toggle("All of \(account.name)", isOn: binding(account.calendars)).labelsHidden().controlSize(.mini)
-                    }
+                } trailing: {
+                    SettingsSwitch(label: "All of \(account.name)", isOn: binding(account.calendars), small: true, theme: theme)
                 }
             }
         }
-        .formStyle(.grouped)
         .toggleStyle(.switch)
         .controlSize(.small)
     }
@@ -436,36 +404,36 @@ private struct ClockPage: View {
 private struct GeneralPage: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var updates: Updates
+    var theme: Theme
 
     var body: some View {
-        Form {
+        SettingsPageBody(theme: theme) {
             if let login = model.state.login {
-                Section("When You Log In") {
-                    Toggle("Open Meniscus", isOn: Binding(get: { login != .off }, set: model.setLogin))
+                SettingsGroup(title: "When You Log In", theme: theme) {
+                    SettingsSwitch(label: "Open Meniscus", isOn: Binding(get: { login != .off }, set: model.setLogin), theme: theme)
                     if login == .refused {
-                        LabeledContent("It is turned off in System Settings.") { Button("Login Items…", action: LoginItem.openSettings) }
+                        SettingsLine(label: "It is turned off in System Settings.", theme: theme) {
+                            SettingsButton(title: "Login Items…", theme: theme, action: LoginItem.openSettings)
+                        }
                     }
                 }
             }
             if let version = updates.version {
-                Section {
-                    LabeledContent("This is Meniscus \(version)") {
+                SettingsGroup(
+                    title: "Updates",
+                    note: "It looks once a day on its own page on GitHub, with the GitHub CLI’s sign-in, which it doesn’t keep. "
+                        + "An update restarts Meniscus, so music in its player stops. The version before goes to the Trash.", theme: theme
+                ) {
+                    SettingsLine(label: "This is Meniscus \(version)", theme: theme) {
                         if updates.state.isBusy { ProgressView().controlSize(.small) }
-                        Button("Check Now") { updates.look(byHand: true) }.disabled(updates.state.isBusy)
+                        SettingsButton(title: "Check Now", theme: theme) { updates.look(byHand: true) }.disabled(updates.state.isBusy)
                     }
                     found
-                } header: {
-                    Text("Updates")
-                } footer: {
-                    Text("It looks once a day on its own page on GitHub, with the GitHub CLI’s sign-in, which it doesn’t keep. "
-                        + "An update restarts Meniscus, so music in its player stops. The version before goes to the Trash.")
-                        .footnote()
                 }
             } else {
-                Section("Updates") { Text("Only the packed app can update itself.").foregroundStyle(.secondary) }
+                SettingsGroup(title: "Updates", theme: theme) { Text("Only the packed app can update itself.").foregroundStyle(.secondary) }
             }
         }
-        .formStyle(.grouped)
     }
 
     @ViewBuilder private var found: some View {
@@ -475,14 +443,14 @@ private struct GeneralPage: View {
         case let .offered(release): offer(release)
         case let .installing(release): Text("Getting Meniscus \(release.version)…").foregroundStyle(.secondary)
         case let .failed(reason, release):
-            Label(reason, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
+            SettingsAlert(text: reason, theme: theme)
             if let release { offer(release) }
         }
     }
 
     @ViewBuilder private func offer(_ release: Release) -> some View {
-        LabeledContent("Meniscus \(release.version) is out") {
-            Button("Update and Restart", action: updates.install).buttonStyle(.borderedProminent)
+        SettingsLine(label: "Meniscus \(release.version) is out", theme: theme) {
+            SettingsButton(title: "Update and Restart", strong: true, theme: theme, action: updates.install)
         }
         if !release.notes.isEmpty { Text(Self.plain(release.notes)).font(.callout).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
     }
@@ -491,14 +459,6 @@ private struct GeneralPage: View {
     private static func plain(_ notes: String) -> AttributedString {
         let lines = notes.replacing("\r\n", with: "\n").replacing(#/(?m)^[-*] /#, with: "• ").replacing(#/(?m)^\#+ /#, with: "")
         return (try? AttributedString(markdown: lines, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(lines)
-    }
-}
-
-private extension View {
-    /// The notes under a section, which a form would set to the right.
-    func footnote() -> some View {
-        font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

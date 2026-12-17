@@ -41,11 +41,7 @@ final class StandIn {
     /// slid away.
     func follow(_ tiles: [Tile], on bar: CGRect, dy: CGFloat) {
         guard shows else { return }
-        // What hangs below the bar is drawn too.
-        let depth = tiles.filter(\.isPlaced).map { $0.target.maxY - dy }.max() ?? bar.maxY
-        let room = CGRect(x: bar.minX, y: bar.minY, width: bar.width, height: max(depth, bar.maxY) - bar.minY)
-        back.move(to: bar, animated: false)
-        front.move(to: room, animated: false)
+        for window in [back, front] { window.move(to: bar, animated: false) }
         var below: [NSView] = []
         for tile in tiles {
             guard tile.isPlaced, let make = tile.twin else {

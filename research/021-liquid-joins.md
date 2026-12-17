@@ -25,7 +25,7 @@ meet in the middle of the gap. The step in colour there, of 255:
 Never a line between them: 0.6 at most. The larger steps are the glass taking off the white of words that aren't there ([020](020-glass-on-any-wallpaper.md)).
 On the bar the pill always lies over macOS's own items, so the first column counts.
 
-**So pieces join as drawn**, with a notch from below, as long as there are items under the glass up to the join.
+**So pieces join as drawn**, with a notch from below (a straight edge since 0.3.2, which changes nothing here), as long as there are items under the glass up to the join.
 
 ## B. A piece that arrives
 

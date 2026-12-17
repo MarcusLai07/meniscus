@@ -47,7 +47,8 @@ Wanted, in Marcus's words:
   Flat, and every part of the bar is drawn the same way. One opacity makes the bar and the Timeline see-through.
   **Liquid is the main design** (2026-12-17, [docs/THEMES.md](docs/THEMES.md)): pieces hang from the screen's edge and run
   together, panels pour out of them, and the battery, the day and a song are levels of liquid. An update switches to it
-  once and keeps the colours and opacity.
+  once and keeps the colours and opacity. The words come in three sizes, large as drawn, and Liquid's also without their
+  heavier weight (2026-12-17).
 - **Hide every system component and replace it with ours.**
 - **One combined status pill** at the right holding battery, date and time, and
   Control Center, in a single piece.

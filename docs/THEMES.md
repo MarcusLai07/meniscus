@@ -64,8 +64,12 @@ doesn't show them.
   in 0.3.0 the pieces did at once, which looked like a jump.
 - **A panel lets go when its bar leaves.** With a bar that hides itself, an open panel stays behind. It then closes over at the
   top, like a drop that has come loose.
-- **The desktop that shows hangs 6 pt below the bar**, as drawn, over the top of any window there. If that gets in the way on
-  the real bar, it ends with the bar instead.
+- **The desktop that shows has a light around its icons** (2026-12-17, your call). As drawn it hung 6 pt below the bar with a line at
+  its foot, which took room from the desktop. Now nothing of the bar goes below it.
+- **The battery fills from the left** (2026-12-17, your call), not from the bottom as drawn, so its length is the charge,
+  down to a sliver below 15%.
+- **Pieces side by side have one straight lower edge** (2026-12-17, your call), without the small notch between them that was
+  drawn. The desktops are one piece too.
 - **The player opens as it does now**, without a neck: it has a window of its own kind, with a web page in it. Its card on the desktop
   is as drawn, 372 × 120 for 300 × 126, plus the two buttons the draft leaves out: Search, and the one that unfolds it.
 - **The Timeline keeps its order**, the hours at the screen's edge and the events on the inside, where the draft has them the other way
@@ -142,8 +146,8 @@ ask which theme is chosen. Names are working names.
 | --- | --- | --- |
 | **On the bar** | | |
 | Piece | Rounded box, with or without a glow | Hangs from the screen's edge and runs into its neighbours |
-| Light on the desktop that shows | Accent-coloured box that slides | Its tile hangs lower, with a line of light |
-| Battery | Outline with a level | Capsule with liquid at the true level, and a number in two tones |
+| Light on the desktop that shows | Accent-coloured box that slides | The same in the liquid's colours, inside the one piece all desktops lie on |
+| Battery | Outline with a level | Capsule that liquid fills from the left, and a number in two tones |
 | Microphone and camera | Dots | Drops, in the same orange and green |
 | Song in the bar | Title and Play | The same, with the song filling the pill's foot |
 | **Panels** | | |
@@ -166,7 +170,7 @@ ask which theme is chosen. Names are working names.
 | **Settings** | | |
 | Group, line, list row, footnote | macOS's form | Cards in the theme's colours |
 | **Everywhere** | | |
-| Text | macOS's font | Its rounded font, heavier |
+| Text | macOS's font | Its rounded font, heavier (or not, see below) |
 | Measures | Today's | Larger rows and corners. The Settings window goes from 460 × 580 to 600 × 712. |
 
 Rules for every part, in every theme:
@@ -174,6 +178,9 @@ Rules for every part, in every theme:
 - VoiceOver says the same as today, and what the keyboard reaches today it still reaches. Settings is where this takes work:
   macOS's controls bring it along, and our own have to be given it.
 - With Reduce motion everything goes to its place at once, as now.
+- The words are drawn large, and may be made medium or small in Settings › Look, in every theme (`TextLook`, 2026-12-17). Large
+  figures shrink more than words do, and nothing below 9.5 pt is made. Liquid's extra weight can be turned off. Pieces keep
+  their places and the panels their widths.
 - Text on liquid is black or white, as on today's glowing buttons, and reads at 4.5 or better on all three glow colours. The
   fourteen palettes pass that now. Two colours of your own may not: from pure blue the liquid gets so dark in one place and so
   bright in another that neither reads (2.4 at best). Liquid then lightens its own glow until black does.
@@ -204,7 +211,7 @@ as it is. Only the outline changes.
 | --- | --- |
 | Nothing for 20 pt | Flares out into the screen's edge, 10 pt wide, like water climbing glass |
 | A real icon with no piece behind it, nearer than 10 pt | Goes straight up. A flare never reaches over an icon. |
-| Another piece, nearer than 20 pt | They run together, with a small notch between them from below |
+| Another piece, nearer than 20 pt | They run together, with one straight lower edge |
 | The camera notch or the screen's end, nearer than 10 pt | Runs straight into it |
 
   So the icons and the pill, 4 pt apart, are one body of water, and so are widgets that sit side by side.
@@ -238,6 +245,8 @@ Only in the app's own preferences. Nothing in here links to anything else.
 | `clockFace` | The clock's face | New value `liquid`. |
 | `visualizer` | The light on the desktop | New value `tide`. |
 | `opacity`, `customBase`, `customAccent` | | None. |
+| `textSize` | How large the words are: `small`, `medium` or `large` | New (2026-12-17). Without it they are large, as drawn. |
+| `textBold` | Whether Liquid's words have its heavier weight | New (2026-12-17). Without it they have. |
 | `metLiquid` (my name) | Yes, once the switch to Liquid has been made, so that it happens only once | New, only with the first answer to question 1. |
 
 The switch is made when the app starts on the bar (`meetLiquid`), and not while `MENISCUS_LOOK` is set. Who never chose colours or a style
@@ -284,7 +293,7 @@ Liquid ran in place of the released app on 2026-12-17, on a built-in display wit
 
 | Looked at | Seen |
 | --- | --- |
-| Joins, flares and the drop under the desktop that shows, see-through and solid | As drawn, with no seam where the pill runs into the icons |
+| Joins, flares and the drop under the desktop that shows (both joins and drop have changed since, see above), see-through and solid | As drawn, with no seam where the pill runs into the icons |
 | Which window a click would reach, asked from macOS | The real icons' places are theirs up to the pill, and under the drop it's the window there |
 | Draws in a quiet minute | 6 in Liquid and 6 in Neon: battery, clock and pill, twice each |
 | Share of a core over four minutes | 0.8 to 1.7% in Liquid (four turns), 1.3 and 2.4% in Neon (two). No difference to be seen. |
@@ -322,7 +331,7 @@ Both are written down in `research/`, and use made-up pieces in windows of our o
    **Answer** ([research/021](../research/021-liquid-joins.md)): they don't always. In 37 of 120 pours one picture was wrong; with the panel's
    window drawing all of it, in none of 117. So it does, and the pill keeps its own piece on top.
 2. **Do a see-through piece and the bar's window meet without a seam** where they run together, on a pale and a dark wallpaper?
-   *If not:* the notch between them gets deeper, so that they touch only at the screen's edge.
+   *If not:* a notch between them, so that they touch only at the screen's edge.
    **Answer:** yes, wherever macOS's items lie under the pill, as they always do: at most 3 of 255 apart, and no line.
 
 </details>

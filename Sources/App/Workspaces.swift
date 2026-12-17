@@ -57,63 +57,31 @@ final class WorkspacesModel: ObservableObject {
     }
 }
 
-/// The pieces the desktops lie on, with the light on the one that shows.
+/// What the desktops lie on, with the light on the one that shows: a tile for each, or one piece for all where it hangs.
 private struct DesktopPieces: View {
     @ObservedObject var model: WorkspacesModel
 
     var body: some View {
-        let theme = model.theme, tiles = model.tiles, limit = model.limit, ends = model.seat.sides
+        let theme = model.theme, tiles = model.tiles, limit = model.limit
         GeometryReader { proxy in
             let radius = min(theme.radius, proxy.size.height / 2, DesktopStrip.dot / 2 - 1)
             ZStack(alignment: .leading) {
-                let row = DesktopRow(tiles: tiles, limit: limit) { tile in
-                    Island(theme: theme, radius: radius, sides: ends.map { Self.sides(of: tile, among: tiles, $0) })
+                if let sides = model.seat.sides {
+                    Island(theme: theme, sides: sides).frame(width: DesktopStrip.width(tiles, limit: limit))
+                } else {
+                    DesktopRow(tiles: tiles, limit: limit) { _ in Island(theme: theme, radius: radius) }
                 }
                 // One light that slides from tile to tile.
-                let light = tiles.firstIndex { $0.id == model.lit }.map { index in
-                    (left: tiles[..<index].reduce(0) { $0 + DesktopStrip.width($1, limit: limit) + DesktopStrip.gap },
-                     width: DesktopStrip.width(tiles[index], limit: limit), sides: ends.map { Self.light(index, of: tiles.count, $0) })
+                if let index = tiles.firstIndex(where: { $0.id == model.lit }) {
+                    DesktopLight(theme: theme, radius: radius).frame(width: DesktopStrip.width(tiles[index], limit: limit))
+                        .offset(x: tiles[..<index].reduce(0) { $0 + DesktopStrip.width($1, limit: limit) + DesktopStrip.gap })
                 }
-                if ends != nil {
-                    // Where the light hangs it's a piece of its own: what is under it would show through, with its line across.
-                    row.mask(Around(light: light?.sides.map { Hanging(sides: $0, top: theme.inset) }, left: light?.left ?? 0, width: light?.width ?? 0,
-                                    height: HangingLight.height(proxy.size.height, theme)).fill(style: FillStyle(eoFill: true)))
-                } else {
-                    row
-                }
-                if let light { DesktopLight(theme: theme, radius: radius, sides: light.sides).frame(width: light.width).offset(x: light.left) }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
         }
+        // A button in front of them goes up to the bar's top by itself.
+        .padding(.top, model.seat.top)
     }
-
-    /// The tiles of one strip run together, and its ends do what the strip does.
-    private static func sides(of tile: DesktopTile, among tiles: [DesktopTile], _ ends: Sides) -> Sides {
-        let half = Side.joined(DesktopStrip.gap / 2)
-        return Sides(left: tile.id == tiles.first?.id ? ends.left : half, right: tile.id == tiles.last?.id ? ends.right : half)
-    }
-
-    /// The light widens into the screen's edge over the tiles beside it, but not over what is beside the strip.
-    private static func light(_ index: Int, of count: Int, _ ends: Sides) -> Sides {
-        Sides(left: index > 0 || ends.left == .flare ? .flare : .straight, right: index < count - 1 || ends.right == .flare ? .flare : .straight)
-    }
-}
-
-/// The pieces alone, in a window that lets every click through: the one that shows hangs below the bar, over other windows.
-struct HangingDesktops: View {
-    @ObservedObject var model: WorkspacesModel
-
-    var body: some View {
-        DesktopPieces(model: model)
-            .padding(.bottom, Self.below(model.theme))
-            .animation(Motion.spring, value: model.tiles)
-            .animation(Motion.spring, value: model.lit)
-            .animation(Motion.spring, value: model.limit)
-            .seated(model.seat)
-    }
-
-    /// How much further down its window goes than the strip's own.
-    static func below(_ theme: Theme) -> CGFloat { HangingLight.height(0, theme) }
 }
 
 private struct DesktopRow<Content: View>: View {
@@ -138,8 +106,7 @@ struct WorkspacesView: View {
         let _ = Draws.count("desktops")
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                // Where its pieces hang, they are in a window of their own (`HangingDesktops`).
-                if model.seat.sides == nil { DesktopPieces(model: model) }
+                DesktopPieces(model: model)
                 DesktopRow(tiles: tiles, limit: limit) { tile in
                     Button { model.go(to: tile.id) } label: { icons(tile, limit) }
                         .buttonStyle(.plain)

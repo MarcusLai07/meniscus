@@ -4,7 +4,7 @@ import Testing
 
 /// How a panel pours out of the bar, with the built-in display's sizes: the pill at 1246 to 1456, the arrow's piece from 1049.
 @Suite struct PourTests {
-    let pill = Pour.Mouth(span: 1246 ... 1456, left: .joined(0), right: .corner, start: 1391)
+    let pill = Pour.Mouth(span: 1246 ... 1456, left: .inside, right: .corner, start: 1391)
     let arrow = Pour.Mouth(span: 1049 ... 1072, left: .corner, right: .inside, start: 1060)
     var clock: Pour { Pour(mouth: pill, into: CGRect(x: 1136, y: 39, width: 320, height: 658), foot: 30, top: 0) }
     var tray: Pour { Pour(mouth: arrow, into: CGRect(x: 901, y: 39, width: 318, height: 47), foot: 30, top: 0) }
@@ -24,7 +24,9 @@ import Testing
         for pour in poured {
             let path = pour.path(1), into = pour.into, box = path.boundingBoxOfPath
             #expect(path.contains(CGPoint(x: into.midX, y: into.midY)))
-            #expect(abs(box.maxY - into.maxY) < 0.01 && abs(box.minX - into.minX) < 0.01)
+            // Out of the middle of a straight edge its neck is wider at the top than a narrow panel.
+            let left = pour.mouth!.left == .inside ? min(into.minX, pour.mouth!.span.lowerBound - 11) : into.minX
+            #expect(abs(box.maxY - into.maxY) < 0.01 && abs(box.minX - left) < 0.01)
             for x in [into.minX + 2, into.maxX - 2] { #expect(!path.contains(CGPoint(x: x, y: into.maxY - 2)), "a lower corner isn't round") }
             for y in stride(from: pour.foot, to: into.minY, by: 1) { #expect(path.contains(CGPoint(x: pour.mouth!.start, y: y))) }
         }
@@ -132,15 +134,15 @@ import Testing
     }
 
     @Test func thePillPoursAsWideAsItIs() {
-        #expect(pieces(icons: CGRect(x: 1049, y: 3, width: 193, height: 27)).mouth(of: .pill, start: 1391) == .init(span: 1246 ... 1456, left: .joined(0), right: .corner, start: 1391))
+        #expect(pieces(icons: CGRect(x: 1049, y: 3, width: 193, height: 27)).mouth(of: .pill, start: 1391) == .init(span: 1246 ... 1456, left: .inside, right: .corner, start: 1391))
         #expect(pieces(icons: nil).mouth(of: .pill, start: 1391)?.left == .corner)
     }
 
     @Test func theArrowPoursAsWideAsItself() {
         let all = pieces(icons: CGRect(x: 1049, y: 3, width: 193, height: 27))
         #expect(all.mouth(at: 1053 ... 1071) == .init(span: 1049 ... 1071, left: .corner, right: .inside, start: 1062))
-        // At the other end of its piece, where that runs into the pill.
-        #expect(all.mouth(at: 1222 ... 1240) == .init(span: 1222 ... 1242, left: .inside, right: .joined(4), start: 1231))
+        // At the other end of its piece, where that runs on into the pill.
+        #expect(all.mouth(at: 1222 ... 1240) == .init(span: 1222 ... 1242, left: .inside, right: .inside, start: 1231))
         // macOS has filled the bar, and nothing lies behind the icons.
         #expect(pieces(icons: nil).mouth(at: 1053 ... 1071) == nil)
     }
