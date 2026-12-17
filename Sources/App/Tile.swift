@@ -12,14 +12,21 @@ final class Tile: NSPanel {
 
     /// Where the tile belongs, in global top-left coordinates.
     private(set) var target: CGRect = .zero
+    /// Where a move under way ends, and which of them it is.
+    private var flight: (to: NSRect, number: Int)?
+    private var flights = 0
+    /// How the piece in it lies there.
+    private var seat = Seat(), below: CGFloat = 0
 
-    init(level: Int, clickThrough: Bool) {
+    /// `clickThrough`: nil for a window that takes the clicks only where something is drawn. macOS sees to that as long as it is
+    /// never told otherwise.
+    init(level: Int, clickThrough: Bool?) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         self.level = NSWindow.Level(rawValue: level)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
-        ignoresMouseEvents = clickThrough
+        if let clickThrough { ignoresMouseEvents = clickThrough }
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         // Panels fade in and out by default, which would lag behind the bar.
@@ -48,16 +55,50 @@ final class Tile: NSPanel {
         place(animated: animated)
     }
 
+    /// Moves the piece in it there. `below`: how much further down the window goes than the piece. When the room around the
+    /// piece changes, the window has it at once, without the piece stirring, and only then they move.
+    func move(piece: CGRect, in seat: Seat, below: CGFloat = 0, animated: Bool) {
+        func window(_ piece: CGRect) -> CGRect {
+            var window = seat.window(piece)
+            window.size.height += below
+            return window
+        }
+        if animated, isVisible, !seat.hasSameRoom(as: self.seat) || below != self.below {
+            var now = Geometry.global(frame)
+            now.size.height -= self.below
+            move(to: window(self.seat.piece(in: now)), animated: false)
+        }
+        (self.seat, self.below) = (seat, below)
+        move(to: window(piece), animated: animated)
+    }
+
     private func place(animated: Bool) {
         let frame = Geometry.appKit(target)
-        guard frame != self.frame else { return }
+        // There, or on its way there.
+        guard frame != (flight?.to ?? self.frame) else { return }
         if animated, isVisible, !Motion.isReduced {
+            flights += 1
+            let number = flights
+            flight = (frame, number)
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Motion.duration
                 context.timingFunction = Motion.curve
                 animator().setFrame(frame, display: true)
+            } completionHandler: { [weak self] in
+                guard let self, flight?.number == number else { return }
+                flight = nil
+                // A change of Space may have moved it meanwhile.
+                place(animated: false)
             }
         } else {
+            if flight != nil {
+                flight = nil
+                // Else the move goes on, and the window ends up where that went.
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0
+                    animator().setFrame(frame, display: true)
+                }
+            }
             setFrame(frame, display: true)
         }
     }
@@ -70,6 +111,11 @@ final class Tile: NSPanel {
 
     func show() {
         if !isVisible, !held { orderFrontRegardless() }
+    }
+
+    /// Right under another window of ours, which is there already.
+    func show(under other: NSWindow) {
+        if !isVisible, !held { order(.below, relativeTo: other.windowNumber) }
     }
 
     func hide() {

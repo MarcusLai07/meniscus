@@ -9,11 +9,21 @@ public struct BarShape: Hashable, Sendable, Identifiable {
     public var id: String
     public var role: Role
     public var rect: CGRect
+    /// What is beside it, for a look whose pieces follow that (`BarPieces`); nil for a plain box.
+    public var sides: Sides?
+    /// It isn't see-through while a panel pours out of it, or out of what it runs together with.
+    public var solid = false
 
     public init(id: String, role: Role, rect: CGRect) {
         self.id = id
         self.role = role
         self.rect = rect
+    }
+
+    public func offsetBy(dx: CGFloat, dy: CGFloat) -> BarShape {
+        var shape = self
+        shape.rect = rect.offsetBy(dx: dx, dy: dy)
+        return shape
     }
 }
 
@@ -42,6 +52,8 @@ public struct MenusCover: Hashable, Sendable {
     public var button: CGRect?
     /// The piece these are drawn on; nil where they lie on what is there already.
     public var island: CGRect?
+    /// The island's, as a `BarShape` has them.
+    public var sides: Sides?
 
     public init(rect: CGRect, apple: CGRect, titles: [BarTitle] = [], button: CGRect? = nil, island: CGRect? = nil) {
         self.rect = rect

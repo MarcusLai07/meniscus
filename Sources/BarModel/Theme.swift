@@ -124,6 +124,7 @@ public struct Palette: Hashable, Sendable, Identifiable {
 
     public static let all: [Palette] = [
         Palette("classic", "Classic", 0x1C1C1E, 0x2C2C2E, 0xF5F5F7, 0xA1A1A6, 0x0A84FF, glow: [0x22D3EE, 0x8B5CF6, 0xFF3EA5]),
+        Palette("meniscus", "Meniscus", 0x120E26, 0x241C47, 0xF3F0FF, 0xB4ABD9, 0x7A5CFF, glow: [0x39D5FF, 0x8E74FF, 0xFF4FA3], .liquid),
         Palette("notch", "Black", 0x000000, 0x1C1C1E, 0xFFFFFF, 0x98989D, 0x30D158, glow: [0x30D158, 0x64D2FF, 0xBF5AF2], .flat),
         Palette("mono", "Mono", 0x161616, 0x2E2E30, 0xF5F5F7, 0xA1A1A6, 0xD1D1D6, glow: [0xFFFFFF, 0xB0B0B5, 0x77777C]),
         Palette("nord", "Nord", 0x2E3440, 0x434C5E, 0xECEFF4, 0xB5BDCB, 0x88C0D0, glow: [0x88C0D0, 0x5E81F4, 0xB48EAD], .solid),
@@ -144,6 +145,8 @@ public struct Palette: Hashable, Sendable, Identifiable {
 
 /// How every part of the bar is drawn: the menus, the icons, the status pill and the widgets alike.
 public enum BarStyle: String, CaseIterable, Sendable {
+    /// Pieces that hang from the screen's edge and run together, as if they were wet (docs/THEMES.md).
+    case liquid
     /// Pieces of one colour, with the desktop between them.
     case islands
     /// Islands with a glowing edge.
@@ -157,6 +160,7 @@ public enum BarStyle: String, CaseIterable, Sendable {
 
     public var name: String {
         switch self {
+        case .liquid: "Liquid"
         case .islands: "Islands"
         case .neon: "Neon"
         case .solid: "Solid"
@@ -164,6 +168,21 @@ public enum BarStyle: String, CaseIterable, Sendable {
         case .flat: "Flat"
         }
     }
+
+    public var kit: Kit {
+        switch self {
+        case .liquid: .liquid
+        case .islands, .neon, .solid, .outline, .flat: .standard
+        }
+    }
+}
+
+/// Which set of parts draws a style (docs/THEMES.md): the bar's pieces, the panels, their buttons and gauges. Each part
+/// in `App` switches over this without a `default`, so one that lacks a drawing doesn't compile.
+public enum Kit: Sendable {
+    /// The one that Islands, Neon, Solid, Outline and Flat share.
+    case standard
+    case liquid
 }
 
 /// What the person chose.
@@ -184,6 +203,37 @@ public struct Look: Hashable, Sendable {
         self.base = base
         self.accent = accent
         self.opacity = Self.step(opacity)
+    }
+
+    /// Another look for one run, as "STYLE", "STYLE/PALETTE" or "STYLE/PALETTE/OPACITY"; what it leaves out stays as in `mine`.
+    public static func trial(_ text: String, over mine: Look) -> Look? {
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard let style = BarStyle(rawValue: parts[0]), parts.count <= 3 else { return nil }
+        var look = mine
+        look.style = style
+        if parts.count > 1 {
+            guard parts[1] == "custom" || Palette.all.contains(where: { $0.id == parts[1] }) else { return nil }
+            look.palette = parts[1]
+        }
+        if parts.count > 2 {
+            guard let opacity = Double(parts[2]) else { return nil }
+            look.opacity = opacity
+        }
+        return look
+    }
+
+    /// What the switch to Liquid saves.
+    public struct Met: Equatable, Sendable {
+        public var palette: String
+        public var style: BarStyle
+
+        public init(palette: String, style: BarStyle) { (self.palette, self.style) = (palette, style) }
+    }
+
+    /// The first time a version with Liquid runs: the main design, in the colours that were saved, or the app's own at a first
+    /// start. Nil once that has happened, so a style chosen since then stays.
+    public static func meeting(palette: String?, style: String?, met: Bool) -> Met? {
+        met ? nil : Met(palette: palette ?? (style == nil ? "meniscus" : "classic"), style: .liquid)
     }
 
     /// In steps of a twentieth, for a slider that stops at round numbers.
@@ -233,11 +283,12 @@ public struct Theme: Hashable, Sendable, Identifiable {
         self.style = style
         let piece = style == .solid ? palette.raised : palette.base
         self.opacity = opacity
-        barFill = [.islands, .neon].contains(style) ? nil : palette.base.faded(opacity)
+        barFill = [.liquid, .islands, .neon].contains(style) ? nil : palette.base.faded(opacity)
         menusFill = style == .flat ? nil : piece
         itemsFill = menusFill
         pillFill = piece
         edge = switch style {
+        case .liquid: [palette.text.faded(0.13)]
         case .islands: [palette.base.ink.faded(0.12)]
         case .neon: palette.glow
         case .outline: [palette.accent.faded(0.55)]
@@ -249,6 +300,7 @@ public struct Theme: Hashable, Sendable, Identifiable {
         panelFill = palette.base
         glow = palette.glow
         radius = switch style {
+        case .liquid: 13
         case .islands, .neon, .flat: 12
         case .solid: 7
         case .outline: 5
@@ -263,6 +315,8 @@ public struct Theme: Hashable, Sendable, Identifiable {
 
     public static func named(_ id: String?) -> Theme { Theme(.named(id)) }
 
+    public var kit: Kit { style.kit }
+
     /// One colour for a thin line, where a glow would be too much.
     public var pillStroke: RGBA? { edge.first }
 
@@ -274,6 +328,13 @@ public struct Theme: Hashable, Sendable, Identifiable {
     public var withoutBackdrop: Theme {
         var theme = self
         (theme.barFill, theme.itemsFill) = (nil, nil)
+        return theme
+    }
+
+    /// Without the desktop showing through, as the panels are.
+    public var solid: Theme {
+        var theme = self
+        theme.opacity = 1
         return theme
     }
 
@@ -290,4 +351,41 @@ public struct Theme: Hashable, Sendable, Identifiable {
     /// Text on the accent colour, and on the glow that runs across a button.
     public var onAccent: RGBA { .ink(on: [accent]) }
     public var onGlow: RGBA { .ink(on: glow) }
+
+    /// Text on liquid: white where it reads on all of the glow, else black.
+    public var onLiquid: RGBA {
+        let white = RGBA(0xFFFFFF)
+        return glow.allSatisfy { $0.contrast(with: white) >= 4.5 } ? white : RGBA(0x000000)
+    }
+
+    /// How much text colour lies on a panel under a row or a card, and in glass that holds liquid.
+    public static let trayTint = 0.07, vesselTint = 0.12
+
+    /// These colours as faint as they have to be for `text` to read on them there, `most` at most. On a background of one's own
+    /// that text only just reads on, they would be too faint to see: there they first get darker under light text, or lighter.
+    public func wash(_ colours: [RGBA], under: Double, most: Double) -> [RGBA] {
+        let below = panelFill.mixed(with: text, under), least = min(4.5, text.contrast(with: below))
+        for shift in stride(from: 0, through: 1, by: 0.1) {
+            let colours = colours.map { $0.mixed(with: text.ink, shift) }, all = Self.along(colours)
+            if let part = stride(from: most, through: 0.08, by: -0.01).first(where: { part in all.allSatisfy { text.contrast(with: below.mixed(with: $0, part)) >= least } }) {
+                return colours.map { $0.faded(part) }
+            }
+        }
+        return colours.map { $0.faded(0) }
+    }
+
+    /// A gradient of these, which may be darker between two of them than at either.
+    private static func along(_ colours: [RGBA]) -> [RGBA] {
+        colours + zip(colours, colours.dropFirst()).flatMap { one, next in stride(from: 0.05, to: 1, by: 0.05).map { one.mixed(with: next, $0) } }
+    }
+
+    /// What liquid is made of, from first to last: the glow, lightened where `onLiquid` wouldn't read on it, or between it and the next.
+    public var liquid: [RGBA] {
+        let ink = onLiquid
+        func lighter(_ colours: [RGBA], _ part: Double) -> [RGBA] { colours.map { $0.mixed(with: RGBA(0xFFFFFF), part) } }
+        // A hair more than 4.5, as the darkest spot may lie between two steps.
+        func reads(_ colours: [RGBA]) -> Bool { Self.along(colours).allSatisfy { $0.contrast(with: ink) >= 4.51 } }
+        let each = glow.map { colour in stride(from: 0, through: 1, by: 0.05).lazy.map { lighter([colour], $0) }.first(where: reads)?[0] ?? colour }
+        return stride(from: 0, through: 1, by: 0.05).lazy.map { lighter(each, $0) }.first(where: reads) ?? each
+    }
 }

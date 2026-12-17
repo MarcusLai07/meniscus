@@ -64,12 +64,10 @@ final class MusicModel: ObservableObject {
 }
 
 enum MusicSize {
-    static let card = CGSize(width: 300, height: 126)
     static let open = CGSize(width: 420, height: 640)
     static let strip: CGFloat = 64
     /// The strip and the sound panel, with no site below.
     static let sound = CGSize(width: 420, height: 440)
-    static let cover: CGFloat = 52
 }
 
 // MARK: Card and strip
@@ -84,7 +82,7 @@ struct MusicView: View {
         }
         .foregroundStyle(Color(theme.text))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(theme.panelFill))
+        .background(PlayerBack(theme: theme))
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
             .onChanged { model.act(.drag($0.translation)) }
@@ -94,25 +92,20 @@ struct MusicView: View {
     }
 
     private var card: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                MusicCover(image: model.cover, theme: model.theme, size: MusicSize.cover)
-                VStack(alignment: .leading, spacing: 2) { MusicTitles(model: model) }
-                Spacer(minLength: 0)
-            }
-            MusicProgress(model: model).padding(.top, 4)
-            HStack(spacing: 0) {
-                button("magnifyingglass", "Search", .search)
-                button(speaker, "Volume and equalizer", .sound)
-                Spacer()
-                transport
-                Spacer()
-                // As wide as a button, so that Play stays in the middle.
-                Color.clear.frame(width: 30, height: 1)
-                button("chevron.down", "Browse YouTube Music", .browse)
-            }
+        PlayerCard(theme: model.theme) {
+            MusicCover(image: model.cover, theme: model.theme, size: model.theme.player.cover)
+        } titles: {
+            MusicTitles(model: model)
+        } progress: {
+            MusicProgress(model: model)
+        } tools: {
+            button("magnifyingglass", "Search", .search, quiet: true)
+            button(speaker, "Volume and equalizer", .sound, quiet: true)
+        } transport: {
+            transport
+        } browse: {
+            button("chevron.down", "Browse YouTube Music", .browse, quiet: true)
         }
-        .padding(EdgeInsets(top: 12, leading: 12, bottom: 8, trailing: 12))
     }
 
     private var strip: some View {
@@ -120,13 +113,13 @@ struct MusicView: View {
             MusicCover(image: model.cover, theme: model.theme, size: 40)
             VStack(alignment: .leading, spacing: 0) {
                 MusicTitles(model: model, small: true)
-                MusicProgress(model: model)
+                MusicProgress(model: model, small: true)
             }
             HStack(spacing: 0) {
                 transport
-                button(speaker, "Volume and equalizer", .sound)
+                button(speaker, "Volume and equalizer", .sound, quiet: true)
             }
-            button("chevron.up", "Close", .fold)
+            button("chevron.up", "Close", .fold, quiet: true)
         }
         .padding(.horizontal, 12)
         .frame(height: MusicSize.strip)
@@ -138,34 +131,16 @@ struct MusicView: View {
 
     @ViewBuilder private var transport: some View {
         button("backward.fill", "Previous", .previous, enabled: model.awake)
-        Button { model.act(.toggle) } label: {
-            ZStack {
-                if model.loading {
-                    ProgressView().controlSize(.small).tint(Color(model.theme.text))
-                } else {
-                    Image(systemName: model.playback.playing ? "pause.fill" : "play.fill").font(.system(size: 18))
-                        .contentTransition(.symbolEffect(.replace))
-                }
-            }
-            .frame(width: 36, height: 30)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HoverButtonStyle(theme: model.theme))
-        .accessibilityLabel(model.playback.playing ? "Pause" : "Play")
+        PlayerButton(symbol: model.playback.playing ? "pause.fill" : "play.fill", name: model.playback.playing ? "Pause" : "Play", main: true,
+                     loading: model.loading, theme: model.theme) { model.act(.toggle) }
         button("forward.fill", "Next", .next, enabled: model.awake)
     }
 
-    private func button(_ symbol: String, _ name: String, _ action: MusicAction, enabled: Bool = true) -> some View {
-        Button { model.act(action) } label: {
-            Image(systemName: symbol).font(.system(size: 13, weight: .medium))
-                .frame(width: 30, height: 30)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(HoverButtonStyle(theme: model.theme))
-        .opacity(enabled ? 1 : 0.35)
-        .disabled(!enabled)
-        .help(name)
-        .accessibilityLabel(name)
+    private func button(_ symbol: String, _ name: String, _ action: MusicAction, enabled: Bool = true, quiet: Bool = false) -> some View {
+        PlayerButton(symbol: symbol, name: name, quiet: quiet, theme: model.theme) { model.act(action) }
+            .opacity(enabled ? 1 : 0.35)
+            .disabled(!enabled)
+            .help(name)
     }
 }
 
@@ -177,27 +152,10 @@ struct MusicTitles: View {
         let song = model.playback.song
         let title = model.line ?? "YouTube Music"
         let under = model.trouble?.advice ?? (model.playback.ad ? "Ad" : song?.artist ?? "Nothing played yet")
-        Text(title).font(.system(size: small ? 12 : 13, weight: .semibold)).lineLimit(1)
-        Text(under).font(.system(size: small ? 11 : 12)).foregroundStyle(Color(model.theme.secondaryText)).lineLimit(1)
-    }
-}
-
-struct MusicCover: View {
-    var image: CGImage?
-    var theme: Theme
-    var size: CGFloat
-
-    var body: some View {
-        ZStack {
-            if let image {
-                Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFill()
-            } else {
-                Color(theme.text).opacity(0.08)
-                Image(systemName: "music.note").font(.system(size: size * 0.4)).foregroundStyle(Color(theme.accent))
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: min(theme.radius, size * 0.16), style: .continuous))
+        let sizes = model.theme.player
+        Text(title).font(model.theme.font(small ? sizes.smallTitle : sizes.title, .semibold)).lineLimit(1)
+            .minimumScaleFactor(model.trouble == nil ? 1 : sizes.shrink)
+        Text(under).font(model.theme.font(small ? sizes.smallArtist : sizes.artist)).foregroundStyle(Color(model.theme.secondaryText)).lineLimit(1)
     }
 }
 
@@ -205,26 +163,24 @@ struct MusicCover: View {
 /// and only while the song plays where it can be seen.
 struct MusicProgress: View {
     @ObservedObject var model: MusicModel
+    var small = false
     @State private var dragged: Double?
+    @Environment(\.moment) private var moment
 
     var body: some View {
         let seekable = model.awake && !model.playback.ad && (model.playback.song?.length ?? 0) > 0
         TimelineView(.animation(minimumInterval: 1, paused: !(model.playback.playing && model.visible))) { context in
             GeometryReader { proxy in
-                let fraction = dragged ?? (model.playback.fraction(now: model.playback.playing ? Date() : context.date))
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color(model.theme.text).opacity(0.16))
-                    Capsule().fill(Color(model.theme.accent)).frame(width: max(proxy.size.width * fraction, fraction > 0 ? 3 : 0))
-                }
-                .frame(height: 3)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { if seekable { dragged = min(max($0.location.x / proxy.size.width, 0), 1) } }
-                    .onEnded { _ in
-                        if let dragged { model.act(.seek(dragged)) }
-                        dragged = nil
-                    })
+                let fraction = dragged ?? (model.playback.fraction(now: moment ?? (model.playback.playing ? Date() : context.date)))
+                SongProgress(fraction: fraction, small: small, theme: model.theme)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { if seekable { dragged = min(max($0.location.x / proxy.size.width, 0), 1) } }
+                        .onEnded { _ in
+                            if let dragged { model.act(.seek(dragged)) }
+                            dragged = nil
+                        })
             }
         }
         .frame(height: 16)
@@ -256,41 +212,53 @@ struct MusicMenu: View {
 
 // MARK: Pill
 
+/// How the song lies on one bar; the song itself is the same on all of them.
+final class SeatModel: ObservableObject {
+    @Published private(set) var seat = Seat()
+    /// The bar is there, and the song on it.
+    @Published private(set) var seen = true
+
+    func apply(_ next: Seat, seen: Bool = true) {
+        if next != seat { seat = next }
+        if seen != self.seen { self.seen = seen }
+    }
+}
+
 struct MusicPillView: View {
     static let cover: CGFloat = 16
     static let button: CGFloat = 22
     static let longestTitle: CGFloat = 150
-    private static let font = NSFont.systemFont(ofSize: 12)
+    private static let size: CGFloat = 12
 
     @ObservedObject var model: MusicModel
+    @ObservedObject var place = SeatModel()
     /// The song was clicked, on this bar.
     var open: () -> Void
 
     /// The widths it can take on the bar, widest first: with the title, and without.
-    static func widths(_ title: String?) -> [CGFloat] {
+    static func widths(_ title: String?, _ theme: Theme) -> [CGFloat] {
         let small = 6 + cover + 2 + button + 2
         guard let title, !title.isEmpty else { return [small] }
-        let text = min((title as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 1, longestTitle)
+        let text = min(theme.width(of: title, size).rounded(.up) + 1, longestTitle)
         return [small + 6 + text, small]
     }
 
     var body: some View {
         let theme = model.theme
         GeometryReader { proxy in
-            let radius = min(theme.radius, proxy.size.height / 2)
-            let small = Self.widths(nil)[0]
+            let small = Self.widths(nil, theme)[0]
             HStack(spacing: 0) {
                 Button(action: open) {
                     HStack(spacing: 6) {
                         MusicCover(image: model.cover, theme: theme, size: Self.cover)
                         if proxy.size.width > small + 6, let title = model.line {
-                            Text(title).font(Font(Self.font)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(title).font(theme.font(Self.size)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .padding(.leading, 6)
                     .padding(.trailing, 2)
                     .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
+                    .reaching(up: place.seat.top)
                 }
                 .buttonStyle(.plain)
                 .help(model.trouble.map { "\($0.title). \($0.advice)." } ?? model.playback.song.map { "\($0.title), \($0.artist)" } ?? "YouTube Music")
@@ -301,7 +269,7 @@ struct MusicPillView: View {
                         .font(.system(size: 11))
                         .frame(width: Self.button)
                         .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
+                        .reaching(up: place.seat.top)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(model.playback.playing ? "Pause" : "Play")
@@ -309,10 +277,17 @@ struct MusicPillView: View {
             .foregroundStyle(Color(theme.text))
             .legible(theme)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(theme.accent).opacity(model.browsing ? 0.35 : 0)))
-            .background(Island(theme: theme))
+            .background {
+                ZStack {
+                    Island(theme: theme, sides: place.seat.sides)
+                    PieceLight(theme: theme, sides: place.seat.sides, strength: model.browsing ? 0.35 : 0)
+                    SongLevel(playback: model.playback, seen: place.seen, theme: theme, sides: place.seat.sides)
+                }
+                .padding(.top, place.seat.top)
+            }
             .contextMenu { MusicMenu(model: model) }
         }
         .animation(Motion.spring, value: model.browsing)
+        .seated(place.seat, reaching: true)
     }
 }

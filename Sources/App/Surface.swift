@@ -101,7 +101,10 @@ final class Surface {
         let lightsModel = LightsModel()
         let desktops = Tile(level: 26, clickThrough: false)
         let desktopsModel = WorkspacesModel()
+        /// What they lie on, where it hangs below the bar.
+        let hanging = Tile(level: 26, clickThrough: true)
         let music = Tile(level: 26, clickThrough: false)
+        let musicSeat = SeatModel()
         var musicFrame: CGRect?
         var memory = Arrange.Memory()
         var snapshot: BarSnapshot?
@@ -109,6 +112,10 @@ final class Surface {
         var theme = Theme.classic
         var pillFrame: CGRect?
         var coverPlan: MenusCover?
+        /// In a look whose pieces run together: which are on their way, and the layout for when they are there.
+        var pieces: BarPieces?
+        var moves = PieceMoves()
+        var arriving: DispatchWorkItem?
 
         init(clock: ClockModel) {
             backdrop.contentView = HostingView(rootView: BackdropView(model: backdropModel))
@@ -116,9 +123,10 @@ final class Surface {
             cover.contentView = HostingView(rootView: CoverView(model: coverModel))
             widget.contentView = HostingView(rootView: LightsView(model: lightsModel))
             desktops.contentView = HostingView(rootView: WorkspacesView(model: desktopsModel))
+            hanging.contentView = HostingView(rootView: HangingDesktops(model: desktopsModel))
         }
 
-        var windows: [NSWindow] { [backdrop, pill, cover, widget, desktops, music] + hidden.map(\.tile) }
+        var windows: [NSWindow] { [backdrop, pill, cover, widget, hanging, desktops, music] + hidden.map(\.tile) }
 
         func hide() {
             for window in windows { (window as? Tile)?.hide() }
@@ -154,6 +162,7 @@ final class Surface {
             self?.layout(animated: false)
             self?.onPanelClosed()
         }
+        panel.onDry = { [weak self] in self?.layout(animated: true) }
     }
 
     /// Every window of ours, so a forwarded click can pass through them.
@@ -184,14 +193,17 @@ final class Surface {
                     press: @escaping (ItemID) -> Void)
     {
         let display = snapshot.display
-        let size = RevealView.size(entries, barHeight: display.barHeight)
-        let handle = (run.quiet ? hiddenRuns(on: display.id).first { !$0.quiet } ?? run : run).handle
+        let size = RevealView.size(entries, theme, barHeight: display.barHeight)
+        let shown = run.quiet ? hiddenRuns(on: display.id).first { !$0.quiet } ?? run : run, handle = shown.handle
+        opened = Set(shown.items.map(\.id))
         let x = min(max(handle.midX - size.width / 2, display.frame.minX + 6), display.frame.maxX - size.width - 6)
         let frame = CGRect(x: x.rounded(), y: display.barRect.maxY + 6, width: size.width, height: size.height)
         let view = RevealView(theme: theme, entries: entries, barHeight: display.barHeight, press: press)
-        panel.show(.hidden, owner: display.id, frame: frame, content: AnyView(view))
-        layout(animated: false)
+        open(.hidden, on: snapshot, frame, handle.minX ... handle.maxX, AnyView(view))
     }
+
+    /// The icons of the arrow that opened them, as there may be several.
+    private var opened: Set<ItemID> = []
 
     var onPanelClosed: () -> Void = {}
 
@@ -252,12 +264,39 @@ final class Surface {
         if panel.kind == kind, panel.owner == id { return panel.close() }
         guard let pill = bars[id]?.pillFrame else { return }
         let content = content(kind, on: snapshot)
-        let size = kind == .calendar ? ClockPanel.size : DropPanel.size(content, width: BatteryView.width)
-        let display = snapshot.display.frame
+        let size = kind == .calendar ? theme.panel.clock : DropPanel.size(content, width: theme.panel.battery)
+        let display = snapshot.display.frame, top = snapshot.display.barRect.maxY + 6
         let x = min(max(pill.maxX - size.width, display.minX + 6), display.maxX - size.width - 6)
-        let frame = CGRect(x: x, y: snapshot.display.barRect.maxY + 6, width: size.width, height: size.height)
-        panel.show(kind, owner: id, frame: frame, content: content)
+        // The clock's list gives way on a display that isn't high enough.
+        let frame = CGRect(x: x, y: top, width: size.width, height: kind == .calendar ? min(size.height, display.maxY - top - 6) : size.height)
+        open(kind, on: snapshot, frame, pill.minX ... pill.maxX, content)
+    }
+
+    /// Faded in, or poured from a part of the bar where the pieces are liquid.
+    private func open(_ kind: PanelKind, on snapshot: BarSnapshot, _ frame: CGRect, _ part: ClosedRange<CGFloat>, _ content: AnyView) {
+        let display = snapshot.display
+        if let bar = bars[display.id], let pieces = bar.pieces {
+            let foot = pieces.rects[.pill]?.maxY ?? display.barRect.maxY - theme.inset
+            panel.pour(kind, owner: display.id, Pour(mouth: mouth(kind, at: part, on: bar), into: frame, foot: foot, top: display.barRect.minY),
+                       from: kind == .hidden ? pieces.icons(at: (part.lowerBound + part.upperBound) / 2) : .pill, behind: bar.pill, theme: theme, content: content)
+        } else {
+            panel.show(kind, owner: display.id, frame: frame, content: content)
+        }
         layout(animated: false)
+    }
+
+    private func mouth(_ kind: PanelKind, at part: ClosedRange<CGFloat>, on bar: Bar) -> Pour.Mouth? {
+        if kind == .hidden { return bar.pieces?.mouth(at: part) }
+        let item = bar.snapshot.flatMap { Plan.statusRun($0)?.item(kind == .battery ? .battery : .clock) }
+        return bar.pieces?.mouth(of: .pill, start: item?.frame.midX ?? (part.lowerBound + part.upperBound) / 2)
+    }
+
+    /// The neck of an open panel stays with what it hangs from, and lets go when the bar leaves.
+    private func follow(_ bar: Bar, on display: UInt32, away: Bool) {
+        guard panel.owner == display, let kind = panel.kind else { return }
+        guard kind == .hidden else { return panel.follow(away ? nil : bar.pillFrame.flatMap { mouth(kind, at: $0.minX ... $0.maxX, on: bar) }, from: .pill) }
+        let runs = bar.runs.filter { !$0.quiet }, handle = (runs.first { $0.items.contains { opened.contains($0.id) } } ?? runs.first)?.handle
+        panel.follow(away ? nil : handle.flatMap { mouth(kind, at: $0.minX ... $0.maxX, on: bar) }, from: handle.flatMap { bar.pieces?.icons(at: $0.midX) })
     }
 
     private func content(_ kind: PanelKind, on snapshot: BarSnapshot) -> AnyView {
@@ -283,6 +322,7 @@ final class Surface {
     private func layout(animated: Bool) {
         let shown = Set(snapshots.map(\.display.id))
         for (id, bar) in bars where !shown.contains(id) {
+            if panel.owner == id { panel.close() }
             bar.hide()
             bars[id] = nil
         }
@@ -320,24 +360,32 @@ final class Surface {
             let runs = Arrange.hiddenRuns(snapshot, wishes: wishes, theme: theme, uncovered: uncovered,
                                             letOut: letOut == display.id ? cover?.rect.maxX ?? snapshot.menus.map { $0.upperBound + theme.padding } : nil)
             let barRect = display.barRect
-            let backdrop = Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover?.rect, runs: runs)
-            let shapes = backdrop.map { shape -> BarShape in
-                var local = shape
-                local.rect = shape.rect.offsetBy(dx: -barRect.minX, dy: -barRect.minY)
-                return local
-            }
+            var backdrop = Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover?.rect, runs: runs)
             // See-through, a cover draws the bar's own colour as well, over glass that takes on the desktop's.
-            let apple = cover ?? Plan.appleCover(snapshot, theme: theme)
+            var apple = cover ?? Plan.appleCover(snapshot, theme: theme)
+            let widgets = widgets(on: bar, snapshot: calm, cover: cover, pill: pill)
+            bar.pieces = theme.kit == .standard ? nil : BarPieces(snapshot, shapes: backdrop, cover: cover, pill: pill, runs: runs, widgets: widgets.rects, others: windows.others)
+            let seating = seat(bar.pieces, on: bar, animated: animated && !sliding)
+            (bar.runs, bar.pillFrame) = (runs, pill)
+            follow(bar, on: display.id, away: away || sliding)
+            // What a panel pours from isn't see-through meanwhile, or a line would show between them.
+            let pouring = panel.sources(on: display.id), solid = Set(pouring.flatMap { bar.pieces?.body(of: $0) ?? [] })
+            for index in backdrop.indices { backdrop[index].solid = solid.contains(.icons(backdrop[index].id)) }
+            for index in backdrop.indices { backdrop[index].sides = seating.sides[backdrop[index].role == .menus ? .menus : .icons(backdrop[index].id)] }
+            apple?.sides = seating.sides[.menus]
+            let animated = seating.animated
+            let shapes = backdrop.map { $0.offsetBy(dx: -barRect.minX, dy: -barRect.minY) }
             let covers = runs.map(\.rect) + (theme.isClear ? [apple?.rect, pill].compactMap { $0 } : [])
             let holes = theme.opaqueBar ? [] : covers.map { $0.offsetBy(dx: -barRect.minX, dy: -barRect.minY) }
-            bar.backdropModel.apply(BackdropState(theme: theme, shapes: shapes, holes: holes))
+            var still = Transaction()
+            still.disablesAnimations = seating.still
+            withTransaction(still) { bar.backdropModel.apply(BackdropState(theme: theme, shapes: shapes, holes: holes)) }
             bar.backdrop.move(to: barRect.offsetBy(dx: 0, dy: dy), animated: false)
             bar.backdrop.show()
-            place(apple, on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
-            place(runs, pieces: backdrop.filter { $0.role == .items }.map(\.rect), on: bar, snapshot: snapshot, dy: dy, animated: animated && !sliding)
-            placeWidgets(on: bar, snapshot: calm, cover: cover, pill: pill, dy: dy, animated: animated && !sliding)
+            withTransaction(still) { place(apple, on: bar, snapshot: snapshot, dy: dy, animated: animated) }
+            place(runs, pieces: backdrop.filter { $0.role == .items }, on: bar, snapshot: snapshot, dy: dy, animated: animated)
+            place(widgets, seating, on: bar, snapshot: calm, dy: dy, animated: animated)
 
-            bar.pillFrame = pill
             guard let run, let pill else {
                 bar.pill.hide()
                 continue
@@ -350,9 +398,12 @@ final class Surface {
                 showsClock: run.item(.clock) != nil,
                 battery: battery,
                 open: panel.owner == display.id ? panel.kind : nil,
-                menus: menus
+                menus: menus,
+                seat: seating.seats[.pill] ?? Seat(),
+                pours: pouring.contains(.pill),
+                solid: solid.contains(.pill)
             ))
-            bar.pill.move(to: pill.offsetBy(dx: 0, dy: dy), animated: animated && !sliding)
+            bar.pill.move(piece: pill.offsetBy(dx: 0, dy: dy), in: seating.seats[.pill] ?? Seat(), animated: animated)
             bar.pill.show()
         }
     }
@@ -376,6 +427,7 @@ final class Surface {
             titles: cover.titles.map { BarTitle(name: $0.name, span: $0.span.lowerBound - origin.x ... $0.span.upperBound - origin.x) },
             button: cover.button.map(local),
             island: cover.island.map(local),
+            sides: cover.sides,
             highlight: shown,
             menus: menus
         ))
@@ -389,8 +441,7 @@ final class Surface {
 
     /// Covers over hidden items. Like the menus cover, a cover that grows or moves to another
     /// run jumps there: while it animated, what it hides would show.
-    private func place(_ runs: [HiddenRun], pieces: [CGRect], on bar: Bar, snapshot: BarSnapshot, dy: CGFloat, animated: Bool) {
-        bar.runs = runs
+    private func place(_ runs: [HiddenRun], pieces: [BarShape], on bar: Bar, snapshot: BarSnapshot, dy: CGFloat, animated: Bool) {
         let display = snapshot.display.id
         for (index, run) in runs.enumerated() {
             if index == bar.hidden.count {
@@ -414,7 +465,8 @@ final class Surface {
                 model.apply(HiddenCoverState(theme: bar.theme, dimmed: !snapshot.focused,
                                              open: revealOpen == display, busy: panel.kind != nil || !uncovered.isEmpty, menus: menus,
                                              handle: run.handle.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY),
-                                             pieces: pieces.filter { $0.intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY) }))
+                                             pieces: pieces.filter { shape in (shape.sides.map { Outline.room(shape.rect, $0, bar: snapshot.display.barRect) } ?? shape.rect).intersects(run.rect) }
+                                                 .map { $0.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY) }))
             }
             let target = run.rect.offsetBy(dx: 0, dy: dy)
             let old = tile.target
@@ -425,10 +477,44 @@ final class Surface {
         for extra in bar.hidden.dropFirst(runs.count) { extra.tile.hide() }
     }
 
+    /// How everything on one bar lies there. Empty in a look of plain boxes.
+    private struct Seating {
+        /// What to draw now, and the windows for it.
+        var sides: [BarPieces.ID: Sides] = [:]
+        var seats: [BarPieces.ID: Seat] = [:]
+        var animated: Bool
+        /// Something has another place and goes there at once, in the backdrop and the covers too.
+        var still = false
+    }
+
+    private func seat(_ pieces: BarPieces?, on bar: Bar, animated: Bool) -> Seating {
+        guard let pieces, let display = bar.snapshot?.display else {
+            bar.arriving?.cancel()
+            bar.moves = PieceMoves()
+            return Seating(animated: animated)
+        }
+        let step = bar.moves.go(to: pieces, at: ProcessInfo.processInfo.systemUptime, animated: animated, lasting: Motion.duration > 0 ? Motion.duration + 0.1 : 0)
+        if step.arrives != nil {
+            bar.arriving?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.layout(animated: true) }
+            bar.arriving = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration + 0.1, execute: work)
+        }
+        var seating = Seating(sides: step.sides, animated: step.animated, still: step.still)
+        for (id, rect) in pieces.rects { seating.seats[id] = Seat(rect, pieces.sides[id]!, drawn: step.sides[id]!, bar: display.barRect) }
+        return seating
+    }
+
+    private struct Widgets {
+        var lights: LightsState
+        var tiles: [DesktopTile]
+        var rects: [BarPieces.ID: CGRect] = [:]
+    }
+
     /// The widgets, side by side after the menus (4.4): this display's desktops first, which are
     /// always there, then the lights (2e) and the music pill, with its title where that fits. Each has
     /// a home it stays in, and returns to when something was in the way.
-    private func placeWidgets(on bar: Bar, snapshot: BarSnapshot, cover: MenusCover?, pill: CGRect?, dy: CGFloat, animated: Bool) {
+    private func widgets(on bar: Bar, snapshot: BarSnapshot, cover: MenusCover?, pill: CGRect?) -> Widgets {
         var state = LightsState(theme: bar.theme, microphone: lights.microphone, camera: lights.camera)
         if alwaysShowLights, !state.microphone, !state.camera { (state.microphone, state.camera) = (true, true) }
         let tiles = desktops.isEmpty ? [] : DesktopsWatch.tiles(desktops, on: snapshot.display.id)
@@ -438,7 +524,7 @@ final class Surface {
             let shown = music?.look == .pill ? music : nil
             // Most wanted first.
             let widgets = [state.microphone || state.camera ? [LightsView.width(state)] : [], DesktopStrip.widths(tiles),
-                           shown.map { MusicPillView.widths($0.line) } ?? []]
+                           shown.map { MusicPillView.widths($0.line, bar.theme) } ?? []]
             // Without a cover while there should be one, the menus are still being read.
             let sure = menus.drawn == nil || cover != nil
             if sure { bar.memory.homes.settle(edge: menusEnd + bar.theme.gap, longer: bar.memory.homes.start == nil ? Self.longerNames(than: cover?.titles.first?.name) : 0) }
@@ -446,34 +532,53 @@ final class Surface {
                                   in: free, snapshot: snapshot, theme: bar.theme)
             if sure { bar.memory.homes.learn(widgets, at: rects, first: 1) }
         }
-        if let rect = rects[0] {
+        var widgets = Widgets(lights: state, tiles: tiles)
+        for (id, rect) in zip([BarPieces.ID.lights, .desktops, .song], rects) { widgets.rects[id] = rect }
+        return widgets
+    }
+
+    private func place(_ widgets: Widgets, _ seating: Seating, on bar: Bar, snapshot: BarSnapshot, dy: CGFloat, animated: Bool) {
+        if let rect = widgets.rects[.lights] {
+            var state = widgets.lights
+            state.seat = seating.seats[.lights] ?? Seat()
             bar.lightsModel.apply(state)
-            bar.widget.move(to: rect.offsetBy(dx: 0, dy: dy), animated: animated && bar.widget.isVisible)
+            bar.widget.move(piece: rect.offsetBy(dx: 0, dy: dy), in: state.seat, animated: animated)
             bar.widget.show()
         } else {
             bar.widget.hide()
         }
-        if let rect = rects[1] {
-            bar.desktopsModel.apply(tiles, theme: bar.theme, width: rect.width)
-            bar.desktops.move(to: rect.offsetBy(dx: 0, dy: dy), animated: animated && bar.desktops.isVisible)
+        if let rect = widgets.rects[.desktops] {
+            let seat = seating.seats[.desktops] ?? Seat(), piece = rect.offsetBy(dx: 0, dy: dy)
+            bar.desktopsModel.apply(widgets.tiles, theme: bar.theme, width: rect.width, seat: seat)
+            bar.desktops.move(piece: piece, in: seat, animated: animated)
             bar.desktops.show()
+            if bar.theme.kit == .standard {
+                bar.hanging.hide()
+            } else {
+                bar.hanging.move(piece: piece, in: seat, below: HangingDesktops.below(bar.theme), animated: animated)
+                bar.hanging.show(under: bar.desktops)
+            }
         } else {
             bar.desktops.hide()
+            bar.hanging.hide()
         }
-        let moved = rects[2] != nil && rects[2] != bar.musicFrame
-        bar.musicFrame = rects[2]
-        if let rect = rects[2], let music {
+        let song = widgets.rects[.song], moved = song != nil && song != bar.musicFrame
+        bar.musicFrame = song
+        if let rect = song, let music {
+            let seat = seating.seats[.song] ?? Seat()
+            bar.musicSeat.apply(seat, seen: !bar.music.held)
             if bar.music.contentView as? HostingView<MusicPillView> == nil {
-                bar.music.contentView = HostingView(rootView: MusicPillView(model: music) { [weak self, weak bar] in
+                bar.music.contentView = HostingView(rootView: MusicPillView(model: music, place: bar.musicSeat) { [weak self, weak bar] in
                     guard let self, let snapshot = bar?.snapshot, let frame = bar?.musicFrame else { return }
                     self.onMusic(snapshot, frame)
                 })
             }
-            bar.music.move(to: rect.offsetBy(dx: 0, dy: dy), animated: animated && bar.music.isVisible)
+            bar.music.move(piece: rect.offsetBy(dx: 0, dy: dy), in: seat, animated: animated)
             bar.music.show()
             if moved { onMusicMoved(snapshot, rect) }
         } else {
             bar.music.hide()
+            bar.musicSeat.apply(Seat(), seen: false)
         }
     }
 

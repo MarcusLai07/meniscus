@@ -1,8 +1,8 @@
-// The panels that open under the pill (SPEC §2b): what they share, and the battery's consumption
-// curve. The clock's is in `ClockPanel.swift`.
+// How a panel opens under the pill, and closes (SPEC §2b). What it is drawn with is in `PanelParts.swift`.
 
 import AppKit
 import BarModel
+import Engine
 import SwiftUI
 
 /// Says when the person is done with an open panel: a click elsewhere, or Escape. Our own pieces on the bar
@@ -10,7 +10,8 @@ import SwiftUI
 final class Dismissal {
     private var monitors: [Any] = []
 
-    func watch(_ panel: NSWindow, _ done: @escaping () -> Void) {
+    /// `within`: the panel's own place, where its window is larger.
+    func watch(_ panel: NSWindow, within: @escaping () -> CGRect? = { nil }, _ done: @escaping () -> Void) {
         stop()
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         // A global monitor only sees what goes to other apps, a local one only what goes to us.
@@ -24,6 +25,7 @@ final class Dismissal {
             },
             NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak panel] event in
                 if event.window !== panel, (event.window?.level.rawValue ?? 0) < Tile.covers { done() }
+                if event.window === panel, let within = within(), !within.contains(Geometry.global(NSRect(origin: NSEvent.mouseLocation, size: .zero)).origin) { done() }
                 return event
             },
         ].compactMap { $0 }
@@ -37,13 +39,23 @@ final class Dismissal {
 
 /// One panel at a time, under the pill that opened it.
 final class DropPanel {
-    let tile = Tile(level: 26, clickThrough: false)
+    private(set) var tile: Tile
     private(set) var kind: PanelKind? { didSet { if kind != oldValue { onKind(kind) } } }
     private(set) var owner: UInt32?
     var onClose: () -> Void = {}
     /// Another panel opened in its place, or none is open any more.
     var onKind: (PanelKind?) -> Void = { _ in }
+    /// The liquid of one that closed is back in the bar.
+    var onDry: () -> Void = {}
     private let dismissal = Dismissal()
+    /// The window of every panel that fades in. One that pours has a new one each time.
+    private let box = Tile(level: 26, clickThrough: false)
+    private var liquid: PourModel?
+    /// What it hangs from, and what is still running back.
+    private var source: BarPieces.ID?
+    private var drying: [ObjectIdentifier: (on: UInt32, from: BarPieces.ID)] = [:]
+
+    init() { tile = box }
 
     /// As tall as what is in it: in a shorter window its edge would be cut off above and below (seen live 2026-12-16).
     static func size<Content: View>(_ content: Content, width: CGFloat) -> CGSize {
@@ -51,93 +63,126 @@ final class DropPanel {
     }
 
     func show(_ kind: PanelKind, owner: UInt32, frame: CGRect, content: AnyView) {
+        runBack()
+        tile = box
         self.kind = kind
         self.owner = owner
-        let host = HostingView(rootView: content)
-        // The frame is ours to give: a view that would like more room must not grow the window.
-        host.sizingOptions = []
-        tile.contentView = host
+        tile.contentView = host(content)
         tile.move(to: frame, animated: false)
         if !tile.isVisible {
             tile.alphaValue = 0
             tile.show()
         }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            tile.animator().alphaValue = 1
-        }
+        fade(tile, to: 1, 0.18)
         dismissal.watch(tile) { [weak self] in self?.close() }
     }
 
+    /// Lets it run down out of a piece of the bar, behind the window that piece is in.
+    func pour(_ kind: PanelKind, owner: UInt32, _ pour: Pour, from source: BarPieces.ID?, behind piece: NSWindow, theme: Theme, content: AnyView) {
+        let window = pour.window, local = pour.offsetBy(dx: -window.minX, dy: -window.minY)
+        if self.kind == kind, self.owner == owner, let liquid {
+            (liquid.pour, liquid.content, self.source) = (local, content, source)
+            return tile.move(to: window, animated: false)
+        }
+        runBack()
+        let liquid = PourModel(local, content)
+        (self.liquid, self.source) = (liquid, source)
+        self.kind = kind
+        self.owner = owner
+        tile = Tile(level: 26, clickThrough: nil)
+        tile.contentView = host(PouredPanel(theme: theme, model: liquid))
+        tile.move(to: window, animated: false)
+        if Motion.isReduced {
+            liquid.by = 1
+            tile.alphaValue = 0
+            fade(tile, to: 1, 0.18)
+        } else {
+            // Once it has been drawn as it starts.
+            DispatchQueue.main.async { [weak self] in
+                if self?.liquid === liquid { withAnimation(Motion.spring) { liquid.by = 1 } }
+            }
+        }
+        if piece.isVisible { tile.show(under: piece) } else { tile.show() }
+        dismissal.watch(tile, within: { [weak liquid, weak tile] in
+            guard let liquid, let tile else { return nil }
+            return liquid.pour.into.offsetBy(dx: tile.target.minX, dy: tile.target.minY)
+        }) { [weak self] in self?.close() }
+    }
+
+    /// What it hangs from has moved, or is gone with its bar: then it closes over at the top.
+    func follow(_ mouth: Pour.Mouth?, from source: BarPieces.ID?) {
+        guard let liquid else { return }
+        guard let mouth else {
+            if liquid.loose == 0, liquid.pour.mouth != nil { withAnimation(Motion.spring) { liquid.loose = 1 } }
+            return
+        }
+        var next = liquid.pour.offsetBy(dx: tile.target.minX, dy: tile.target.minY)
+        let took = next.mouth == nil
+        next.mouth = mouth
+        self.source = source
+        // Its window has to reach as far as the neck does.
+        let window = next.window
+        next = next.offsetBy(dx: -window.minX, dy: -window.minY)
+        if next != liquid.pour {
+            liquid.pour = next
+            if took { liquid.loose = 1 }
+            tile.move(to: window, animated: false)
+        }
+        if liquid.loose != 0 { withAnimation(Motion.spring) { liquid.loose = 0 } }
+    }
+
+    /// The pieces of a bar that a panel hangs from, or runs back into.
+    func sources(on display: UInt32) -> Set<BarPieces.ID> {
+        Set(drying.values.filter { $0.on == display }.map(\.from) + (owner == display && liquid != nil ? [source].compactMap { $0 } : []))
+    }
+
     func replace(_ content: AnyView) {
-        (tile.contentView as? HostingView<AnyView>)?.rootView = content
+        if let liquid { liquid.content = content } else { (tile.contentView as? HostingView<AnyView>)?.rootView = content }
     }
 
     func close() {
         guard kind != nil else { return }
+        let poured = liquid != nil
+        runBack()
         kind = nil
         owner = nil
         dismissal.stop()
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.14
-            tile.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            guard let self, self.kind == nil else { return }
-            self.tile.hide()
-            // Its clock would go on ticking.
-            self.tile.contentView = nil
-        })
+        if !poured {
+            fade(tile, to: 0, 0.14) { [weak self] in
+                guard let self, self.kind == nil || self.tile !== self.box else { return }
+                self.box.hide()
+                // Its clock would go on ticking.
+                self.box.contentView = nil
+            }
+        }
         onClose()
     }
-}
 
-/// What every panel under the bar is drawn on.
-struct PanelBack: View {
-    var theme: Theme
-    /// How thick the edge's light on the inside is.
-    var glow: CGFloat = 5
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous), sweep = Neon.sweep(theme)
-        ZStack {
-            shape.fill(Color(theme.panelFill))
-            shape.fill(RadialGradient(colors: [Color(theme.glow[0]).opacity(0.2), .clear], center: .topLeading, startRadius: 0, endRadius: 260))
-            shape.fill(RadialGradient(colors: [Color(theme.glow[2]).opacity(0.18), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 300))
-            // The edge, and its light on the inside.
-            shape.strokeBorder(sweep, lineWidth: glow).blur(radius: glow + 2).opacity(0.75)
-            shape.strokeBorder(sweep, lineWidth: 1.2)
+    /// Quicker than it came, and without a swing.
+    private func runBack() {
+        guard let liquid else { return }
+        self.liquid = nil
+        let tile = tile, lasts = 0.16
+        if let owner, let source { drying[ObjectIdentifier(liquid)] = (owner, source) }
+        if Motion.isReduced { fade(tile, to: 0, lasts) } else { withAnimation(.easeIn(duration: lasts)) { liquid.by = 0 } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + lasts + 0.03) { [weak self] in
+            tile.hide()
+            tile.contentView = nil
+            if self?.drying.removeValue(forKey: ObjectIdentifier(liquid)) != nil { self?.onDry() }
         }
-        .clipShape(shape)
     }
-}
 
-struct PanelChrome<Content: View>: View {
-    var theme: Theme
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        content
-            .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .foregroundStyle(Color(theme.text))
-            .background(PanelBack(theme: theme))
+    private func host<Content: View>(_ content: Content) -> NSView {
+        let host = HostingView(rootView: content)
+        // The frame is ours to give: a view that would like more room must not grow the window.
+        host.sizingOptions = []
+        return host
     }
-}
 
-struct PanelButton: View {
-    var title: String
-    var theme: Theme
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color(theme.text).opacity(0.08)))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+    private func fade(_ tile: Tile, to alpha: CGFloat, _ lasts: Double, _ done: (() -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = lasts
+            tile.animator().alphaValue = alpha
+        }, completionHandler: done)
     }
 }

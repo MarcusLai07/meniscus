@@ -20,6 +20,16 @@ import Testing
         AgendaEvent(id: title, title: title, start: start, end: end, allDay: allDay, color: color ?? red)
     }
 
+    @Test func anEventIsOverBitByBit() {
+        let review = event("Review", at(16, 10), at(16, 11))
+        #expect(agenda.gone(review, now: at(16, 9)) == 0)
+        #expect(agenda.gone(review, now: at(16, 10, 15)) == 0.25)
+        #expect(agenda.gone(review, now: at(16, 11)) == 1 && agenda.gone(review, now: at(17)) == 1)
+        // One without length is over once it has begun; a whole day never fills up.
+        #expect(agenda.gone(event("Call", at(16, 10), at(16, 10)), now: at(16, 10)) == 1)
+        #expect(agenda.gone(event("Holiday", at(16), at(17), allDay: true), now: at(16, 12)) == 0)
+    }
+
     @Test func aMonthIsAlwaysSixWeeks() {
         for month in [at(16), at(60), at(80)] { #expect(agenda.weeks(of: month).count == 42) }
         // December 2026 starts on a Tuesday, so Sunday and Monday are November's.
@@ -84,7 +94,10 @@ import Testing
         #expect(agenda.day(at(14), now: at(16)).contains("14"))
         // One that began earlier is today's.
         #expect(agenda.when(event("a", at(14), at(18), allDay: true), now: at(16, 8)) == "Today · All day until tomorrow")
-        #expect(agenda.when(event("a", at(17, 10), at(17, 11)), now: at(16, 8), withDay: false) == "10:00 – 11:00")
+        #expect(agenda.when(event("a", at(17, 10), at(17, 11)), now: at(16, 8), day: .never) == "10:00 – 11:00")
+        // Where today goes without saying, the other days are still named.
+        #expect(agenda.when(event("a", at(17, 10), at(17, 11)), now: at(17, 8), day: .unlessToday) == "10:00 – 11:00")
+        #expect(agenda.when(event("a", at(17, 10), at(17, 11)), now: at(16, 8), day: .unlessToday) == "Tomorrow · 10:00 – 11:00")
         // Into the night is still that evening's.
         #expect(agenda.when(event("a", at(16, 22), at(17, 2)), now: at(16, 8)) == "Today · 22:00 – 02:00")
         // The next morning, only its end is still to come.
@@ -98,8 +111,8 @@ import Testing
         #expect(agenda.when(trip, now: at(17, 12)) == "Today · 10:00 – Sat 16:00")
         #expect(agenda.when(trip, now: at(18, 8)) == "Today · until tomorrow 16:00")
         #expect(agenda.when(trip, now: at(19, 8)) == "Today · until 16:00")
-        #expect(agenda.when(trip, now: at(19, 18), withDay: false) == "10:00 – today 16:00")
-        #expect(agenda.when(trip, now: at(21, 18), withDay: false) == "10:00 – 19 Dec 16:00")
+        #expect(agenda.when(trip, now: at(19, 18), day: .never) == "10:00 – today 16:00")
+        #expect(agenda.when(trip, now: at(21, 18), day: .never) == "10:00 – 19 Dec 16:00")
         let leave = event("a", at(17), at(20), allDay: true)
         #expect(agenda.when(leave, now: at(16, 8)) == "Tomorrow · All day until Sat")
         #expect(agenda.when(leave, now: at(18, 8)) == "Today · All day until tomorrow")

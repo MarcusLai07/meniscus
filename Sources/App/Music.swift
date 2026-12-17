@@ -19,7 +19,7 @@ final class MusicWindow: NSPanel {
     init(model: MusicModel) {
         header = HostingView(rootView: MusicView(model: model))
         over = HostingView(rootView: MusicOverView(model: model))
-        super.init(contentRect: CGRect(origin: .zero, size: MusicSize.card), styleMask: [.borderless, .nonactivatingPanel],
+        super.init(contentRect: CGRect(origin: .zero, size: Theme.classic.player.card), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
         isOpaque = false
         backgroundColor = .clear
@@ -53,7 +53,7 @@ final class MusicWindow: NSPanel {
 
     /// Our controls fill the card, and are a strip above the site while browsing.
     func split(browsing: Bool) {
-        let height = browsing ? MusicSize.strip : MusicSize.card.height
+        let height = browsing ? MusicSize.strip : card
         header.frame = CGRect(x: 0, y: 0, width: box.bounds.width, height: height)
         site.frame = CGRect(x: 0, y: height, width: MusicSize.open.width, height: MusicSize.open.height)
         over.frame = site.frame
@@ -64,10 +64,16 @@ final class MusicWindow: NSPanel {
 
     func take(_ page: NSView) { site.addSubview(page) }
 
+    /// How high the card is in the theme.
+    private var card = Theme.classic.player.card.height
+
     func apply(_ theme: Theme) {
-        box.layer?.cornerRadius = theme.radius
+        card = theme.player.card.height
+        box.layer?.cornerRadius = theme.player.corner
         box.layer?.backgroundColor = NSColor(theme.panelFill).cgColor
         box.layer?.borderColor = NSColor(theme.pillStroke ?? RGBA(0xFFFFFF, alpha: 0.1)).cgColor
+        // Which goes by the corners.
+        invalidateShadow()
     }
 }
 
@@ -187,9 +193,16 @@ final class Music {
         set {
             guard newValue != model.theme || !themed else { return }
             themed = true
+            let other = newValue.kit != model.theme.kit
             model.theme = newValue
             window.apply(newValue)
             page.apply(newValue)
+            // The card and its cover have another size in the new one.
+            guard other else { return }
+            if let cover = model.playback.song?.cover { loadCover(cover, again: true) }
+            guard look == .card, !model.browsing else { return }
+            window.split(browsing: false)
+            settle(animated: false)
         }
     }
 
@@ -335,12 +348,13 @@ final class Music {
 
     private func save() { defaults.set(try? JSONEncoder().encode(last), forKey: "musicLast") }
 
-    private func loadCover(_ url: URL?) {
+    /// `again`: the same one in another size, so the one there is stays if that fails.
+    private func loadCover(_ url: URL?, again: Bool = false) {
         coverTask?.cancel()
         guard let url else { return model.cover = nil }
         coverTask = Task {
-            let image = await Self.cover(url, pixels: Int(MusicSize.cover) * 2)
-            guard !Task.isCancelled else { return }
+            let image = await Self.cover(url, pixels: Int(model.theme.player.cover) * 2)
+            guard !Task.isCancelled, image != nil || !again else { return }
             model.cover = image
             lendKeys()
         }
@@ -525,7 +539,7 @@ final class Music {
     private func settle(animated: Bool, done: @escaping () -> Void = {}) {
         guard look == .card, let (screen, place) = home() else { return done() }
         let usable = Geometry.global(screen.visibleFrame)
-        var size = model.browsing ? openSize : MusicSize.card
+        var size = model.browsing ? openSize : model.theme.player.card
         size.height = min(size.height, usable.height - 16)
         if model.browsing { fit(size.height) }
         let frame = Geometry.appKit(CardPlace.frame(x: place.x, y: place.y, size: size, display: Geometry.global(screen.frame), usable: usable))

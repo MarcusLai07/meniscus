@@ -188,7 +188,8 @@ struct BarSnapshot { var time: Date; var display: DisplayInfo; var focused: Bool
 From 004:
 
 - **Backdrop, level 24:** the theme: a palette drawn in a style (`Look`), each piece as the same
-  `Island` view the pill, covers and widgets use. Rounded pills, gaps and colours behind the real
+  `Island` view the pill, covers and widgets use. What a screen is made of are parts, and each part
+  draws itself by the style's kit, today's five styles or Liquid ([THEMES](THEMES.md)). Rounded pills, gaps and colours behind the real
   items. Real items are untouched and keep their places.
 - **Cover, level 25 or 26:** tiles that hide what is underneath: the status pill over
   Battery, Control Center and Clock; later drawn copies of third-party items.
@@ -202,6 +203,12 @@ must still hide what is under it, so it has macOS's glass behind its colour, wit
 ([research/020](../research/020-glass-on-any-wallpaper.md)), and the backdrop has a hole of the cover's size. When
 an ordinary window is behind the bar, macOS fills its own bar, which hides the backdrop; then nothing is drawn behind the real items,
 so the arrow beside them doesn't look cut off.
+
+**Pieces that run together** ([THEMES](THEMES.md), [research/021](../research/021-liquid-joins.md)): in Liquid the sides of every piece on a
+bar are worked out together (`BarPieces`), and each window draws the stretch of the outline that lies in it. A window is as wide
+as that stretch and no wider, since it takes the clicks even where it is clear. While a piece moves it's on its own, and once it's
+there the bar is laid out again and it joins. The desktop that shows hangs below the bar, so what the desktops lie on is in a window
+that lets clicks through, right under the one with their icons.
 
 Surface also owns three housekeeping rules from the experiments:
 
@@ -247,6 +254,14 @@ a day has, what comes next and how that is said are `Agenda`'s, which is pure. T
 a second, and stops when the panel closes. A click on an event opens Calendar at it, with the kind of link Calendar
 declares for itself (`ical://ekevent/…`), which needs no permission.
 
+**A panel that pours** ([THEMES](THEMES.md), [research/021](../research/021-liquid-joins.md)): in Liquid the clock's and the battery's panel and
+the hidden icons run down out of the bar. The outline for every moment of it is worked out in `Pour`. All of it is drawn in the
+panel's own window, which reaches up to the bar's top behind the pill. What it hangs from isn't see-through until the liquid is back; its glass stays under it, or what it covers would show through as that
+changes. The neck follows what it hangs from, for hidden icons the arrow that was clicked, and the window grows with it.
+Each time it's a new window: macOS gives the clicks in a window's clear parts to what is under it, but only as long as nobody has ever set
+`ignoresMouseEvents` on that window, to either value (tried 2026-12-17). Opening a hidden icon sets it on all our windows for a moment, so
+after that a click in a clear part closes the panel instead.
+
 **Closing a panel.** A click anywhere else closes it, on our own pieces too, and so does Escape. Only Settings and the
 player can have the keyboard, so otherwise the key is just overheard, and the app in front gets it as well. The music pill's
 play and pause button leaves an open panel alone.
@@ -279,6 +294,10 @@ One shared spring for every change of position, size, opacity and theme. Tiles
 animate between plans; nothing jumps. Surface owns animation, and the planner only says
 where things should end up. With Reduce motion on, everything goes to its place at once (`Motion`). What can be clicked on the
 pill and in the reveal bar gets lighter under the pointer (`HoverButtonStyle`).
+
+Liquid at rest is a still picture: bubbles in the battery rise for four seconds when the charger goes in and at each new percent, and
+the Timeline's surface takes a step each minute. A panel that pours has its own movement, up to a little past its end and back, and
+closes faster.
 
 ### 4.6 Acting on the real bar
 

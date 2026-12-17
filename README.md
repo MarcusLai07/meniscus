@@ -90,6 +90,12 @@ swift run meniscus         # on the live bar; quit with Ctrl-C or the right-clic
                                 #   of the pill or a cover, which also picks the theme,
                                 #   chooses how many app menus show, and opens
                                 #   Settings. MENISCUS_LIGHTS=always shows the lights widget.
+                                #   MENISCUS_LOOK=liquid, liquid/nord or liquid/nord/0.4 tries a
+                                #   style, colours and an opacity, and saves no look meanwhile.
+                                #   Without it the first start switches to Liquid, also in the
+                                #   settings of an installed version too old to know it (before 0.3).
+                                #   MENISCUS_DRAWS=1 prints once a minute how often what is on
+                                #   the bar was drawn. A packed app gets them with open --env.
 swift run meniscus --music [card|pill]  # only the YouTube Music player (docs/MUSIC.md), beside
                                 #   another menu bar manager: draws nothing on the bar
 swift run meniscus --music check-sign-in 45  # copy the browser's YouTube sign-in into a
@@ -101,9 +107,11 @@ scripts/app.sh                  # pack it as a signed app, .build/app/Meniscus.a
                                 #   open .build/app/Meniscus.app --args --music card
 swift run meniscus --music check DIR    # it walks through both looks by itself, silent and signed
                                 #   out, and saves pictures of its own window
-swift run meniscus --panels DIR  # pictures of the panels and the pill in every palette, the bar in
-                                #   every style, the clocks and Settings, with made-up events and icons;
+swift run meniscus --panels DIR  # pictures of the panels and the pill in every palette, the bar, its
+                                #   widgets and the player in every style, the clocks and Settings, all made up;
                                 #   draws nothing on the screen
+scripts/same-pictures.sh OLD NEW  # compares two folders of those, byte for byte: they all show the
+                                #   same moment, so only a change to the drawing makes a difference
 swift run meniscus --workspaces [arrows]  # only the desktops' tiles (docs/WORKSPACES.md), below
                                 #   the bar; `arrows` goes one desktop at a time
 swift run meniscus --workspaces check DIR  # read the desktops once, as counts, and save pictures

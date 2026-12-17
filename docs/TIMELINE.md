@@ -23,6 +23,9 @@ became part of the clock. New code and a new look; Menubar's Timeline was only a
 - A click opens Calendar, at the event under the pointer if there is one. A right-click moves it to the other edge, makes it solid, hides it, or opens Settings.
 - It shows the calendars chosen in Settings › Clock, and says so when it isn't allowed to read them.
 
+In Liquid ([THEMES](THEMES.md)) the ruler is a tube: what is left of the day is liquid, its surface is the line for now, and the card
+hangs on the tube by a neck (`Neck`).
+
 Settings › Widgets has the edge (`timeline`: off, left, right; left by default) and, with more than one display, which
 (`timelineDisplay`; else the main one).
 

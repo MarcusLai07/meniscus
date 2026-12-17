@@ -107,7 +107,7 @@ enum MusicAlone {
             })
             pill = tile
         }
-        tile.move(to: CGRect(x: display.frame.minX + 40, y: display.barRect.maxY + 6, width: MusicPillView.widths(music.model.line)[0],
+        tile.move(to: CGRect(x: display.frame.minX + 40, y: display.barRect.maxY + 6, width: MusicPillView.widths(music.model.line, music.model.theme)[0],
                              height: display.barHeight - 6), animated: tile.isVisible)
         tile.show()
     }

@@ -1,5 +1,6 @@
 // `--panels DIR`: pictures of the clock's and the battery's panels and of the pill in every palette, the
-// bar in every style, the clock faces and the settings pages, with made-up events and icons. Draws nothing on the screen and asks for nothing.
+// bar, its widgets and the player in every style, solid and see-through, the clock faces and the settings pages, with made-up
+// events, songs and icons. Draws nothing on the screen and asks for nothing.
 
 import AppKit
 import BarModel
@@ -8,8 +9,11 @@ import SwiftUI
 
 @MainActor
 enum PanelPictures {
+    /// The moment they all show: a Thursday morning. The same at every run, so that two can be compared (scripts/same-pictures.sh).
+    private static let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 10, minute: 9, second: 26))!
+
     static func save(to path: String) {
-        let folder = URL(fileURLWithPath: path), now = Date()
+        let folder = URL(fileURLWithPath: path), noon = Calendar.current.date(bySettingHour: 13, minute: 20, second: 0, of: now) ?? now
         func sample(_ percent: Int, charging: Bool = false, plugged: Bool = false) -> BatterySample {
             BatterySample(time: now, percent: percent, watts: 9.4, charging: charging, pluggedIn: charging || plugged, minutesLeft: 214)
         }
@@ -20,8 +24,8 @@ enum PanelPictures {
         for theme in Theme.all {
             for (name, access) in [("events", CalendarReader.Access.allowed), ("ask", .unasked)] where name == "events" || theme.id == "classic" {
                 let model = ClockModel(access: access, sample: access == .allowed ? AgendaEvent.samples(now) : [])
-                draw(ClockPanel(theme: theme, model: model, openCalendar: { _ in }), ClockPanel.size, folder, "clock-\(name)-\(theme.id)")
-                if name == "events" { draw(ClockPanel(theme: theme, model: model, openCalendar: { _ in }, picked: now), ClockPanel.size, folder, "clock-today-\(theme.id)") }
+                draw(ClockPanel(theme: theme, model: model, openCalendar: { _ in }), theme.panel.clock, folder, "clock-\(name)-\(theme.id)")
+                if name == "events" { draw(ClockPanel(theme: theme, model: model, openCalendar: { _ in }, picked: now), theme.panel.clock, folder, "clock-today-\(theme.id)") }
             }
             let powers = [("out", PowerReading(system: 9.4, adapter: nil, battery: -9.4, charging: false, temperature: 33.3, cycles: 75), sample(55)),
                           ("both", PowerReading(system: 27.7, adapter: .init(watts: 13.5, limit: 15), battery: -14.2, charging: false, temperature: 33.3, cycles: 75), sample(80, plugged: true)),
@@ -29,7 +33,7 @@ enum PanelPictures {
                           ("rest", PowerReading(system: 7.2, adapter: .init(watts: 7.7, limit: 15), battery: 0, charging: false, temperature: 34, cycles: 75), sample(80, plugged: true))]
             for (name, power, latest) in powers where name == "both" || theme.id == "tokyo" {
                 let panel = BatteryView(theme: theme, latest: latest, history: history, sample: (power, 100)) {}
-                draw(panel, DropPanel.size(panel, width: BatteryView.width), folder, "battery-\(name)-\(theme.id)")
+                draw(panel, DropPanel.size(panel, width: theme.panel.battery), folder, "battery-\(name)-\(theme.id)")
             }
             let pills = VStack(spacing: 6) {
                 ForEach([sample(100), sample(55), sample(34), sample(18), sample(72, charging: true), sample(80, plugged: true), sample(100, plugged: true)], id: \.self) { battery in
@@ -41,16 +45,12 @@ enum PanelPictures {
         // The Timeline at both edges, with the pointer on a call and away; and the clock counting down.
         for palette in ["synthwave", "tokyo", "classic", "nord"] {
             let theme = Theme.named(palette)
-            let noon = Calendar.current.date(bySettingHour: 13, minute: 20, second: 0, of: now) ?? now
             for edge in [TimelineEdge.left, .right] {
                 timeline(theme, edge, noon, folder, "timeline-\(edge)-\(palette)")
             }
             let cues = VStack(spacing: 6) {
                 ForEach([8.0, 10, 0], id: \.self) { minutes in
-                    let start = now.addingTimeInterval(minutes * 60)
-                    let event = AgendaEvent(id: "cue", title: "Planning", start: start, end: start.addingTimeInterval(1800), color: RGBA(0xBF5AF2),
-                                            link: minutes == 10 ? nil : MeetingLink.find(in: ["https://zoom.us/j/0"]))
-                    pill(theme, sample(55), [event]).frame(width: 211, height: 24)
+                    pill(theme, sample(55), [cue(minutes)]).frame(width: 211, height: 24)
                 }
             }
             draw(cues.padding(8).background(Color(theme.barFill ?? RGBA(0x3A5FA0))), CGSize(width: 227, height: 100), folder, "cue-\(palette)")
@@ -63,16 +63,119 @@ enum PanelPictures {
             light(look, sound(-5.2, 0.055), dark, folder, "light-\(look)-soft-dark")
             light(look, nil, dark, folder, "light-\(look)-rest-dark")
         }
+        // A picture for each style and palette, so that a new one changes none of the others.
         for style in BarStyle.allCases {
-            draw(VStack(spacing: 5) { ForEach(Palette.all) { BarPreview(theme: Theme($0, style: style)) } }.padding(6), CGSize(width: 420, height: 35 * Palette.all.count + 7), folder, "style-\(style)")
-        }
-        for palette in ["tokyo", "synthwave", "classic"] {
-            let rows = VStack(spacing: 6) {
-                ForEach(BarStyle.allCases, id: \.self) { style in
-                    ForEach(AppMenus.allCases, id: \.self) { menus in left(Theme(.named(palette), style: style), menus) }
+            for palette in Palette.all {
+                draw(BarPreview(theme: Theme(palette, style: style)).padding(6), CGSize(width: 420, height: 42), folder, "style-\(style)-\(palette.id)")
+            }
+            for palette in ["tokyo", "synthwave", "classic"] {
+                inBoth(palette, style) { theme, clear in
+                    let rows = VStack(spacing: 6) { ForEach(AppMenus.allCases, id: \.self) { menus in left(theme, menus) } }
+                    draw(rows.padding(6), CGSize(width: 520, height: 36 * 3 + 6), folder, "left-\(style)-\(palette)\(clear)")
                 }
             }
-            draw(rows.padding(6), CGSize(width: 520, height: 36 * 15 + 6), folder, "left-\(palette)")
+            inBoth("tokyo", style) { theme, clear in
+                let batteries = [sample(55), sample(18), sample(72, charging: true)]
+                let pills = VStack(spacing: 6) { ForEach(batteries, id: \.self) { pill(theme, $0).frame(width: 211, height: 27) } }
+                draw(onWall(pills, theme), CGSize(width: 227, height: 109), folder, "bar-pill-\(style)\(clear)")
+                draw(VStack(spacing: 0) { tray(theme, out: nil); tray(theme, out: 4) }, CGSize(width: 440, height: 172), folder, "bar-tray-\(style)\(clear)")
+                widgets(theme, folder, "\(style)\(clear)")
+                player(theme, folder, "\(style)\(clear)")
+                timeline(theme, .left, noon, folder, "timeline-style-\(style)\(clear)")
+            }
+        }
+        // The Timeline in Liquid: both edges, light and dark colours, see-through.
+        for palette in ["meniscus", "ocean", "synthwave", "mono", "gruvbox"] {
+            for edge in [TimelineEdge.left, .right] { timeline(Theme(.named(palette), style: .liquid), edge, noon, folder, "liquid-timeline-\(edge)-\(palette)") }
+            timeline(Theme(.named(palette), style: .liquid, opacity: 0.05), .left, noon, folder, "liquid-timeline-clear-\(palette)")
+        }
+        // On colours of one's own that text only just reads on.
+        timeline(Look(palette: "custom", style: .liquid, base: RGBA(0x0066FF), accent: RGBA(0xFF5CAA)).theme, .left, noon, folder, "liquid-timeline-own")
+        // The player in Liquid with a cover, as its window cuts it: playing, on its way, in trouble, and a long title.
+        for palette in ["meniscus", "ocean", "mono", "gruvbox"] {
+            let theme = Theme(.named(palette), style: .liquid), shape = RoundedRectangle(cornerRadius: theme.player.corner, style: .continuous)
+            let songs = [("Slow tide", true, false, nil), ("Slow tide", false, true, nil), ("Slow tide", false, false, MusicTrouble.unreachable), ("The very long title of a song that has no end", true, false, nil)]
+            let cards = VStack(spacing: 10) {
+                ForEach(songs.indices, id: \.self) { index in
+                    let model = MusicModel(), (title, playing, loading, trouble) = songs[index]
+                    let _ = model.playback = Playback(song: Song(title: title, artist: "Paper Harbour", length: 220), playing: playing, position: 83, at: now)
+                    let _ = (model.theme, model.awake, model.loading, model.trouble, model.cover) = (theme, index != 1, loading, trouble, cover)
+                    MusicView(model: model).frame(width: theme.player.card.width, height: theme.player.card.height).clipShape(shape)
+                }
+                let model = MusicModel(), _ = model.playback = Playback(song: Song(title: "Slow tide", artist: "Paper Harbour", length: 220), playing: true, position: 83, at: now)
+                let _ = (model.theme, model.awake, model.browsing, model.cover) = (theme, true, true, cover)
+                MusicView(model: model).frame(width: MusicSize.open.width, height: MusicSize.strip)
+            }
+            draw(cards.padding(10).background(Color(RGBA(0x3A5FA0))), CGSize(width: 440, height: 604), folder, "liquid-player-\(palette)")
+        }
+        // Liquid on a whole bar, also in two colours of one's own.
+        let own = Look(palette: "custom", style: .liquid, base: RGBA(0xFAF4E8), accent: RGBA(0x2A6FDB))
+        for look in ["meniscus", "ocean", "gruvbox"].map({ Look(palette: $0, style: .liquid) }) + [own] {
+            for opacity in [1, UserDefaults.usualOpacity] {
+                let theme = Theme(look.colours, style: .liquid, opacity: opacity), clear = opacity < 1 ? "-clear" : ""
+                draw(bar(theme, sample(80)), CGSize(width: 1470, height: 45), folder, "bar-liquid-\(look.palette)\(clear)")
+                if look.palette == "ocean" { draw(bar(theme, sample(80), filled: true), CGSize(width: 1470, height: 45), folder, "bar-liquid-filled\(clear)") }
+                if look.palette == "ocean" { draw(bar(theme, sample(34), lit: true), CGSize(width: 1470, height: 45), folder, "bar-liquid-lit\(clear)") }
+            }
+        }
+        let cues = VStack(spacing: 9) { ForEach([8.0, 10, 0], id: \.self) { pill(Theme(.named("meniscus"), style: .liquid), sample(55), [cue($0)]).frame(width: 211, height: 27) } }
+        draw(onWall(cues, Theme(.named("meniscus"), style: .liquid)), CGSize(width: 240, height: 115), folder, "cue-liquid")
+        // The battery in Liquid, four times as large: at every level, and charging with bubbles.
+        for palette in ["meniscus", "ocean", "mono"] {
+            let theme = Theme(.named(palette), style: .liquid)
+            let states: [(BatterySample, Double?)] = [(sample(100), nil), (sample(80), nil), (sample(55), nil), (sample(34), nil), (sample(12), nil), (sample(80, plugged: true), nil),
+                                                      (sample(72, charging: true), nil), (sample(72, charging: true), 1.9), (sample(96, charging: true), 2.6)]
+            let row = HStack(spacing: 10) { ForEach(states.indices, id: \.self) { LiquidBattery(sample: states[$0].0, theme: theme, still: states[$0].1) } }
+            draw(row.foregroundStyle(Color(theme.text)).scaleEffect(4).frame(width: 1560, height: 90).background(Color(theme.pillFill)), CGSize(width: 1560, height: 90), folder, "liquid-battery-\(palette)")
+        }
+        // How the panels pour out of the bar, and let go of it.
+        let sea = Theme(.named("meniscus"), style: .liquid), hazy = Theme(.named("ocean"), style: .liquid, opacity: 0.4)
+        let pours: [(CGFloat, CGFloat)] = [(0, 0), (0.06, 0), (0.15, 0), (0.3, 0), (0.5, 0), (0.75, 0), (1, 0), (1.04, 0)]
+        let calendar = Opened(kind: .calendar, size: sea.panel.clock, content: AnyView(ClockPanel(theme: sea, model: ClockModel(access: .allowed, sample: AgendaEvent.samples(now)), openCalendar: { _ in })))
+        film(sea, sample(80), calendar, pours, folder, "pour-clock")
+        func icons(_ count: Int, _ theme: Theme) -> Opened {
+            let entries = (0 ..< count).map { index in
+                let id = ItemID(owner: "sample.\(index)", key: "#0")
+                return index % 3 == 2 ? RevealEntry(id: id, name: "", width: 34, symbol: ["moon.fill", "wifi", "hare.fill"][index / 3 % 3])
+                    : RevealEntry(id: id, name: "", icon: NSWorkspace.shared.icon(for: [.application, .folder, .png, .mp3, .zip][index % 5]), width: 34)
+            }
+            return Opened(kind: .hidden, size: RevealView.size(entries, theme, barHeight: 33), content: AnyView(RevealView(theme: theme, entries: entries, barHeight: 33, press: { _ in })))
+        }
+        film(hazy, sample(80), icons(8, hazy), pours, folder, "pour-tray")
+        film(sea, sample(80), icons(8, sea), [(1, 0), (1, 0.3), (1, 0.6), (1, 1)], folder, "pour-loose")
+        // The hidden icons: few, none, more than there is room for under the arrow, see-through, and on a bar with no pieces to pour from.
+        for (name, count, look, filled) in [("few", 3, sea, false), ("none", 0, sea, false), ("many", 24, sea, false), ("clear", 8, hazy, false), ("filled", 8, sea, true)] {
+            let panel = icons(count, look)
+            draw(open(look, sample(80), panel, filled: filled), CGSize(width: panel.part.upperBound - panel.part.lowerBound, height: panel.size.height + 59), folder, "open-liquid-tray-\(name)")
+        }
+        // The clock's panel in Liquid under its bar, also see-through; with nothing in it, and on its own.
+        for (name, look) in [("meniscus", Theme(.named("meniscus"), style: .liquid)), ("ocean", Theme(.named("ocean"), style: .liquid)), ("synthwave", Theme(.named("synthwave"), style: .liquid)),
+                             ("mono", Theme(.named("mono"), style: .liquid)), ("clear", Theme(.named("ocean"), style: .liquid, opacity: 0.4))] {
+            let model = ClockModel(access: .allowed, sample: AgendaEvent.samples(now), face: .liquid)
+            let panel = Opened(kind: .calendar, size: look.panel.clock, content: AnyView(ClockPanel(theme: look, model: model, openCalendar: { _ in })))
+            draw(open(look, sample(80), panel), CGSize(width: 430, height: panel.size.height + 59), folder, "open-liquid-clock-\(name)")
+        }
+        for (name, model, picked) in [("today", ClockModel(access: .allowed, sample: AgendaEvent.samples(now), face: .liquid), now), ("ask", ClockModel(access: .unasked, sample: [], face: .liquid), nil),
+                                      ("empty", ClockModel(access: .allowed, sample: [], face: .liquid), Optional<Date>.none)] {
+            draw(ClockPanel(theme: sea, model: model, openCalendar: { _ in }, picked: picked), sea.panel.clock, folder, "liquid-clock-\(name)")
+        }
+        // The battery's panel in Liquid: each way the power can go, new, after a night asleep, nearly empty, and in other colours.
+        let powers: [(String, PowerReading, BatterySample, [BatterySample])] = [
+            ("out", PowerReading(system: 9.4, adapter: nil, battery: -9.4, charging: false, temperature: 33.3, cycles: 75), sample(55), history),
+            ("both", PowerReading(system: 27.7, adapter: .init(watts: 13.5, limit: 15), battery: -14.2, charging: false, temperature: 33.3, cycles: 75), sample(80, plugged: true), history),
+            ("in", PowerReading(system: 11.2, adapter: .init(watts: 58.6, limit: 70), battery: 46.1, charging: true, temperature: 35.8, cycles: 75), sample(62, charging: true), history),
+            ("rest", PowerReading(system: 7.2, adapter: .init(watts: 7.7), battery: 0, charging: false, temperature: 34, cycles: 75), sample(100, plugged: true), []),
+            ("slept", PowerReading(system: 8.1, adapter: nil, battery: -8.1, charging: false, temperature: 30, cycles: 75), sample(55), history.filter { abs(now.timeIntervalSince($0.time) - 12000) > 7200 }),
+            ("low", PowerReading(system: 8.1, adapter: nil, battery: -8.1, charging: false, temperature: 30, cycles: 75), sample(8), history.map { var one = $0; one.percent = max(8, one.percent - 47); return one })]
+        for (name, power, latest, past) in powers {
+            let panel = BatteryView(theme: sea, latest: latest, history: past, sample: (power, 100)) {}
+            draw(panel, DropPanel.size(panel, width: sea.panel.battery), folder, "liquid-battery-panel-\(name)")
+        }
+        for (name, look) in [("meniscus", Theme(.named("meniscus"), style: .liquid)), ("ocean", Theme(.named("ocean"), style: .liquid)), ("synthwave", Theme(.named("synthwave"), style: .liquid)),
+                             ("mono", Theme(.named("mono"), style: .liquid))] {
+            let view = BatteryView(theme: look, latest: powers[1].2, history: history, sample: (powers[1].1, 100)) {}
+            let panel = Opened(kind: .battery, size: DropPanel.size(view, width: look.panel.battery), content: AnyView(view))
+            draw(open(look, sample(80, plugged: true), panel), CGSize(width: 430, height: panel.size.height + 59), folder, "open-liquid-battery-\(name)")
         }
         for palette in Palette.all {
             let theme = Theme(palette, style: .neon)
@@ -92,7 +195,7 @@ enum PanelPictures {
         settings.state.look = Look(palette: "custom")
         for page in SettingsPage.allCases {
             settings.page = page
-            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: .latest(Date()), version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)),
+            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: .latest(now), version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)),
                  SettingsView.size, folder, "settings-\(page.rawValue.lowercased())")
         }
         settings.state.login = .refused
@@ -117,14 +220,14 @@ enum PanelPictures {
         let bar = BarSnapshot(display: display, focused: true, items: items, menus: 10 ... 334, appMenus: 43 ... 334, titles: titles, menusSource: .read)
         let runs = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: Set(items.prefix(3).map(\.id))), theme: theme)
         let cover = menus.drawn.flatMap { Plan.menusCover(bar, theme: theme, showing: $0) }
-        let shapes = Plan.backdrop(bar, theme: theme, pill: nil, cover: cover?.rect, runs: runs)
+        let shown = cover ?? Plan.appleCover(bar, theme: theme)!, x = shown.rect.minX, run = runs[0]
+        let (shapes, sides) = sided(Plan.backdrop(bar, theme: theme, pill: nil, cover: cover?.rect, runs: runs), theme, bar, cover, runs)
         let back = BackdropModel(), front = CoverModel(), hidden = HiddenCoverModel()
         back.apply(BackdropState(theme: theme, shapes: shapes))
-        let shown = cover ?? Plan.appleCover(bar, theme: theme)!, x = shown.rect.minX, run = runs[0]
         front.apply(CoverState(theme: theme, apple: shown.apple.offsetBy(dx: -x, dy: 0), titles: shown.titles.map { BarTitle(name: $0.name, span: ($0.span.lowerBound - x) ... ($0.span.upperBound - x)) },
-                               button: shown.button?.offsetBy(dx: -x, dy: 0), island: shown.island?.offsetBy(dx: -x, dy: 0), menus: menus))
+                               button: shown.button?.offsetBy(dx: -x, dy: 0), island: shown.island?.offsetBy(dx: -x, dy: 0), sides: sides, menus: menus))
         hidden.apply(HiddenCoverState(theme: theme, menus: menus, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0),
-                                      pieces: shapes.filter { $0.role == BarShape.Role.items && $0.rect.intersects(run.rect) }.map { $0.rect.offsetBy(dx: -run.rect.minX, dy: 0) }))
+                                      pieces: shapes.filter { $0.role == BarShape.Role.items && $0.rect.intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: 0) }))
         return ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x4470B8))], startPoint: .leading, endPoint: .trailing)
             BackdropView(model: back)
@@ -136,6 +239,18 @@ enum PanelPictures {
         .frame(width: 508, height: 30).clipped()
     }
 
+    /// The shapes with what is beside them, in a look that draws them by that, and the same for the menus' piece.
+    private static func sided(_ shapes: [BarShape], _ theme: Theme, _ bar: BarSnapshot, _ cover: MenusCover?, _ runs: [HiddenRun]) -> (shapes: [BarShape], menus: Sides?) {
+        guard theme.kit != .standard else { return (shapes, nil) }
+        let pieces = BarPieces(bar, shapes: shapes, cover: cover, pill: nil, runs: runs, widgets: [:])
+        let all = shapes.map { shape in
+            var shape = shape
+            shape.sides = pieces.sides[shape.role == .menus ? .menus : .icons(shape.id)]
+            return shape
+        }
+        return (all, pieces.sides[.menus])
+    }
+
     /// Hidden icons with the reveal bar open under their arrow, or with the menu of one open instead.
     private static func tray(_ theme: Theme, out: Int?) -> some View {
         let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 440, height: 400), barHeight: 30)
@@ -145,14 +260,14 @@ enum PanelPictures {
         }
         let bar = BarSnapshot(display: display, focused: true, items: items, menus: nil)
         let runs = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: Set(items.prefix(9).map(\.id))), theme: theme, uncovered: Set(out.map { [items[$0].id] } ?? []))
-        let shapes = Plan.backdrop(bar, theme: theme, pill: nil, runs: runs), back = BackdropModel()
+        let shapes = sided(Plan.backdrop(bar, theme: theme, pill: nil, runs: runs), theme, bar, nil, runs).shapes, back = BackdropModel()
         back.apply(BackdropState(theme: theme, shapes: shapes))
         let entries = items.prefix(9).enumerated().map { index, item in
             // Apps have an icon and macOS's own items a symbol.
             [4, 6, 7].contains(index) ? RevealEntry(id: item.id, name: "", width: 34, symbol: symbols[index])
                 : RevealEntry(id: item.id, name: "", icon: NSWorkspace.shared.icon(for: [.application, .folder, .png, .mp3, .zip][index % 5]), width: 34)
         }
-        let size = RevealView.size(entries, barHeight: 30)
+        let size = RevealView.size(entries, theme, barHeight: 30)
         return ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .top, endPoint: .bottom)
             BackdropView(model: back).frame(height: 30)
@@ -160,7 +275,7 @@ enum PanelPictures {
             ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
                 let model = HiddenCoverModel()
                 let _ = model.apply(HiddenCoverState(theme: theme, open: out == nil, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0),
-                                                     pieces: shapes.filter { $0.role == BarShape.Role.items && $0.rect.intersects(run.rect) }.map { $0.rect.offsetBy(dx: -run.rect.minX, dy: 0) }))
+                                                     pieces: shapes.filter { $0.role == BarShape.Role.items && $0.rect.intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: 0) }))
                 HiddenCoverView(model: model).at(run.rect)
             }
             if out == nil {
@@ -170,6 +285,93 @@ enum PanelPictures {
         }
         .frame(width: 440, height: 86).clipped()
     }
+
+    /// Solid, and as see-through as the app starts. macOS's glass isn't drawn off screen, only the colours over it.
+    private static func inBoth(_ palette: String, _ style: BarStyle, _ draw: (Theme, String) -> Void) {
+        draw(Theme(.named(palette), style: style), "")
+        draw(Theme(.named(palette), style: style, opacity: UserDefaults.usualOpacity), "-clear")
+    }
+
+    /// Pieces as they lie on the bar, over a wallpaper.
+    private static func onWall<Content: View>(_ content: Content, _ theme: Theme) -> some View {
+        content.padding(8).frame(maxWidth: .infinity, maxHeight: .infinity).background {
+            LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .top, endPoint: .bottom)
+            if let fill = theme.barFill { Color(fill) }
+        }
+    }
+
+    /// Three desktops with made-up apps, the second one showing.
+    private static func samples() -> [DesktopTile] {
+        let colours: [UInt32] = [0x3E7BFA, 0xE0662F, 0x8A56D6, 0xC2457A, 0x2FA36B]
+        AppIcons.pretend(Dictionary(uniqueKeysWithValues: colours.enumerated().map { index, colour in
+            (Int32(-1 - index), NSImage(size: NSSize(width: DesktopStrip.icon, height: DesktopStrip.icon), flipped: false) { rect in
+                NSColor(Color(RGBA(colour))).setFill()
+                NSBezierPath(roundedRect: rect.insetBy(dx: 1.5, dy: 1.5), xRadius: 4, yRadius: 4).fill()
+                return true
+            })
+        }))
+        return [[-1, -2, -3], [-4, -5], []].enumerated().map { index, apps in
+            DesktopTile(desktop: Desktop(id: index, display: "Main", number: index + 1), apps: apps.map { Int32($0) }, showing: index == 1)
+        }
+    }
+
+    /// The desktops with all their icons and with none, and the lights.
+    private static func widgets(_ theme: Theme, _ folder: URL, _ name: String) {
+        let tiles = samples(), seat = alone(theme), deep = theme.kit == .liquid ? HangingDesktops.below(theme) : 0, room = EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right)
+        let strips = VStack(alignment: .leading, spacing: 6 + deep) {
+            ForEach([DesktopStrip.limits.first!, 0], id: \.self) { limit in
+                let model = WorkspacesModel(), width = DesktopStrip.width(tiles, limit: limit)
+                let _ = model.apply(tiles, theme: theme, width: width, seat: seat)
+                hanging(model, CGRect(x: 0, y: 0, width: width, height: 27)).frame(width: width, height: 27, alignment: .topLeading)
+            }
+        }
+        draw(onWall(strips, theme), CGSize(width: 190, height: 76 + 2 * deep), folder, "bar-desktops-\(name)")
+        let lights = HStack(spacing: 6) {
+            ForEach([(true, false), (false, true), (true, true)].map { LightsState(theme: theme, microphone: $0.0, camera: $0.1, seat: seat) }, id: \.self) { state in
+                let model = LightsModel()
+                let _ = model.apply(state)
+                LightsView(model: model).padding(room).frame(width: LightsView.width(state), height: 27)
+            }
+        }
+        draw(onWall(lights, theme), CGSize(width: 120, height: 43), folder, "bar-lights-\(name)")
+    }
+
+    /// The player: its card, the strip while browsing, the sound panel and the song on the bar.
+    private static func player(_ theme: Theme, _ folder: URL, _ name: String) {
+        func model(playing: Bool = false, browsing: Bool = false, trouble: MusicTrouble? = nil) -> MusicModel {
+            let model = MusicModel()
+            model.playback = Playback(song: Song(title: "Slow tide", artist: "Paper Harbour", length: 220), playing: playing, position: 83, at: now)
+            (model.theme, model.awake, model.browsing, model.trouble, model.volume) = (theme, true, browsing, trouble, 0.6)
+            model.equalizer = Equalizer(on: true, gains: [5, 4, 2, 0, -1, -2, 0, 1.5, 3, 4])
+            return model
+        }
+        if !theme.isClear {
+            draw(MusicView(model: model()), theme.player.card, folder, "player-card-\(name)")
+            draw(MusicView(model: model(playing: true, browsing: true)), CGSize(width: MusicSize.open.width, height: MusicSize.strip), folder, "player-strip-\(name)")
+            draw(SoundView(model: model()), CGSize(width: MusicSize.sound.width, height: MusicSize.sound.height - MusicSize.strip), folder, "player-sound-\(name)")
+        }
+        let seat = alone(theme), room = EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right), place = SeatModel()
+        place.apply(seat)
+        let songs = [model(), model(playing: true), model(browsing: true), model(trouble: .offline)], pills = VStack(alignment: .leading, spacing: 6) {
+            ForEach(songs.indices, id: \.self) { index in
+                HStack(spacing: 6) {
+                    ForEach(MusicPillView.widths(songs[index].line, theme), id: \.self) { width in MusicPillView(model: songs[index], place: place) {}.padding(room).frame(width: width, height: 27) }
+                }
+            }
+        }
+        draw(onWall(pills, theme), CGSize(width: 270, height: 142), folder, "bar-song-\(name)")
+    }
+
+    /// A made-up cover.
+    private static let cover: CGImage? = {
+        let size = 184
+        guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        for (index, colour) in ([0xFBE3B5, 0xF7C873, 0xF2937B, 0xD9608A, 0x8E4B9E, 0x2E2C66] as [UInt32]).enumerated() {
+            context.setFillColor(NSColor(RGBA(colour)).cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: size, height: size - index * 30))
+        }
+        return context.makeImage()
+    }()
 
     /// Made-up loudness, so many tens at the bass and so many more with each band.
     private static func sound(_ bass: Double, _ slope: Double) -> [Double] {
@@ -198,22 +400,146 @@ enum PanelPictures {
         let call = ruler.blocks(events).first { $0.event.link != nil && $0.event.start > now }!
         model.pointer = (call.top + call.bottom) / 2
         model.hovered = [call.event]
-        let card = DayCardView(model: model, clock: clock, at: now), rail = DayRulerView(model: model, clock: clock, at: now).frame(width: DayRulerView.width, height: height)
-        let placed = card.padding(.top, top + model.pointer! - 45)
-        let row = HStack(alignment: .top, spacing: 8) {
+        let card = DayCardView(model: model, clock: clock), rail = DayRulerView(model: model, clock: clock).frame(width: DayRulerView.width, height: height), sizes = theme.card
+        var high = top + model.pointer! - 45
+        if sizes.reach > 0 {
+            let size = NSHostingView(rootView: card.environment(\.moment, now)).fittingSize
+            (high, model.neck) = Neck.place(at: top + model.pointer!, height: size.height, rail: 0 ... height, round: sizes.ends)
+            model.holds = high + model.neck.at
+        }
+        let placed = card.padding(.top, high)
+        let row = HStack(alignment: .top, spacing: sizes.away - sizes.reach) {
             if edge == .left { rail; placed } else { placed; rail }
         }
-        draw(row.padding(8).background(Color(RGBA(0x3A5FA0))), CGSize(width: 320, height: height + 16), folder, name)
+        draw(row.padding(8).background(Color(RGBA(0x3A5FA0))).environment(\.moment, now), CGSize(width: 312 + sizes.away, height: height + 16), folder, name)
     }
 
-    private static func pill(_ theme: Theme, _ battery: BatterySample, _ events: [AgendaEvent] = []) -> some View {
-        let model = PillModel()
-        model.apply(PillState(theme: theme, showsBattery: true, showsControlCenter: true, showsClock: true, battery: battery))
+    private static func pill(_ theme: Theme, _ battery: BatterySample, _ events: [AgendaEvent] = [], seat: Seat? = nil, open: PanelKind? = nil, pours: Bool = false, solid: Bool = false) -> some View {
+        let model = PillModel(), seat = seat ?? alone(theme)
+        model.apply(PillState(theme: theme, showsBattery: true, showsControlCenter: true, showsClock: true, battery: battery, open: open, seat: seat, pours: pours, solid: solid))
+        // As much larger as its window is than the piece.
         return PillView(model: model, clock: ClockModel(access: .allowed, sample: events))
+            .padding(EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right))
+    }
+
+    /// The desktops' two windows: what they lie on, and they themselves.
+    private static func hanging(_ model: WorkspacesModel, _ strip: CGRect) -> some View {
+        var deep = model.seat.window(strip)
+        deep.size.height += HangingDesktops.below(model.theme)
+        return ZStack(alignment: .topLeading) {
+            if model.seat.sides != nil { HangingDesktops(model: model).at(deep) }
+            WorkspacesView(model: model).at(model.seat.window(strip))
+        }
+    }
+
+    /// What the clock counts down to, so many minutes away. The one in ten has no link to join.
+    private static func cue(_ minutes: Double) -> AgendaEvent {
+        let start = now.addingTimeInterval(minutes * 60)
+        return AgendaEvent(id: "cue", title: "Planning", start: start, end: start.addingTimeInterval(1800), color: RGBA(0xBF5AF2),
+                           link: minutes == 10 ? nil : MeetingLink.find(in: ["https://zoom.us/j/0"]))
+    }
+
+    /// With nothing beside it.
+    private static func alone(_ theme: Theme) -> Seat {
+        guard theme.kit != .standard else { return Seat() }
+        let sides = Sides(left: .flare, right: .flare)
+        return Seat(CGRect(x: 50, y: theme.inset, width: 100, height: 27), sides, drawn: sides, bar: CGRect(x: 0, y: 0, width: 200, height: 33))
+    }
+
+    /// A whole bar with the built-in display's sizes and a made-up app, laid out as `Surface` does it: menus, three desktops and the
+    /// song, then hidden icons with their arrow, icons and the pill. `filled`: macOS has given the bar a background of its own.
+    private static func bar(_ look: Theme, _ battery: BatterySample, filled: Bool = false, lit: Bool = false, opened: Opened? = nil) -> some View {
+        let theme = filled ? look.withoutBackdrop : look
+        let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956), barHeight: 33, notch: 645.5 ... 824.5), place = display.barRect
+        let names: [(String, CGFloat, CGFloat)] = [("Finder", 43, 62), ("File", 104, 38), ("Edit", 141, 41), ("View", 181, 45), ("Window", 225, 64), ("Help", 288, 46)]
+        let symbols = ["leaf.fill", "bolt.fill", "moon.fill", "wifi", "hare.fill", "gauge", "paperplane.fill", "magnifyingglass"]
+        let icons = symbols.indices.map { index in
+            Item(id: ItemID(owner: "sample.\(index)", key: "#0"), pid: 1, title: "", frame: CGRect(x: 973 + CGFloat(index) * 34, y: 3, width: 34, height: 24), source: .read, kind: .thirdParty)
+        }
+        let status = [(Kind.battery, 1252, 26), (.controlCenter, 1294, 26), (.clock, 1333, 117)].map { kind, x, width in
+            Item(id: ItemID(owner: "\(kind)", key: "#0"), pid: 1, title: "", frame: CGRect(x: CGFloat(x), y: 0, width: CGFloat(width), height: 33), source: .read, kind: kind)
+        }
+        let snapshot = BarSnapshot(display: display, focused: true, items: icons + status, menus: 10 ... 334, appMenus: 43 ... 334,
+                                   titles: names.map { BarTitle(name: $0.0, span: $0.1 ... ($0.1 + $0.2)) }, menusSource: .read)
+        let pill = Plan.pillFrame(snapshot, run: Plan.statusRun(snapshot)!, theme: theme), cover = Plan.menusCover(snapshot, theme: theme)!
+        let runs = Arrange.hiddenRuns(snapshot, wishes: Wishes(hidden: Set(icons.prefix(3).map(\.id))), theme: theme)
+        var shapes = Plan.backdrop(snapshot, theme: theme, pill: pill, cover: cover.rect, runs: runs)
+        let tiles = samples(), strip = CGRect(x: 411, y: 3, width: DesktopStrip.width(tiles, limit: 5), height: 27), song = MusicModel()
+        song.playback = Playback(song: Song(title: "Slow tide", artist: "Paper Harbour", length: 220), playing: true, position: 83, at: now)
+        (song.theme, song.awake, song.browsing) = (theme, true, lit)
+        let lights = CGRect(x: 384, y: 3, width: LightsView.width(LightsState(microphone: true)), height: 27)
+        let tune = CGRect(x: 882, y: 3, width: MusicPillView.widths(nil, theme)[0], height: 27)
+        let pieces = BarPieces(snapshot, shapes: shapes, cover: cover, pill: pill, runs: runs, widgets: [.desktops: strip, .song: tune, .lights: lights])
+        func seat(_ id: BarPieces.ID) -> Seat { Seat(pieces.rects[id]!, pieces.sides[id]!, drawn: pieces.sides[id]!, bar: place) }
+        for index in shapes.indices { shapes[index].sides = pieces.sides[.icons(shapes[index].id)] }
+        let back = BackdropModel(), front = CoverModel(), hidden = HiddenCoverModel(), desktops = WorkspacesModel(), lamps = LightsModel(), tuneSeat = SeatModel(), run = runs[0]
+        let source = opened.flatMap { $0.kind == .hidden ? pieces.icons(at: run.handle.midX) : .pill }, solid = source.map { pieces.body(of: $0) } ?? []
+        for index in shapes.indices { shapes[index].solid = solid.contains(.icons(shapes[index].id)) }
+        back.apply(BackdropState(theme: theme, shapes: shapes, holes: theme.isClear ? [cover.rect, run.rect, pill] : [run.rect]))
+        front.apply(CoverState(theme: theme, apple: cover.apple, titles: cover.titles, button: cover.button, island: cover.island, sides: pieces.sides[.menus],
+                               highlight: lit ? cover.titles.last.map { CoverHighlight(title: $0.name, rect: CGRect(x: $0.span.lowerBound, y: cover.apple.minY, width: $0.span.upperBound - $0.span.lowerBound, height: cover.apple.height), bold: false) } : nil))
+        hidden.apply(HiddenCoverState(theme: theme, open: opened?.kind == .hidden, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0),
+                                      pieces: shapes.filter { $0.rect.insetBy(dx: -10, dy: 0).intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: 0) }))
+        desktops.apply(tiles, theme: theme, width: strip.width, seat: seat(.desktops))
+        lamps.apply(LightsState(theme: theme, microphone: true, seat: seat(.lights)))
+        tuneSeat.apply(seat(.song))
+        return ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .leading, endPoint: .trailing)
+            if filled { Color.black.opacity(0.35).frame(height: 33) }
+            BackdropView(model: back).frame(height: 33)
+            ForEach(icons.dropFirst(3).indices, id: \.self) { index in Image(systemName: symbols[index]).foregroundStyle(.white).at(icons[index].frame) }
+            CoverView(model: front).at(cover.rect)
+            HiddenCoverView(model: hidden).at(run.rect)
+            hanging(desktops, strip)
+            LightsView(model: lamps).at(seat(.lights).window(lights))
+            MusicPillView(model: song, place: tuneSeat) {}.at(seat(.song).window(tune))
+            if let opened {
+                let middle = opened.kind == .hidden ? run.handle.midX : pill.maxX - opened.size.width / 2
+                let into = CGRect(x: min(max(middle - opened.size.width / 2, 6), 1464 - opened.size.width).rounded(), y: 39, width: opened.size.width, height: opened.size.height)
+                let mouth = opened.kind == .hidden ? pieces.mouth(at: run.handle.minX ... run.handle.maxX) : pieces.mouth(of: .pill, start: opened.kind == .battery ? 1265 : 1391)
+                let pour = Pour(mouth: mouth, into: into, foot: pill.maxY, top: 0), window = pour.window
+                let model = PourModel(pour.offsetBy(dx: -window.minX, dy: 0), opened.content)
+                let _ = (model.by, model.loose) = (opened.by, opened.loose)
+                PouredPanel(theme: look, model: model).at(window)
+            }
+            Self.pill(theme, battery, lit ? [cue(10)] : [], seat: seat(.pill), open: lit ? .calendar : opened?.kind, pours: source == .pill, solid: solid.contains(.pill)).at(pill)
+        }
+        .frame(width: 1470, height: opened.map { $0.size.height + 59 } ?? 45, alignment: .topLeading).clipped()
+    }
+
+    /// A panel under that bar, as far out as `by` says.
+    private struct Opened {
+        var kind: PanelKind
+        var size: CGSize
+        var content: AnyView
+        var by: CGFloat = 1, loose: CGFloat = 0
+
+        /// The end of the bar it is at, and no more than its picture needs.
+        var part: ClosedRange<CGFloat> { kind == .hidden ? min(780, 1440 - size.width) ... 1470 : 1040 ... 1470 }
+    }
+
+    private static func open(_ theme: Theme, _ battery: BatterySample, _ opened: Opened, filled: Bool = false) -> some View {
+        bar(theme, battery, filled: filled, opened: opened).offset(x: -opened.part.lowerBound)
+            .frame(width: opened.part.upperBound - opened.part.lowerBound, alignment: .leading).clipped()
+    }
+
+    /// Moments of a pour, side by side.
+    private static func film(_ theme: Theme, _ battery: BatterySample, _ opened: Opened, _ moments: [(by: CGFloat, loose: CGFloat)], _ folder: URL, _ name: String) {
+        let each = opened.part.upperBound - opened.part.lowerBound, columns = 4, rows = (moments.count + columns - 1) / columns
+        let all = VStack(spacing: 6) {
+            ForEach(0 ..< rows, id: \.self) { row in
+                HStack(spacing: 6) {
+                    ForEach(row * columns ..< min((row + 1) * columns, moments.count), id: \.self) { index in
+                        open(theme, battery, { var now = opened; (now.by, now.loose) = moments[index]; return now }())
+                    }
+                }
+            }
+        }
+        draw(all, CGSize(width: (each + 6) * CGFloat(columns) - 6, height: (opened.size.height + 65) * CGFloat(rows) - 6), folder, name)
     }
 
     private static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
-        let view = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
+        let content = content.environment(\.moment, now), view = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
         // What doesn't fit loses its edges.
         let least = NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: size.width, height: 0)).height
         if least > size.height + 0.5 { print("\(name) needs \(least) of height and gets \(size.height)") }

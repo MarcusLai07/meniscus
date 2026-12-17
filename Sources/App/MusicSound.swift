@@ -155,7 +155,7 @@ struct SoundView: View {
         .foregroundStyle(Color(theme.text))
         .padding(EdgeInsets(top: 14, leading: 20, bottom: 12, trailing: 20))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(theme.panelFill))
+        .background(PlayerBack(theme: theme))
         .task(id: model.shaping) {
             waited = false
             guard model.shaping == .listening, (try? await Task.sleep(for: .seconds(3))) != nil else { return }

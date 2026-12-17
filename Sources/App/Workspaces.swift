@@ -19,6 +19,7 @@ final class WorkspacesModel: ObservableObject {
     @Published var theme = Theme.classic
     /// How many icons a tile shows, from the room the strip got.
     @Published var limit = DesktopStrip.limits[0]
+    @Published var seat = Seat()
     /// The tile just clicked: lit at once, without waiting for the switch.
     @Published private(set) var aim: Int?
     var act: (WorkspacesAction) -> Void = { _ in }
@@ -44,7 +45,8 @@ final class WorkspacesModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
     }
 
-    func apply(_ next: [DesktopTile], theme: Theme, width: CGFloat) {
+    func apply(_ next: [DesktopTile], theme: Theme, width: CGFloat, seat: Seat = Seat()) {
+        if seat != self.seat { self.seat = seat }
         let moved = next.first(where: \.showing)?.id != tiles.first(where: \.showing)?.id
         if next != tiles { tiles = next }
         if theme != self.theme { self.theme = theme }
@@ -55,35 +57,97 @@ final class WorkspacesModel: ObservableObject {
     }
 }
 
+/// The pieces the desktops lie on, with the light on the one that shows.
+private struct DesktopPieces: View {
+    @ObservedObject var model: WorkspacesModel
+
+    var body: some View {
+        let theme = model.theme, tiles = model.tiles, limit = model.limit, ends = model.seat.sides
+        GeometryReader { proxy in
+            let radius = min(theme.radius, proxy.size.height / 2, DesktopStrip.dot / 2 - 1)
+            ZStack(alignment: .leading) {
+                let row = DesktopRow(tiles: tiles, limit: limit) { tile in
+                    Island(theme: theme, radius: radius, sides: ends.map { Self.sides(of: tile, among: tiles, $0) })
+                }
+                // One light that slides from tile to tile.
+                let light = tiles.firstIndex { $0.id == model.lit }.map { index in
+                    (left: tiles[..<index].reduce(0) { $0 + DesktopStrip.width($1, limit: limit) + DesktopStrip.gap },
+                     width: DesktopStrip.width(tiles[index], limit: limit), sides: ends.map { Self.light(index, of: tiles.count, $0) })
+                }
+                if ends != nil {
+                    // Where the light hangs it's a piece of its own: what is under it would show through, with its line across.
+                    row.mask(Around(light: light?.sides.map { Hanging(sides: $0, top: theme.inset) }, left: light?.left ?? 0, width: light?.width ?? 0,
+                                    height: HangingLight.height(proxy.size.height, theme)).fill(style: FillStyle(eoFill: true)))
+                } else {
+                    row
+                }
+                if let light { DesktopLight(theme: theme, radius: radius, sides: light.sides).frame(width: light.width).offset(x: light.left) }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+        }
+    }
+
+    /// The tiles of one strip run together, and its ends do what the strip does.
+    private static func sides(of tile: DesktopTile, among tiles: [DesktopTile], _ ends: Sides) -> Sides {
+        let half = Side.joined(DesktopStrip.gap / 2)
+        return Sides(left: tile.id == tiles.first?.id ? ends.left : half, right: tile.id == tiles.last?.id ? ends.right : half)
+    }
+
+    /// The light widens into the screen's edge over the tiles beside it, but not over what is beside the strip.
+    private static func light(_ index: Int, of count: Int, _ ends: Sides) -> Sides {
+        Sides(left: index > 0 || ends.left == .flare ? .flare : .straight, right: index < count - 1 || ends.right == .flare ? .flare : .straight)
+    }
+}
+
+/// The pieces alone, in a window that lets every click through: the one that shows hangs below the bar, over other windows.
+struct HangingDesktops: View {
+    @ObservedObject var model: WorkspacesModel
+
+    var body: some View {
+        DesktopPieces(model: model)
+            .padding(.bottom, Self.below(model.theme))
+            .animation(Motion.spring, value: model.tiles)
+            .animation(Motion.spring, value: model.lit)
+            .animation(Motion.spring, value: model.limit)
+            .seated(model.seat)
+    }
+
+    /// How much further down its window goes than the strip's own.
+    static func below(_ theme: Theme) -> CGFloat { HangingLight.height(0, theme) }
+}
+
+private struct DesktopRow<Content: View>: View {
+    var tiles: [DesktopTile]
+    var limit: Int
+    @ViewBuilder var content: (DesktopTile) -> Content
+
+    var body: some View {
+        HStack(spacing: DesktopStrip.gap) {
+            ForEach(tiles) { tile in
+                content(tile).frame(width: DesktopStrip.width(tile, limit: limit)).frame(maxHeight: .infinity)
+            }
+        }
+    }
+}
+
 struct WorkspacesView: View {
     @ObservedObject var model: WorkspacesModel
 
     var body: some View {
-        let theme = model.theme, tiles = model.tiles, limit = model.limit
+        let tiles = model.tiles, limit = model.limit
+        let _ = Draws.count("desktops")
         GeometryReader { proxy in
-            let height = proxy.size.height
-            let radius = min(theme.radius, height / 2, DesktopStrip.dot / 2 - 1)
-            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             ZStack(alignment: .leading) {
-                row(tiles, limit) { _ in
-                    Island(theme: theme, radius: radius)
-                }
-                // One light that slides from tile to tile.
-                if let index = tiles.firstIndex(where: { $0.id == model.lit }) {
-                    let left = tiles[..<index].reduce(0) { $0 + DesktopStrip.width($1, limit: limit) + DesktopStrip.gap }
-                    shape.fill(Color(theme.accent).opacity(0.6))
-                        .overlay(shape.strokeBorder(Color(theme.accent), lineWidth: 1))
-                        .frame(width: DesktopStrip.width(tiles[index], limit: limit))
-                        .offset(x: left)
-                }
-                row(tiles, limit) { tile in
+                // Where its pieces hang, they are in a window of their own (`HangingDesktops`).
+                if model.seat.sides == nil { DesktopPieces(model: model) }
+                DesktopRow(tiles: tiles, limit: limit) { tile in
                     Button { model.go(to: tile.id) } label: { icons(tile, limit) }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Self.spoken(tile, among: tiles))
                         .accessibilityAddTraits(tile.id == model.lit ? .isSelected : [])
                 }
             }
-            .frame(width: proxy.size.width, height: height, alignment: .leading)
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
             .contextMenu {
                 Button("Mission Control") { model.act(.missionControl) }
                 Divider()
@@ -97,14 +161,7 @@ struct WorkspacesView: View {
         .animation(Motion.spring, value: tiles)
         .animation(Motion.spring, value: model.lit)
         .animation(Motion.spring, value: limit)
-    }
-
-    private func row<Content: View>(_ tiles: [DesktopTile], _ limit: Int, @ViewBuilder _ content: @escaping (DesktopTile) -> Content) -> some View {
-        HStack(spacing: DesktopStrip.gap) {
-            ForEach(tiles) { tile in
-                content(tile).frame(width: DesktopStrip.width(tile, limit: limit)).frame(maxHeight: .infinity)
-            }
-        }
+        .seated(model.seat, reaching: true)
     }
 
     private func icons(_ tile: DesktopTile, _ limit: Int) -> some View {
@@ -118,7 +175,7 @@ struct WorkspacesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
+        .reaching(up: model.seat.top)
     }
 
     private static func spoken(_ tile: DesktopTile, among tiles: [DesktopTile]) -> String {
@@ -132,6 +189,9 @@ struct WorkspacesView: View {
 @MainActor
 enum AppIcons {
     private static var icons: [pid_t: NSImage] = [:]
+
+    /// Made-up apps, for pictures.
+    static func pretend(_ samples: [pid_t: NSImage]) { icons.merge(samples) { $1 } }
 
     static func icon(_ pid: pid_t) -> NSImage {
         if let icon = icons[pid] { return icon }

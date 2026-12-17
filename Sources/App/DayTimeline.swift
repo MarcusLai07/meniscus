@@ -18,6 +18,9 @@ final class DayTimelineModel: ObservableObject {
     @Published var pointer: CGFloat?
     /// The events under the pointer.
     @Published var hovered: [AgendaEvent] = []
+    /// How the card hangs on the ruler, and how far down that, while it is there.
+    @Published var neck = Neck(at: 0)
+    @Published var holds: CGFloat?
     /// At an event, if one is under the pointer.
     var openCalendar: (AgendaEvent?) -> Void = { _ in }
     var join: (MeetingLink) -> Void = { _ in }
@@ -38,8 +41,7 @@ struct DayRulerView: View {
 
     @ObservedObject var model: DayTimelineModel
     @ObservedObject var clock: ClockModel
-    /// Another moment than now, for pictures.
-    var at: Date?
+    @Environment(\.moment) private var moment
 
     /// The ruler and the events for a moment: the view and the pointer go by the same.
     static func read(_ clock: ClockModel, now: Date, height: CGFloat) -> (top: CGFloat, ruler: DayRuler, events: [AgendaEvent]) {
@@ -52,21 +54,22 @@ struct DayRulerView: View {
         let theme = model.theme
         TimelineView(.everyMinute) { context in
             GeometryReader { proxy in
-                let now = at ?? context.date, (top, ruler, events) = Self.read(clock, now: now, height: proxy.size.height)
+                let now = moment ?? context.date, (top, ruler, events) = Self.read(clock, now: now, height: proxy.size.height)
                 ZStack(alignment: .topLeading) {
+                    RulerBack(theme: theme, now: top + ruler.y(now), holds: model.holds)
                     days(events.filter(\.allDay))
                     ZStack(alignment: .topLeading) {
-                        marks(ruler, now)
+                        marks(ruler)
                         hours(ruler, now)
                         ForEach(ruler.blocks(events)) { bar($0, now) }
-                        line(now).offset(y: ruler.y(now) - 5)
+                        RulerNow(leading: leading, theme: theme).frame(width: Self.width - 8, height: 10)
+                            .offset(x: 4, y: ruler.y(now) - 5).allowsHitTesting(false)
                     }
                     .offset(y: top)
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
         }
-        .background(Island(theme: theme, radius: 14, glass: true))
         .contentShape(Rectangle())
         .onTapGesture { model.openCalendar(model.hovered.first) }
         .contextMenu { menu }
@@ -76,7 +79,6 @@ struct DayRulerView: View {
     }
 
     private var leading: Bool { model.edge != .right }
-    private var glass: Bool { model.theme.isClear }
 
     /// A place across the ruler, counted from the screen's edge inwards.
     private func x(_ from: CGFloat, _ width: CGFloat) -> CGFloat { leading ? from : Self.width - from - width }
@@ -88,21 +90,15 @@ struct DayRulerView: View {
         .frame(width: Self.width, height: 6).offset(y: 11)
     }
 
-    private func marks(_ ruler: DayRuler, _ now: Date) -> some View {
-        let quarters = ruler.hour >= 28, shape = Marks(
+    private func marks(_ ruler: DayRuler) -> some View {
+        let quarters = ruler.hour >= 28
+        return RulerMarks(
             places: ruler.marks(quarters: quarters).enumerated().map { (y: ruler.y($1), long: quarters ? $0 % 4 == 0 ? 2 : $0 % 4 == 2 ? 1 : 0 : 2) },
-            leading: leading, pointer: model.pointer ?? ruler.height / 2, strength: model.pointer == nil ? 0 : 1
+            leading: leading, pointer: model.pointer, height: ruler.height, theme: model.theme
         )
-        return shape.stroke(Color(glass ? model.theme.text : model.theme.secondaryText).opacity(0.75), style: StrokeStyle(lineWidth: 1, lineCap: .round))
-            .overlay(shape.stroke(Neon.sweep(model.theme), style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).mask(alignment: .top) {
-                // The theme's light goes along with the pointer.
-                RadialGradient(colors: [.black, .clear], center: .center, startRadius: 0, endRadius: 44)
-                    .frame(width: 88, height: 88).offset(y: (model.pointer ?? 0) - 44).opacity(model.pointer == nil ? 0 : 1)
-            })
-            .legible(model.theme)
-            .frame(width: Self.marks, height: ruler.height)
-            .offset(x: x(Self.gap + Self.labels + 2, Self.marks))
-            .animation(Motion.spring, value: model.pointer == nil)
+        .frame(width: Self.marks, height: ruler.height)
+        .offset(x: x(Self.gap + Self.labels + 2, Self.marks))
+        .animation(Motion.spring, value: model.pointer == nil)
     }
 
     private func hours(_ ruler: DayRuler, _ now: Date) -> some View {
@@ -110,9 +106,7 @@ struct DayRulerView: View {
         return ForEach(Array(all.enumerated()), id: \.element) { index, hour in
             // Not under the line for now.
             if index % each == 0, abs(ruler.y(hour) - ruler.y(now)) > 9 {
-                Text(Self.name(hour)).font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(Color(glass ? model.theme.text : model.theme.secondaryText)).opacity(hour < now ? (glass ? 0.7 : 0.55) : 1)
-                    .legible(model.theme)
+                RulerHour(name: Self.name(hour), over: hour < now, theme: model.theme)
                     .frame(width: Self.labels, height: 12, alignment: leading ? .trailing : .leading)
                     .offset(x: x(Self.gap, Self.labels) - (leading ? 2 : -2), y: ruler.y(hour) - 6)
             }
@@ -123,27 +117,12 @@ struct DayRulerView: View {
         let event = block.event, on = event.start <= now && event.end > now, pointed = model.hovered.contains { $0.id == event.id }
         let each = (Self.bars - CGFloat(block.lanes - 1)) / CGFloat(block.lanes), width = max(each, 2)
         let from = Self.gap + Self.labels + 2 + Self.marks + 3 + CGFloat(block.lane) * (each + 1)
-        return Capsule().fill(Color(event.color))
+        return RulerEvent(color: event.color, on: on, over: event.end <= now, pointed: pointed, alone: block.lanes == 1, theme: model.theme)
             .frame(width: width, height: max(block.bottom - block.top - 1, 4))
-            .scaleEffect(x: pointed && block.lanes == 1 ? 1.25 : 1)
-            .shadow(color: Color(event.color).opacity(on || pointed ? 0.95 : 0), radius: 5)
-            .opacity(event.end <= now && !pointed ? 0.35 : 1)
             .offset(x: x(from, width), y: block.top + 0.5)
             .animation(Motion.spring, value: pointed)
             .accessibilityElement()
-            .accessibilityLabel("\(event.title), \(Agenda().when(event, now: now, withDay: false))")
-    }
-
-    private func line(_ now: Date) -> some View {
-        let dot: CGFloat = 7
-        return ZStack(alignment: leading ? .trailing : .leading) {
-            Capsule().fill(Neon.sweep(model.theme)).frame(height: 2)
-            Circle().fill(Color(model.theme.text)).frame(width: dot, height: dot)
-        }
-        .frame(width: Self.width - 8, height: 10)
-        .shadow(color: Color(model.theme.glow[1]).opacity(0.9), radius: 4)
-        .offset(x: 4)
-        .allowsHitTesting(false)
+            .accessibilityLabel("\(event.title), \(Agenda().when(event, now: now, day: .never))")
     }
 
     @ViewBuilder private var menu: some View {
@@ -165,29 +144,6 @@ struct DayRulerView: View {
     }
 }
 
-/// The ruler's marks, longer near the pointer. One shape, so that it moves as one.
-private struct Marks: Shape {
-    var places: [(y: CGFloat, long: Int)]
-    var leading: Bool
-    var pointer: CGFloat
-    var strength: CGFloat
-
-    var animatableData: CGFloat {
-        get { strength }
-        set { strength = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            for place in places {
-                let length = [2.5, 4.5, 7][place.long] + 6 * DayRuler.swell(place.y - pointer) * strength
-                path.move(to: CGPoint(x: leading ? rect.maxX : rect.minX, y: place.y))
-                path.addLine(to: CGPoint(x: leading ? rect.maxX - length : rect.minX + length, y: place.y))
-            }
-        }
-    }
-}
-
 // MARK: The card
 
 struct DayCardView: View {
@@ -195,7 +151,7 @@ struct DayCardView: View {
 
     @ObservedObject var model: DayTimelineModel
     @ObservedObject var clock: ClockModel
-    var at: Date?
+    @Environment(\.moment) private var moment
 
     private let agenda = Agenda()
 
@@ -204,43 +160,36 @@ struct DayCardView: View {
         TimelineView(.everyMinute) { context in
             VStack(alignment: .leading, spacing: 10) {
                 if let note = clock.access.note {
-                    Label(note.text, systemImage: note.symbol).font(.system(size: 11)).foregroundStyle(Color(theme.secondaryText))
+                    Label(note.text, systemImage: note.symbol).font(theme.font(11)).foregroundStyle(Color(theme.secondaryText))
                         .fixedSize(horizontal: false, vertical: true)
                     if clock.access == .unasked { PanelButton(title: "Show My Events…", theme: theme) { clock.ask() } }
                     if clock.access == .refused { PanelButton(title: "Calendar Settings…", theme: theme) { clock.openPrivacySettings() } }
                 } else {
-                    ForEach(model.hovered.prefix(4)) { entry($0, at ?? context.date) }
+                    ForEach(model.hovered.prefix(4)) { entry($0, moment ?? context.date) }
                 }
             }
         }
-        .padding(12)
+        .padding(theme.card.padding)
         .frame(width: Self.width, alignment: .leading)
         .foregroundStyle(Color(theme.text))
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
-            ZStack {
-                shape.fill(Color(theme.panelFill))
-                shape.strokeBorder(Neon.sweep(theme), lineWidth: 4).blur(radius: 6).opacity(0.6)
-                shape.strokeBorder(Neon.sweep(theme), lineWidth: 1.2)
-            }
-            .clipShape(shape)
-        }
+        .background(CardBack(theme: theme, leading: model.edge != .right, neck: model.neck))
+        .padding(model.edge != .right ? .leading : .trailing, theme.card.reach)
     }
 
     private func entry(_ event: AgendaEvent, _ now: Date) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Capsule().fill(Color(event.color)).frame(width: 3)
+            CardMark(color: event.color, theme: model.theme)
             VStack(alignment: .leading, spacing: 3) {
-                Text(event.title.isEmpty ? "No title" : event.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                Text([agenda.when(event, now: now, withDay: false), distance(event, now)].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(Color(model.theme.secondaryText))
+                Text(event.title.isEmpty ? "No title" : event.title).font(model.theme.font(model.theme.card.title, .semibold)).lineLimit(2)
+                Text([agenda.when(event, now: now, day: .never), distance(event, now)].compactMap { $0 }.joined(separator: " · "))
+                    .font(model.theme.font(model.theme.card.line, digits: true)).foregroundStyle(Color(model.theme.secondaryText))
                 if let place = event.whereabouts {
-                    Text(place).font(.system(size: 11)).foregroundStyle(Color(model.theme.secondaryText)).lineLimit(2)
+                    Text(place).font(model.theme.font(model.theme.card.line)).foregroundStyle(Color(model.theme.secondaryText)).lineLimit(2)
                 }
                 if let link = event.link, event.end > now {
                     HStack(spacing: 7) {
                         JoinButton(theme: model.theme, link: link) { model.join(link) }
-                        Text(link.service).font(.system(size: 11)).foregroundStyle(Color(model.theme.secondaryText))
+                        Text(link.service).font(model.theme.font(model.theme.card.line)).foregroundStyle(Color(model.theme.secondaryText))
                     }
                     .padding(.top, 3)
                 }
@@ -258,25 +207,6 @@ struct DayCardView: View {
     }
 }
 
-/// Opens an event's video call.
-struct JoinButton: View {
-    var theme: Theme
-    var link: MeetingLink
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label("Join", systemImage: "video.fill").font(.system(size: 10.5, weight: .bold))
-                .foregroundStyle(Color(theme.onGlow))
-                .padding(.horizontal, 9).frame(height: 20)
-                .background(Capsule().fill(Neon.sweep(theme)))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .help("Join with \(link.service)")
-    }
-}
-
 // MARK: Where they go
 
 /// Keeps the ruler at its edge and the card beside the pointer.
@@ -284,8 +214,18 @@ struct JoinButton: View {
 final class DayTimeline {
     let model = DayTimelineModel()
     private let clock: ClockModel
-    private let ruler: Tile, card = Tile(level: NSWindow.Level.floating.rawValue, clickThrough: false)
+    private let ruler: Tile, card = Tile(level: NSWindow.Level.floating.rawValue, clickThrough: nil)
     private var leaving: DispatchWorkItem?
+
+    var theme: Theme {
+        get { model.theme }
+        set {
+            guard newValue != model.theme else { return }
+            // The card has another size in the new one.
+            if newValue.kit != model.theme.kit { leave() }
+            model.theme = newValue
+        }
+    }
 
     /// The display's UUID; nil or one that isn't connected is the main display.
     var display: String? { didSet { if display != oldValue { place() } } }
@@ -335,7 +275,10 @@ final class DayTimeline {
         if model.pointer == nil { withAnimation(Motion.spring) { model.pointer = y - top } } else { model.pointer = y - top }
         let same = model.hovered == found && card.isVisible
         if !same { model.hovered = found }
-        guard !found.isEmpty || clock.access != .allowed else { return card.hide() }
+        guard !found.isEmpty || clock.access != .allowed else {
+            card.hide()
+            return hold(nil)
+        }
         let middle = found.isEmpty ? y : y < top - 4 ? 14 : top + (day.y(found[0].start) + day.y(found[0].end)) / 2
         show(around: ruler.target.minY + min(max(middle, y - 40), y + 40), same: same)
     }
@@ -343,15 +286,24 @@ final class DayTimeline {
     /// `same`: the card already shows these events and only has to follow the pointer.
     private func show(around y: CGFloat, same: Bool) {
         let host = same ? nil : HostingView(rootView: DayCardView(model: model, clock: clock))
-        let height = host?.fittingSize.height ?? card.target.height, rail = ruler.target
+        let height = (host?.fittingSize.height ?? card.target.height).rounded(.up), rail = ruler.target, sizes = model.theme.card
         host?.sizingOptions = []
-        let x = edge == .left ? rail.maxX + 8 : rail.minX - 8 - DayCardView.width
-        let frame = CGRect(x: x, y: min(max(y - height / 2, rail.minY), rail.maxY - height).rounded(), width: DayCardView.width, height: height.rounded(.up))
+        let x = edge == .left ? rail.maxX + sizes.away - sizes.reach : rail.minX - sizes.away - DayCardView.width
+        let (top, neck) = sizes.reach > 0 ? Neck.place(at: y, height: height, rail: rail.minY ... rail.maxY, round: sizes.ends)
+            : (min(max(y - height / 2, rail.minY), rail.maxY - height).rounded(), Neck(at: 0))
+        let frame = CGRect(x: x, y: top, width: DayCardView.width + sizes.reach, height: height)
         if let host {
             card.contentView = PointerView(host) { [weak self] inside in if inside == nil { self?.leaveSoon() } else { self?.leaving?.cancel() } }
         }
+        if model.neck != neck { model.neck = neck }
+        hold(sizes.reach > 0 ? top + neck.at - rail.minY : nil)
         card.move(to: frame, animated: card.isVisible)
         card.show()
+    }
+
+    private func hold(_ y: CGFloat?) {
+        guard model.holds != y else { return }
+        if model.holds == nil || y == nil { withAnimation(Motion.spring) { model.holds = y } } else { model.holds = y }
     }
 
     /// Time to get from the ruler to the card.
@@ -366,6 +318,7 @@ final class DayTimeline {
         leaving?.cancel()
         card.hide()
         card.contentView = nil
+        hold(nil)
         guard model.pointer != nil || !model.hovered.isEmpty else { return }
         withAnimation(Motion.spring) {
             model.pointer = nil

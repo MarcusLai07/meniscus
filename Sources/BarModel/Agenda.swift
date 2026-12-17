@@ -110,6 +110,13 @@ public struct Agenda: Sendable {
         return (1 ... 60).contains(minutes) ? .soon(minutes) : .later
     }
 
+    /// How much of it is over, 0 to 1. A whole-day event never is.
+    public func gone(_ event: AgendaEvent, now: Date) -> Double {
+        if event.allDay { return 0 }
+        if event.end <= now { return 1 }
+        return max(now.timeIntervalSince(event.start) / event.end.timeIntervalSince(event.start), 0)
+    }
+
     /// "Today", "Tomorrow", a weekday within the coming week, or a date.
     public func day(_ date: Date, now: Date) -> String {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
@@ -121,8 +128,11 @@ public struct Agenda: Sendable {
         }
     }
 
+    /// Whether the day is said: not where the list is of one day, nor where today goes without saying.
+    public enum SaysDay: Sendable { case always, unlessToday, never }
+
     /// When it is: the day unless it is already said, then the time. Longer than a day, it says which day it ends.
-    public func when(_ event: AgendaEvent, now: Date, withDay: Bool = true) -> String {
+    public func when(_ event: AgendaEvent, now: Date, day says: SaysDay = .always) -> String {
         let today = calendar.startOfDay(for: now), long = event.end.timeIntervalSince(event.start) > 86400
         let time: String
         if event.allDay {
@@ -137,7 +147,8 @@ public struct Agenda: Sendable {
             time = event.end > event.start ? "\(clock(event.start)) – \(clock(event.end))" : clock(event.start)
         }
         // One that began earlier is today's.
-        return withDay ? "\(day(max(event.start, today), now: now)) · \(time)" : time
+        let first = max(event.start, today), silent = says == .never || (says == .unlessToday && calendar.isDate(first, inSameDayAs: now))
+        return silent ? time : "\(day(first, now: now)) · \(time)"
     }
 
     /// A day inside a sentence, as short as it can be.

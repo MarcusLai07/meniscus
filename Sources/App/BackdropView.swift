@@ -26,9 +26,10 @@ struct BackdropView: View {
 
     var body: some View {
         let theme = model.state.theme
+        let _ = Draws.count("backdrop")
         ZStack(alignment: .topLeading) {
             ForEach(model.state.shapes) { shape in
-                piece(shape.role, theme)
+                piece(shape, theme).solidAtOnce(shape.solid)
                     .frame(width: shape.rect.width, height: shape.rect.height)
                     .offset(x: shape.rect.minX, y: shape.rect.minY)
                     .transition(.opacity)
@@ -45,11 +46,12 @@ struct BackdropView: View {
         .animation(Motion.spring, value: model.state)
     }
 
-    @ViewBuilder private func piece(_ role: BarShape.Role, _ theme: Theme) -> some View {
-        switch role {
+    @ViewBuilder private func piece(_ shape: BarShape, _ theme: Theme) -> some View {
+        let theme = shape.solid ? theme.solid : theme
+        switch shape.role {
         case .bar: Color(theme.barFill ?? RGBA(0, alpha: 0))
-        case .menus: Island(theme: theme, fill: theme.menusFill)
-        case .items: Island(theme: theme, fill: theme.itemsFill)
+        case .menus: Island(theme: theme, fill: theme.menusFill, sides: shape.sides)
+        case .items: Island(theme: theme, fill: theme.itemsFill, sides: shape.sides)
         }
     }
 }

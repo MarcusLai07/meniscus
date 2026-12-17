@@ -311,7 +311,7 @@ struct SignInView: View {
         .disabled(model.signIn?.copying == true)
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(theme.panelFill))
+        .background(PlayerBack(theme: theme))
     }
 
     private func row(_ title: String, _ symbol: String, _ action: MusicAction) -> some View {

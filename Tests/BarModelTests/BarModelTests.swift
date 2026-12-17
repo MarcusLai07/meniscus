@@ -994,6 +994,91 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Set(Theme.all.map(\.id)).count == Theme.all.count)
     }
 
+    @Test func todaysStylesShareOneKit() {
+        #expect(BarStyle.allCases.filter { $0 != .liquid }.allSatisfy { $0.kit == .standard })
+        #expect(Theme(.named("nord"), style: .neon).kit == .standard)
+    }
+
+    @Test func textReadsOnLiquid() {
+        let own = ([0x0000FF, 0x8000FF, 0x006400, 0xFF5CAA, 0x808080] as [UInt32]).map { Look(palette: "custom", style: .liquid, accent: RGBA($0)).theme }
+        for theme in Palette.all.map({ Theme($0, style: .liquid) }) + own {
+            for colour in theme.liquid { #expect(theme.onLiquid.contrast(with: colour) >= 4.5, "\(theme.name)") }
+        }
+        // A palette whose text reads already keeps its own glow.
+        #expect(Theme(.named("ocean"), style: .liquid).liquid == Palette.named("ocean").glow)
+    }
+
+    /// Once, the first time a version that has it runs: the main design, in the colours there were.
+    @Test func theSwitchToLiquidKeepsTheColoursAndHappensOnce() {
+        func meet(_ palette: String?, _ style: String?, _ met: Bool = false) -> Look.Met? { Look.meeting(palette: palette, style: style, met: met) }
+        #expect(meet("ocean", "neon") == .init(palette: "ocean", style: .liquid))
+        #expect(meet("custom", nil) == .init(palette: "custom", style: .liquid))
+        // A style without colours was Classic's.
+        #expect(meet(nil, "flat") == .init(palette: "classic", style: .liquid))
+        // A first start has the app's own colours.
+        #expect(meet(nil, nil) == .init(palette: "meniscus", style: .liquid))
+        // Who goes back to Neon stays there, through every later version.
+        #expect(meet("ocean", "neon", true) == nil && meet(nil, nil, true) == nil)
+    }
+
+    /// An event's row fills with its calendar's colour, and the week with liquid, under words in the theme's own text.
+    @Test func textReadsOnWhatFillsUp() {
+        let calendars = ([0xFF3B30, 0xFF9500, 0xFFCC00, 0x34C759, 0x007AFF, 0xAF52DE, 0xA2845E, 0xFFFFFF, 0x000000] as [UInt32]).map { RGBA($0) }
+        let own = ([0x0000FF, 0x006400, 0xFF5CAA, 0x808080] as [UInt32]).map { Look(palette: "custom", style: .liquid, accent: RGBA($0)).theme }
+        for theme in Palette.all.map({ Theme($0, style: .liquid) }) + own {
+            for (colours, under, most) in calendars.map({ ([$0], Theme.trayTint, 0.3) }) + [(theme.liquid, Theme.vesselTint, 0.34), (theme.liquid, 0, 0.42)] {
+                reads(theme, theme.wash(colours, under: under, most: most), under, most)
+            }
+        }
+        // As strong as it may be where there is room for it, and in its own colour.
+        #expect(Theme(.named("meniscus"), style: .liquid).wash([RGBA(0x007AFF)], under: Theme.trayTint, most: 0.3) == [RGBA(0x007AFF, alpha: 0.3)])
+    }
+
+    @Test func theDayIsSeenOnAnyBackgroundOfOnesOwn() {
+        for base in Self.grid {
+            let theme = Look(palette: "custom", style: .liquid, base: base, accent: RGBA(0xFF5CAA)).theme
+            reads(theme, theme.wash(theme.liquid, under: 0, most: 0.42), 0, 0.42)
+        }
+    }
+
+    @Test func textReadsAllAlongTheLiquid() {
+        for theme in Palette.all.map({ Theme($0, style: .liquid) }) + Self.grid.map({ Look(palette: "custom", style: .liquid, accent: $0).theme }) {
+            for colour in along(theme.liquid) { #expect(theme.onLiquid.contrast(with: colour) >= 4.5, "\(theme.name) \(theme.accent.hex)") }
+        }
+    }
+
+    /// 216 colours, from black to white.
+    private static let grid: [RGBA] = stride(from: UInt32(0), through: 255, by: 51).flatMap { red in
+        stride(from: UInt32(0), through: 255, by: 51).flatMap { green in stride(from: UInt32(0), through: 255, by: 51).map { RGBA(red << 16 | green << 8 | $0) } }
+    }
+
+    /// A gradient of these, from one end to the other.
+    private func along(_ colours: [RGBA]) -> [RGBA] {
+        colours + zip(colours, colours.dropFirst()).flatMap { one, next in stride(from: 0.03, to: 1, by: 0.03).map { one.mixed(with: next, $0) } }
+    }
+
+    /// Text reads on this wash, as well as it does beside it where that is less than it should, and the wash can be seen.
+    private func reads(_ theme: Theme, _ wash: [RGBA], _ under: Double, _ most: Double) {
+        let below = theme.panelFill.mixed(with: theme.text, under), least = min(4.5, theme.text.contrast(with: below)), name = "\(theme.name) \(theme.panelFill.hex)"
+        for colour in along(wash) {
+            #expect((0.08 ... most).contains(colour.alpha), "\(name): \(colour.alpha)")
+            #expect(theme.text.contrast(with: below.mixed(with: colour.faded(1), colour.alpha)) >= least, "\(name)")
+        }
+    }
+
+    @Test func liquidLeavesTheDesktopBetweenItsPieces() {
+        let theme = Theme(.named("ocean"), style: .liquid, opacity: 0.4)
+        #expect(theme.barFill == nil && theme.pillFill == Palette.named("ocean").base && theme.kit == .liquid)
+        #expect(theme.inset == 3 && theme.padding == 6 && theme.gap == 4)
+    }
+
+    @Test func aLookToTryIsReadFromText() {
+        let mine = Look(palette: "ocean", style: .neon, opacity: 0.4)
+        #expect(Look.trial("liquid", over: mine) == Look(palette: "ocean", style: .liquid, opacity: 0.4))
+        #expect(Look.trial("liquid/nord/1", over: mine) == Look(palette: "nord", style: .liquid, opacity: 1))
+        #expect(Look.trial("wobbly", over: mine) == nil && Look.trial("liquid/nope", over: mine) == nil)
+    }
+
     @Test func textOnTheAccentReads() {
         #expect(Theme.classic.onAccent == RGBA(0xFFFFFF))
         #expect(Theme.named("rose").onAccent == RGBA(0x000000))

@@ -109,6 +109,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let index = CommandLine.arguments.firstIndex(of: "--pictures") { return savePictures(to: CommandLine.arguments.dropFirst(index + 1).first) }
         if CommandLine.arguments.contains("--lights") { return printLights() }
 
+        // Before anything reads the look or the clock's face.
+        defaults.meetLiquid()
         surface = Surface(theme: defaults.theme, clock: clock)
         surface.menus = appMenusShown
         surface.wishes = wishes
@@ -256,7 +258,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func followTimeline() {
-        if timeline.model.theme != surface.theme { timeline.model.theme = surface.theme }
+        timeline.theme = surface.theme
         timeline.display = defaults.string(forKey: "timelineDisplay")
         timeline.edge = timelineEdge
     }
@@ -341,7 +343,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     let tiles = DesktopsWatch.tiles(desktops, on: d.id)
                     let strip = Arrange.place(widgets: [DesktopStrip.widths(tiles)], in: free, snapshot: snapshot, theme: theme)[0]
                     print("  workspaces (\(tiles.count) desktops, \(DesktopStrip.widths(tiles).map { Int($0) }) pt) \(strip.map(short) ?? "nowhere: waits")")
-                    let sizes = MusicPillView.widths(String(repeating: "Title ", count: 10))
+                    let sizes = MusicPillView.widths(String(repeating: "Title ", count: 10), theme)
                     let music = Arrange.place(widgets: [sizes], in: free, snapshot: snapshot, theme: theme)[0]
                     print("  music pill (long title, \(sizes.map { Int($0) }) pt) \(music.map(short) ?? "nowhere: waits")")
                 } else {

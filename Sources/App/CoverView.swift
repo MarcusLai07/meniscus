@@ -48,6 +48,7 @@ struct CoverState: Equatable {
     var button: CGRect?
     /// What the logo and the titles are drawn on; nil on plain bar.
     var island: CGRect?
+    var sides: Sides?
     var highlight: CoverHighlight?
     /// For the right-click menu's checkmark.
     var menus = AppMenus.first
@@ -70,19 +71,20 @@ struct CoverView: View {
 
     var body: some View {
         let state = model.state, theme = state.theme
+        let _ = Draws.count("menus")
         GeometryReader { proxy in
             let size = proxy.size
             ZStack(alignment: .topLeading) {
                 stretch(state, size)
                 if let island = state.island {
-                    if stretches(state) { Island(theme: theme, fill: theme.menusFill).at(island) } else { Lid(theme: theme, fill: theme.menusFill).at(island) }
+                    if stretches(state) { Island(theme: theme, fill: theme.menusFill, sides: state.sides).at(island) } else { Lid(theme: theme, fill: theme.menusFill, sides: state.sides).at(island) }
                 }
                 title(0, at: logo(state)) {
                     AppleLogo(theme: theme).legible(theme).accessibilityLabel("Apple menu")
                 }
                 ForEach(Array(state.titles.enumerated()), id: \.offset) { index, entry in
                     title(index + 1, at: row(entry.span.lowerBound, entry.span.upperBound, state)) {
-                        Text(entry.name).font(.system(size: 13, weight: index == 0 ? .bold : .regular)).lineLimit(1).fixedSize()
+                        Text(entry.name).font(theme.font(13, index == 0 ? .bold : .regular)).lineLimit(1).fixedSize()
                             .foregroundStyle(Color(theme.text)).legible(theme)
                     }
                 }
@@ -90,14 +92,14 @@ struct CoverView: View {
                 if let highlight = state.highlight {
                     Group {
                         if let title = highlight.title {
-                            Text(title).font(.system(size: 13, weight: highlight.bold ? .bold : .regular)).lineLimit(1)
+                            Text(title).font(theme.font(13, highlight.bold ? .bold : .regular)).lineLimit(1)
                         } else {
                             Image(systemName: "apple.logo").font(.system(size: 15, weight: .medium))
                         }
                     }
-                    .foregroundStyle(Color(theme.onAccent))
+                    .foregroundStyle(Color(TitleLight.ink(theme)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(theme.accent)))
+                    .background(TitleLight(theme: theme))
                     .at(highlight.title == nil ? logo(state) : highlight.rect)
                     .allowsHitTesting(false)
                 }

@@ -6,7 +6,7 @@ import BarModel
 import SwiftUI
 
 enum ClockFace: String, CaseIterable, Identifiable {
-    case neon, classic, minimal, orbit, flip, retro
+    case liquid, neon, classic, minimal, orbit, flip, retro
 
     var id: String { rawValue }
     var name: String { rawValue.capitalized }
@@ -16,13 +16,15 @@ enum ClockFace: String, CaseIterable, Identifiable {
 struct ClockRow: View {
     var theme: Theme
     var face: ClockFace
+    @Environment(\.moment) private var moment
 
     var body: some View {
-        // Once a second: a hand that glides took a fifth of a processor core.
-        TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 1)) { context in
+        // Once a second: a hand that glides took a fifth of a processor core. Liquid lies still for a minute.
+        TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: face == .liquid ? 60 : 1)) { context in
+            let now = moment ?? context.date
             HStack(spacing: 16) {
-                AnalogClock(theme: theme, face: face, date: context.date).frame(width: 108, height: 108).accessibilityHidden(true)
-                DigitalClock(theme: theme, face: face, date: context.date)
+                AnalogClock(theme: theme, face: face, date: now).frame(width: 108, height: 108).accessibilityHidden(true)
+                DigitalClock(theme: theme, face: face, date: now)
             }
             .frame(maxWidth: .infinity)
         }
@@ -43,7 +45,7 @@ struct DigitalClock: View {
                 figures(words.figures.string(from: date).trimmingCharacters(in: .whitespaces))
                 VStack(alignment: .leading, spacing: 0) {
                     if words.halves { Text(words.half.string(from: date)).font(.system(size: 10, weight: .bold)) }
-                    if face != .minimal {
+                    if face != .minimal, face != .liquid {
                         Text(String(format: "%02d", seconds)).font(.system(size: 14, weight: .medium, design: face == .retro ? .monospaced : .rounded).monospacedDigit())
                             .contentTransition(.numericText(value: Double(seconds)))
                     }
@@ -51,8 +53,8 @@ struct DigitalClock: View {
                 .foregroundStyle(Color(theme.secondaryText))
             }
             .lineLimit(1)
-            Text(date.formatted(.dateTime.weekday(.wide))).font(.system(size: 13, weight: .semibold, design: design))
-            Text(date.formatted(.dateTime.day().month(.wide))).font(.system(size: 12, design: design)).foregroundStyle(Color(theme.secondaryText))
+            Text(date.formatted(.dateTime.weekday(.wide))).font(.system(size: face == .liquid ? 17 : 13, weight: face == .liquid ? .heavy : .semibold, design: design))
+            Text(date.formatted(.dateTime.day().month(.wide))).font(.system(size: face == .liquid ? 13.5 : 12, weight: face == .liquid ? .semibold : .regular, design: design)).foregroundStyle(Color(theme.secondaryText))
         }
         .animation(Motion.isReduced ? nil : .easeOut(duration: 0.2), value: seconds)
         .fixedSize()
@@ -62,12 +64,15 @@ struct DigitalClock: View {
         switch face {
         case .classic: .serif
         case .retro: .monospaced
+        case .liquid: .rounded
         default: .default
         }
     }
 
     @ViewBuilder private func figures(_ text: String) -> some View {
         switch face {
+        case .liquid:
+            Text(text).font(.system(size: ClockWords.now.halves ? 46 : 54, weight: .heavy, design: .rounded).monospacedDigit()).tracking(-1.5)
         case .neon, .orbit:
             Text(text).font(.system(size: 38, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(Neon.sweep(theme))
@@ -161,11 +166,12 @@ struct AnalogClock: View {
         let parts = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
         let second = Double(parts.second ?? 0) / 60
         let minute = (Double(parts.minute ?? 0) + second) / 60
-        let hour = (Double((parts.hour ?? 0) % 12) + minute) / 12
+        let hour = (Double((parts.hour ?? 0) % 12) + minute) / 12, day = (Double(parts.hour ?? 0) + minute) / 24
         Canvas { context, size in
             var dial = Dial(context: context, theme: theme, middle: CGPoint(x: size.width / 2, y: size.height / 2),
-                            radius: min(size.width, size.height) / 2 * 0.87, hour: hour, minute: minute, second: second)
+                            radius: min(size.width, size.height) / 2 * 0.87, hour: hour, minute: minute, second: second, day: day)
             switch face {
+            case .liquid: dial.liquid()
             case .neon: dial.neon()
             case .classic: dial.classic()
             case .minimal: dial.minimal()
@@ -184,6 +190,8 @@ private struct Dial {
     var middle: CGPoint
     var radius: CGFloat
     var hour: Double, minute: Double, second: Double
+    /// How much of the day is gone.
+    var day: Double
 
     /// Sizes below are for a dial 94 points wide.
     private var unit: CGFloat { radius / 47 }
@@ -234,6 +242,28 @@ private struct Dial {
     private var sweep: GraphicsContext.Shading { .conicGradient(Gradient(colors: glow + [glow[0]]), center: middle, angle: .degrees(-90)) }
 
     // MARK: The faces
+
+    /// A vessel that is as full as the day is gone. No second hand: it lies still.
+    mutating func liquid() {
+        radius /= 0.87
+        let rim = circle(middle, radius), box = CGRect(x: middle.x - radius, y: middle.y - radius, width: 2 * radius, height: 2 * radius)
+        let surface = Level(level: day, climb: 6 * unit).path(in: box), all = context
+        func marks(_ color: Color) {
+            ticks(12, from: 6, to: 9, 1.8, color.opacity(0.5), skipping: 3)
+            ticks(4, from: 6, to: 11, 1.8, color.opacity(0.9))
+            hand(hour, 0.45, 5.2, color)
+            hand(minute, 0.67, 4, color)
+            dot(middle, 4, color)
+        }
+        context.fill(rim, with: .color(faint))
+        marks(text)
+        context.clip(to: rim)
+        context.clip(to: surface)
+        context.fill(rim, with: .linearGradient(Gradient(colors: theme.liquid.map { Color($0) }), startPoint: CGPoint(x: box.minX, y: 0), endPoint: CGPoint(x: box.maxX, y: 0)))
+        marks(Color(theme.onLiquid))
+        context = all
+        context.stroke(circle(middle, radius - 0.5), with: .color(text.opacity(0.2)), lineWidth: 1)
+    }
 
     /// A ring that fills as the minute passes.
     mutating func neon() {

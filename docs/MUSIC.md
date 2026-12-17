@@ -107,7 +107,7 @@ they may still be another app's.
 Decided 2026-12-15: both, and the person picks one in Settings or from a right-click.
 
 - **Desktop card.** On the desktop above its icons. Drag it anywhere; it unfolds in place, as an
-  ordinary window until it is folded again.
+  ordinary window until it is folded again. Its size goes with the style: Liquid's is wider, with a larger cover.
 - **Menu bar pill.** In the first free gap on each display's bar, after the microphone and camera lights.
   It shows the title where that fits, else the cover and Play, and waits when there is no room. The
   player opens below it, goes along when the pill makes way, and closes on a click elsewhere. On a
