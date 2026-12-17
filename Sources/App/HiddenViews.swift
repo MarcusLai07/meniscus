@@ -17,6 +17,7 @@ struct HiddenCoverState: Equatable {
     var menus = AppMenus.first
     /// The arrow, and the pieces that reach into the cover, in its own coordinates.
     var handle: CGRect = .zero
+    var haze: [Haze]?
     var pieces: [BarShape] = []
 }
 
@@ -44,11 +45,11 @@ struct HiddenCoverView: View {
                     // Soft where it meets bare bar, not where a piece carries on. It ends under the arrow's
                     // piece: nearer to the icons that show, it would take on the dark behind them.
                     let end = theme.opaqueBar || theme.isClear ? nil : state.pieces.map(\.rect.minX).filter { $0 > 0 }.max().map { $0 + min(theme.radius, 14) }
-                    Stretch(theme: theme, fades: state.pieces.contains { $0.rect.minX < 0 } ? [] : .leading)
+                    Stretch(theme: theme, fades: state.pieces.contains { $0.rect.minX < 0 } ? [] : .leading, haze: state.haze)
                         .frame(width: min(end ?? proxy.size.width, proxy.size.width))
                     // The backdrop's pieces lie under the real icons, so the parts of them that reach in
                     // here are drawn again, at the same place.
-                    ForEach(Array(state.pieces.enumerated()), id: \.offset) { _, piece in Island(theme: piece.solid ? theme.solid : theme, fill: theme.itemsFill, sides: piece.sides).solidAtOnce(piece.solid).at(piece.rect) }
+                    ForEach(Array(state.pieces.enumerated()), id: \.offset) { _, piece in Island(theme: piece.solid ? theme.solid : theme, fill: theme.itemsFill, sides: piece.sides).at(piece.rect) }
                     Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Color(state.open ? theme.accent : theme.isClear ? theme.text : theme.secondaryText)).legible(theme)
                         .opacity(state.handle.width == 0 ? 0 : state.dimmed ? 0.55 : 1)
@@ -63,7 +64,8 @@ struct HiddenCoverView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        // Not the plain style: that fades a button while it is pressed, and the icons showed through (seen live 2026-12-17).
+        .buttonStyle(StillButtonStyle())
         .accessibilityLabel("Hidden icons")
         .accessibilityValue(state.open ? "open" : "closed")
         .contextMenu { BarMenu(theme: theme, menus: state.menus, act: { model.act($0) }) }

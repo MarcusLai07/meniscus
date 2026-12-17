@@ -95,8 +95,10 @@ final class PourModel: ObservableObject {
     /// How far it has come, and how far it has let go of the bar.
     @Published var by: CGFloat = 0
     @Published var loose: CGFloat = 0
+    /// From as see-through as the piece it comes out of, 0, to not at all, 1. Both go there together, so there is no line between them.
+    @Published var solid: Double
 
-    init(_ pour: Pour, _ content: AnyView) { (self.pour, self.content) = (pour, content) }
+    init(_ pour: Pour, _ content: AnyView, solid: Double = 1) { (self.pour, self.content, self.solid) = (pour, content, solid) }
 }
 
 /// A panel and the neck it hangs on.
@@ -107,7 +109,7 @@ struct PouredPanel: View {
     var body: some View {
         let shape = Poured(pour: model.pour, by: model.by, loose: model.loose), into = model.pour.into
         ZStack(alignment: .topLeading) {
-            shape.fill(Color(theme.panelFill))
+            shape.fill(Color(theme.panelFill)).opacity(theme.opacity + (1 - theme.opacity) * model.solid)
             if let line = theme.edge.first { Poured(pour: model.pour, by: model.by, loose: model.loose, line: true).stroke(Color(line), lineWidth: 2).clipShape(shape) }
             model.content.environment(\.isPoured, true).frame(width: into.width, height: into.height).offset(x: into.minX, y: into.minY)
                 .modifier(Arriving(by: model.by)).clipShape(shape)
@@ -180,6 +182,7 @@ struct LiquidBattery: View {
     /// For a picture: how long the bubbles have been rising.
     var still: Double?
     @State private var rising: Date?
+    @Environment(\.isStandIn) private var isStandIn
 
     var body: some View {
         let level = Level(level: Double(sample?.percent ?? 0) / 100), colours = colours
@@ -190,7 +193,7 @@ struct LiquidBattery: View {
                 ZStack {
                     LinearGradient(colors: colours.liquid, startPoint: .leading, endPoint: .trailing)
                     number.foregroundStyle(colours.ink)
-                    if let still { Bubbles(time: still) } else if let rising {
+                    if let still { Bubbles(time: still) } else if let rising, !isStandIn {
                         TimelineView(.animation(minimumInterval: 1 / 30)) { context in Bubbles(time: context.date.timeIntervalSince(rising)) }
                     }
                 }

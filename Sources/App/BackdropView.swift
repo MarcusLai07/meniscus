@@ -29,7 +29,7 @@ struct BackdropView: View {
         let _ = Draws.count("backdrop")
         ZStack(alignment: .topLeading) {
             ForEach(model.state.shapes) { shape in
-                piece(shape, theme).solidAtOnce(shape.solid)
+                piece(shape, theme)
                     .frame(width: shape.rect.width, height: shape.rect.height)
                     .offset(x: shape.rect.minX, y: shape.rect.minY)
                     .transition(.opacity)

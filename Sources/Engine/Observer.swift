@@ -1,7 +1,7 @@
 // Reads the bar from Accessibility, off the main thread (docs/ENGINE.md 4.1).
 //
-// Items send no move events (research 002), so the observer re-reads: known frames every
-// 2 s and on signals (app switches, Space changes, clicks on a bar), and a full scan every 10 s and
+// Items send no move events (research 002), so the observer re-reads: the first icon's place four times a second, known
+// frames when that moved, every 2 s and on signals (app switches, Space changes, clicks on a bar), and a full scan every 10 s and
 // after apps launch or quit. One read describes the display with focus; Layout infers the
 // others. Each read also takes the front app's menu titles (MenuReader), one call a title.
 
@@ -91,6 +91,8 @@ public final class Observer {
     private var owedFull = false
     private var delayed: DispatchWorkItem?
     private var delayedFull = false
+    /// When the icon furthest left was last seen somewhere else.
+    private var followed: TimeInterval = 0
     private var timers: [Timer] = []
     private var tokens: [NSObjectProtocol] = []
     private var mouseMonitor: Any?
@@ -153,6 +155,7 @@ public final class Observer {
             }
         }
         every(2) { $0.refresh() }
+        every(0.25) { $0.glance() }
         every(10) { $0.run(full: true, all: true) }
         update(displays: displays)
     }
@@ -190,6 +193,26 @@ public final class Observer {
         }
         delayed = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Icons line up from the right, so the one furthest left moves with every one that comes, goes or changes its width, and what
+    /// it left stood uncovered for up to 2 s (seen live 2026-12-17). Asking for that one alone takes half a millisecond. Once a
+    /// second is enough for an icon whose width never rests.
+    private func glance() {
+        guard !paused, inFlight == 0, Self.uptime - followed > 1, CGDisplayIsAsleep(CGMainDisplayID()) == 0 else { return }
+        queue.async {
+            // Not one that macOS keeps off the bar, or whose app doesn't answer: they never move.
+            let onBar = self.known.filter { known in
+                let frame = known.found.raw.frame
+                return self.lost[known.found.raw.pid] == nil && self.displays.contains { $0.barRect.contains(CGPoint(x: frame.midX, y: frame.midY)) }
+            }
+            guard let first = onBar.min(by: { $0.found.raw.frame.minX < $1.found.raw.frame.minX }),
+                  let frame = axFrame(first.found.element), abs(frame.minX - first.found.raw.frame.minX) > 0.5 else { return }
+            DispatchQueue.main.async {
+                self.followed = Self.uptime
+                self.refresh()
+            }
+        }
     }
 
     /// Which displays show their bar now. A bar that appears brings its items back.

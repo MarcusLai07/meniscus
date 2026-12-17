@@ -10,7 +10,8 @@ back afterwards and checked.
 - A switch between desktops takes about 0.9 s. For all of it the Window Server's bar windows
   slide sideways: one per Space, 1984 pt apart on a 1920 pt display, none at the display's own
   left edge until the slide lands. The other display's bar doesn't move.
-- The system carries our windows along, and draws them on the arriving Space too. Moving or
+- The system carries our windows along, and draws them on the arriving Space too (not with every way of
+  switching: [024](024-a-see-through-bar-on-film.md) C). Moving or
   resizing one during the slide ties it to one Space, and it is missing from the other until
   the slide lands.
 - The app that comes to the front is announced when the slide lands (Control-arrow), or before

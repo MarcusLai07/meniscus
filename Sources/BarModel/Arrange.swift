@@ -58,6 +58,9 @@ public struct HiddenRun: Hashable, Sendable {
         self.quiet = quiet
     }
 
+    /// Its icons, where they shine through its glass. Most are drawn a little smaller than their place, and lines more than solid.
+    public var haze: [Haze] { ([more].compactMap { $0 } + items).map { Haze($0.frame.minX ... $0.frame.maxX, room: 8, share: 0.09) } }
+
     /// The arrow that opens the reveal bar, at the end next to the items that show.
     public var handle: CGRect {
         if quiet { return CGRect(x: rect.maxX, y: rect.minY, width: 0, height: rect.height) }

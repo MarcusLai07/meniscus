@@ -5,4 +5,6 @@ import SwiftUI
 extension EnvironmentValues {
     /// Shown instead of the present; nil but in pictures.
     @Entry var moment: Date?
+    /// On a desktop that isn't showing, where nothing has to move.
+    @Entry var isStandIn = false
 }

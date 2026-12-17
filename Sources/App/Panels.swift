@@ -77,15 +77,16 @@ final class DropPanel {
         dismissal.watch(tile) { [weak self] in self?.close() }
     }
 
-    /// Lets it run down out of a piece of the bar, behind the window that piece is in.
-    func pour(_ kind: PanelKind, owner: UInt32, _ pour: Pour, from source: BarPieces.ID?, behind piece: NSWindow, theme: Theme, content: AnyView) {
+    /// Lets it run down out of a piece of the bar, behind the window that piece is in. `solid`: that piece isn't see-through any
+    /// more, as another panel still hangs from it.
+    func pour(_ kind: PanelKind, owner: UInt32, _ pour: Pour, from source: BarPieces.ID?, solid: Bool, behind piece: NSWindow, theme: Theme, content: AnyView) {
         let window = pour.window, local = pour.offsetBy(dx: -window.minX, dy: -window.minY)
         if self.kind == kind, self.owner == owner, let liquid {
             (liquid.pour, liquid.content, self.source) = (local, content, source)
             return tile.move(to: window, animated: false)
         }
         runBack()
-        let liquid = PourModel(local, content)
+        let liquid = PourModel(local, content, solid: solid || Motion.isReduced ? 1 : 0)
         (self.liquid, self.source) = (liquid, source)
         self.kind = kind
         self.owner = owner
@@ -99,7 +100,7 @@ final class DropPanel {
         } else {
             // Once it has been drawn as it starts.
             DispatchQueue.main.async { [weak self] in
-                if self?.liquid === liquid { withAnimation(Motion.spring) { liquid.by = 1 } }
+                if self?.liquid === liquid { withAnimation(Motion.spring) { (liquid.by, liquid.solid) = (1, 1) } }
             }
         }
         if piece.isVisible { tile.show(under: piece) } else { tile.show() }

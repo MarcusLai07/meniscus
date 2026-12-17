@@ -144,7 +144,9 @@ struct BarSnapshot { var time: Date; var display: DisplayInfo; var focused: Bool
   change, `AXCreated` or `AXUIElementDestroyed` on an app or its extras bar, app launch
   and quit. A click anywhere else than on a bar or on another display reads nothing.
 - **Timers:** re-read known frames (8.5 ms) every 2 s, because items give no move
-  events, and not while no bar shows. A full scan (about 18 ms) runs every 10 s and after app
+  events, and not while no bar shows. Four times a second only the icon furthest left is asked where it is (0.5 ms): icons line up
+  from the right, so it moves with every one that comes, goes or changes its width, and then all are read at once. Before
+  (until 2026-12-17) a hidden icon that shifted stood beside its cover for up to 2 s. A full scan (about 18 ms) runs every 10 s and after app
   launches. Both run off the main thread with a short timeout per app, because one pass in 15
   took a second (005 E). Which apps can have items is asked once per app and remembered
   (`Kept`): asking for all of them took 15 ms each time ([research/019](../research/019-what-the-app-asks-too-often.md)).
@@ -200,7 +202,10 @@ something trustworthy, the real item shows.
 
 **See-through** ([research/017](../research/017-see-through-bar.md)): the look's opacity, 0 to 1, goes for every piece. A cover
 must still hide what is under it, so it has macOS's glass behind its colour, with what the glass does to colours taken back
-([research/020](../research/020-glass-on-any-wallpaper.md)), and the backdrop has a hole of the cover's size. When
+([research/020](../research/020-glass-on-any-wallpaper.md)), and the backdrop has a hole of the cover's size. The white of the
+words and icons under it is taken back only where they are (`Haze`, worked out with the cover), or bare bar under the same cover
+would come out too dark ([research/024](../research/024-a-see-through-bar-on-film.md) A). The five older styles still take it back all
+along the cover, as they draw exactly what they did ([THEMES](THEMES.md)). When
 an ordinary window is behind the bar, macOS fills its own bar, which hides the backdrop; then nothing is drawn behind the real items,
 so the arrow beside them doesn't look cut off.
 
@@ -215,6 +220,15 @@ Surface also owns three housekeeping rules from the experiments:
 - **Re-place on `NSWindow.didChangeScreenNotification`.** Every Space change moves all
   our tiles; putting each back from its own notification holds, and comes ~0.5 s sooner
   than `activeSpaceDidChange` (005 D).
+- **A stand-in on every other desktop.** Our tiles are on all desktops, and macOS takes those away with the one that slides out, so
+  the next one came in with macOS's own bar for a quarter of a second ([research/024](../research/024-a-see-through-bar-on-film.md) C).
+  So each desktop that has shown gets two windows that stay on it (`StandIn`), one under the real items and one over them, with the same
+  views on the same models. They show only while their desktop doesn't; where the bar itself is, they're clear and empty. `Landing`
+  decides, at every layout and when macOS says that another desktop shows. Which one is here it has from the window list
+  (`WindowWatch.places`), which is right at the landing: `isOnActiveSpace` turns 50 ms later, and the bar was drawn twice until
+  something else changed. The one here is cleared and sent to the screen before the others are drawn. A desktop that hasn't shown since the app started has none
+  yet, so its first slide is still bare. Where the bar comes and goes by itself (over a full-screen app, or with auto-hide on) none is
+  made, or it would lie on the app. Nothing of theirs shows in Mission Control, and nothing in them ticks.
 - **Hide during Mission Control.** Our tiles otherwise float over the Spaces strip (005 G).
 - **Split at the notch.** Windows can be placed across it, but the middle is invisible
   (005 F).
@@ -256,8 +270,8 @@ declares for itself (`ical://ekevent/…`), which needs no permission.
 
 **A panel that pours** ([THEMES](THEMES.md), [research/021](../research/021-liquid-joins.md)): in Liquid the clock's and the battery's panel and
 the hidden icons run down out of the bar. The outline for every moment of it is worked out in `Pour`. All of it is drawn in the
-panel's own window, which reaches up to the bar's top behind the pill. What it hangs from isn't see-through until the liquid is back; its glass stays under it, or what it covers would show through as that
-changes. The neck follows what it hangs from, for hidden icons the arrow that was clicked, and the window grows with it.
+panel's own window, which reaches up to the bar's top behind the pill. What it hangs from turns solid with it as it runs out, and see-through again once it is back, both with the app's own movement; its glass
+stays under it, or what it covers would show through as that changes. The neck follows what it hangs from, for hidden icons the arrow that was clicked, and the window grows with it.
 Each time it's a new window: macOS gives the clicks in a window's clear parts to what is under it, but only as long as nobody has ever set
 `ignoresMouseEvents` on that window, to either value (tried 2026-12-17). Opening a hidden icon sets it on all our windows for a moment, so
 after that a click in a clear part closes the panel instead.

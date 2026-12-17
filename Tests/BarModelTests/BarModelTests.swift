@@ -241,6 +241,45 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Arrange.menusEnd(bar, cover: cover, theme: .classic) == 265 + Theme.classic.padding)
     }
 
+    @Test func whereTheRealBarLandsItsStandInStepsAside() {
+        // On the desktop that shows, the bar itself is there; on the others its stand-in waits for the next slide.
+        #expect(Landing(here: [false, true, false]) == Landing(shows: [true, false, true], needsOne: false))
+        // A desktop seen for the first time gets one.
+        #expect(Landing(here: []) == Landing(shows: [], needsOne: true))
+        #expect(Landing(here: [false, false]) == Landing(shows: [true, true], needsOne: true))
+        // macOS puts the windows of a desktop that is removed on another, which has its own already.
+        #expect(Landing(here: [true, true, false]) == Landing(shows: [false, nil, true], needsOne: false))
+        // Where the bar comes and goes by itself, as over a full-screen app, none is made, and one that ended up there goes.
+        #expect(Landing(here: [false, false], stays: false) == Landing(shows: [true, true], needsOne: false))
+        #expect(Landing(here: [false, true], stays: false) == Landing(shows: [true, nil], needsOne: false))
+        // The window list knows at the landing. macOS says it 50 ms later, and the bar was drawn twice until then (seen live
+        // 2026-12-17). Only where the list has none of them here, what macOS says is waited for.
+        #expect(Landing(here: [false, true], said: [true, false]) == Landing(shows: [true, false], needsOne: false))
+        #expect(Landing(here: [false, false], said: [true, false]) == nil)
+        #expect(Landing(here: [false, false], said: [false, false]) == Landing(shows: [true, true], needsOne: true))
+    }
+
+    @Test func aCoverKnowsWhereWordsShineThroughIt() throws {
+        // The words start 10.5 points into their titles; past the last of them there is nothing to take back, however far the
+        // cover goes on (seen live 2026-12-17: it did, and the cover was a dark slab).
+        let names = ["Apple", "Example", "File"], frames = [(10, 33), (43, 70), (112, 40)].map { CGRect(x: $0.0, y: 0, width: $0.1, height: 30) }
+        let ids = Identity.assign(externalBar, displays: displays)
+        let bars = Layout.snapshots(items: zip(ids, externalBar).map { (id: $0, raw: $1) }, menus: frames, names: names, displays: displays)
+        let bar = try #require(bars.first { $0.display.id == external.id })
+        let cover = try #require(Plan.menusCover(bar, theme: .classic, showing: 0, reach: 600))
+        #expect(cover.rect.maxX == 600)
+        #expect(cover.haze.map(\.span) == [20.5 ... 32.5, 53.5 ... 102.5, 122.5 ... 141.5])
+        // The logo and the app's bold name are whiter than a plain title.
+        #expect(cover.haze[0].share > cover.haze[1].share && cover.haze[1].share > cover.haze[2].share)
+        #expect(try #require(Plan.appleCover(bar, theme: .classic)).haze == [cover.haze[0]])
+        // macOS draws a bar without focus at 60% (research 009 A).
+        #expect(cover.haze[0].seen(focused: true) == cover.haze[0])
+        #expect(abs(cover.haze[0].seen(focused: false).share - 0.6 * cover.haze[0].share) < 0.001 && cover.haze[0].seen(focused: false).span == cover.haze[0].span)
+        // Titles whose names aren't known are one row of words.
+        let nameless = try #require(snapshots(externalBar, menus: testAppMenus).first { $0.display.id == external.id })
+        #expect(Plan.menusCover(nameless, theme: .classic)?.haze.map(\.span) == [20.5 ... 32.5, 53.5 ... 254.5])
+    }
+
     @Test func withoutABarFillTheCoverIsAsLongAsTheTitles() throws {
         let bars = snapshots(externalBar, menus: testAppMenus)
         let theme = Theme.classic
@@ -321,6 +360,14 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         let padding = Theme.nord.padding
         #expect(run.rect == CGRect(x: 2267 - padding, y: 0, width: 2335 - 2267 + padding, height: 30))
         #expect(run.handle.maxX == 2335 && run.handle.width == Plan.handleWidth)
+    }
+
+    @Test func everyIconUnderACoverShinesThroughInItsOwnPlace() throws {
+        let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956), barHeight: 33)
+        func item(_ key: String, _ x: CGFloat, _ width: CGFloat) -> Item { Item(id: ItemID(owner: key, key: "#0"), pid: 1, title: "", frame: CGRect(x: x, y: 0, width: width, height: 33), source: .read, kind: .thirdParty) }
+        let more = Item(id: ItemID(owner: "more", key: "#0"), pid: 1, title: "", frame: CGRect(x: 860, y: 0, width: 18, height: 33), source: .read, kind: .overflow(expanded: false))
+        let run = HiddenRun(items: [item("a", 900, 34), item("b", 940, 60), item("narrow", 1000, 12)], rect: CGRect(x: 854, y: 0, width: 160, height: display.barHeight), more: more)
+        #expect(run.haze.map(\.span) == [868 ... 870, 908 ... 926, 948 ... 992, 1005 ... 1007])
     }
 
     @Test func aCoverMeetsAShownNeighbourHalfwayThroughTheirOverlap() throws {
@@ -611,6 +658,9 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
                             displays: [wide, narrow])
         }
         #expect(place([(0, 0)]) == .home(dy: 0))
+        // The last step of a slide: the next bar is home, but the one before hasn't left, and ours with it.
+        #expect(Layout.slides(by: wide, bars: [(0, 0), (-1984, 0)].map { CGRect(x: $0.0, y: $0.1, width: 1920, height: 30) }, displays: [wide, narrow]))
+        #expect(!Layout.slides(by: wide, bars: [CGRect(x: 0, y: 0, width: 1920, height: 30)], displays: [wide, narrow]))
         #expect(place([(0, -12)]) == .home(dy: -12))
         #expect(place([(-2422, 0), (-438, 0), (1546, 0)]) == .passing)
         #expect(place([]) == .away)

@@ -18,9 +18,21 @@ final class Tile: NSPanel {
     /// How the piece in it lies there.
     private var seat = Seat(), below: CGFloat = 0
 
+    /// Makes what is in it once more, for a stand-in, which gives it its size.
+    private(set) var twin: (() -> NSView)?
+
+    func fill<Content: View>(_ content: @escaping () -> Content) {
+        contentView = HostingView(rootView: content())
+        twin = {
+            let view = HostingView(rootView: content().environment(\.isStandIn, true))
+            view.sizingOptions = []
+            return view
+        }
+    }
+
     /// `clickThrough`: nil for a window that takes the clicks only where something is drawn. macOS sees to that as long as it is
-    /// never told otherwise.
-    init(level: Int, clickThrough: Bool?) {
+    /// never told otherwise. `onOneDesktop`: it stays on the desktop it first shows on.
+    init(level: Int, clickThrough: Bool?, onOneDesktop: Bool = false) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         self.level = NSWindow.Level(rawValue: level)
         isOpaque = false
@@ -33,7 +45,8 @@ final class Tile: NSPanel {
         animationBehavior = .none
         // We are never the front app, and tooltips are off then.
         allowsToolTipsWhenApplicationIsInactive = true
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        collectionBehavior = [.stationary, .ignoresCycle, .fullScreenAuxiliary]
+        if !onOneDesktop { collectionBehavior.insert(.canJoinAllSpaces) }
         // Every Space change moves our windows; putting each back from its own screen
         // notification holds (research 005 D).
         NotificationCenter.default.addObserver(
@@ -106,19 +119,24 @@ final class Tile: NSPanel {
     /// Kept off screen while its bar is hidden, with its contents up to date, so it comes
     /// back drawn.
     var held = false {
-        didSet { if held { hide() } }
+        didSet { if held, isVisible { orderOut(nil) } }
     }
+    /// Whether it is on its bar, which may be hidden itself.
+    private(set) var isPlaced = false
 
     func show() {
+        isPlaced = true
         if !isVisible, !held { orderFrontRegardless() }
     }
 
     /// Right under another window of ours, which is there already.
     func show(under other: NSWindow) {
+        isPlaced = true
         if !isVisible, !held { order(.below, relativeTo: other.windowNumber) }
     }
 
     func hide() {
+        isPlaced = false
         if isVisible { orderOut(nil) }
     }
 }

@@ -11,6 +11,9 @@ struct Stretch: View {
     var theme: Theme
     /// The ends that meet bare bar, which fade instead of stopping at an edge.
     var fades: Edge.Set = []
+    /// The words and icons under it, in its own coordinates; nil for a row of them from one end to the other. Where there is
+    /// nothing, taking back their white would leave the bar too dark.
+    var haze: [Haze]?
 
     /// Within the room every title and icon keeps around itself, so nothing shows through it.
     private static let fade: CGFloat = 8
@@ -39,14 +42,15 @@ struct Stretch: View {
     private static let lift = 42.0 / 255, slope = 0.518, strength = 0.91
     /// How much of what comes through is the white of the titles or icons under it. A row of them leaves about this
     /// much, and the blur spreads it evenly.
-    private static let haze = 0.07, smoothing: CGFloat = 16
+    private static let row = 0.07, smoothing: CGFloat = 16
 
     @ViewBuilder private var clearing: some View {
         if #available(macOS 26.0, *) {
             // The colour is made as weak as the brightness, then both are raised. Contrast turns around the middle.
-            let gain = 1 / (Self.slope * (1 - Self.haze)), middle = (0.5 + Self.haze / (1 - Self.haze)) / gain
-            Frost().blur(radius: Self.smoothing, opaque: true)
+            let row = haze == nil ? Self.row : 0, gain = 1 / (Self.slope * (1 - row)), middle = (0.5 + row / (1 - row)) / gain
+            let glass = Frost().blur(radius: Self.smoothing, opaque: true)
                 .saturation(Self.slope / Self.strength).brightness(0.5 - Self.lift - middle).contrast(gain)
+            if let haze { glass.overlay { HazeTakenBack(haze: haze) }.compositingGroup() } else { glass }
         } else {
             Frost()
         }
@@ -57,6 +61,32 @@ struct Stretch: View {
             LinearGradient(colors: edge == .leading ? [.clear, .black] : [.black, .clear], startPoint: .leading, endPoint: .trailing)
                 .frame(width: Self.fade)
         }
+    }
+}
+
+/// Takes white back out of what is under it. Burning a colour with a grey of 1 - a undoes a share a of white exactly, and laid on
+/// more weakly it undoes less.
+private struct HazeTakenBack: View {
+    var haze: [Haze]
+    private static let most = 0.3
+    /// The glass spreads what is under it this far, and `Stretch` some more.
+    private static let spread: CGFloat = 20
+
+    var body: some View {
+        Color(white: 1 - Self.most).mask {
+            GeometryReader { proxy in
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(haze.enumerated()), id: \.offset) { _, part in
+                        Rectangle().fill(.black.opacity(min(part.share / Self.most, 1)))
+                            .frame(width: part.span.upperBound - part.span.lowerBound).offset(x: part.span.lowerBound)
+                    }
+                }
+                // Higher than the bar, so that it spreads only sideways.
+                .frame(width: proxy.size.width, height: proxy.size.height + 8 * Self.spread, alignment: .topLeading)
+                .blur(radius: Self.spread).offset(y: -4 * Self.spread)
+            }
+        }
+        .blendMode(.colorBurn)
     }
 }
 

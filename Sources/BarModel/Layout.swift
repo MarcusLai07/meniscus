@@ -229,10 +229,15 @@ public enum Layout {
 
     public static func barPlace(of display: CGRect, bars: [CGRect], displays: [CGRect]) -> BarPlace {
         if let bar = bars.first(where: { sits($0, on: display) }) { return .home(dy: bar.minY - display.minY) }
-        let passing = bars.contains { bar in
+        return slides(by: display, bars: bars, displays: displays) ? .passing : .away
+    }
+
+    /// Whether a bar as wide as this display's is on its way past it, with a desktop that slides. At the last step the next one
+    /// is home already.
+    public static func slides(by display: CGRect, bars: [CGRect], displays: [CGRect]) -> Bool {
+        bars.contains { bar in
             abs(bar.width - display.width) < 1 && abs(bar.minY - display.minY) < 1 && !displays.contains { sits(bar, on: $0) }
         }
-        return passing ? .passing : .away
     }
 
     /// True when one read caught two bars: Accessibility describes the bar with focus, and

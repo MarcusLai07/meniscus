@@ -40,6 +40,29 @@ public struct StatusRun: Hashable, Sendable {
     public func item(_ kind: Kind) -> Item? { items.first { $0.kind == kind } }
 }
 
+/// What is white under the glass of a cover: a title or an icon, as wide as what is drawn of it, and how much of the colour
+/// above it is its white, once the glass has spread it (research 024).
+public struct Haze: Hashable, Sendable {
+    public var span: ClosedRange<CGFloat>
+    public var share: Double
+
+    public init(span: ClosedRange<CGFloat>, share: Double) {
+        self.span = span
+        self.share = share
+    }
+
+    /// Of something that has `room` left and right of it, in a place of its own.
+    init(_ place: ClosedRange<CGFloat>, room: CGFloat, share: Double) {
+        let middle = (place.lowerBound + place.upperBound) / 2
+        self.init(span: min(place.lowerBound + room, middle - 1) ... max(place.upperBound - room, middle + 1), share: share)
+    }
+
+    /// On a bar without focus macOS draws everything fainter (research 009 A).
+    public func seen(focused: Bool) -> Haze { Haze(span: span, share: focused ? share : share * 0.6) }
+
+    public func offsetBy(_ dx: CGFloat) -> Haze { Haze(span: span.lowerBound + dx ... span.upperBound + dx, share: share) }
+}
+
 /// What is drawn over the left of the bar (4.7): the Apple logo, and with the app menus shortened, the
 /// titles that stay and the "⋯" button with the rest.
 public struct MenusCover: Hashable, Sendable {
@@ -54,13 +77,16 @@ public struct MenusCover: Hashable, Sendable {
     public var island: CGRect?
     /// The island's, as a `BarShape` has them.
     public var sides: Sides?
+    /// The real logo and titles under it, all of them.
+    public var haze: [Haze]
 
-    public init(rect: CGRect, apple: CGRect, titles: [BarTitle] = [], button: CGRect? = nil, island: CGRect? = nil) {
+    public init(rect: CGRect, apple: CGRect, titles: [BarTitle] = [], button: CGRect? = nil, island: CGRect? = nil, haze: [Haze] = []) {
         self.rect = rect
         self.apple = apple
         self.titles = titles
         self.button = button
         self.island = island
+        self.haze = haze
     }
 }
 
@@ -141,7 +167,8 @@ public enum Plan {
         return MenusCover(
             rect: CGRect(x: bar.minX, y: bar.minY, width: upper - bar.minX, height: bar.height),
             apple: piece(apple.lowerBound, apple.upperBound), titles: titles, button: button,
-            island: theme.menusFill == nil ? nil : piece(bar.minX + theme.gap, button.maxX)
+            island: theme.menusFill == nil ? nil : piece(bar.minX + theme.gap, button.maxX),
+            haze: [logoHaze(apple)] + haze(snapshot.titles, in: app)
         )
     }
 
@@ -150,7 +177,18 @@ public enum Plan {
         guard let apple = appleSpan(snapshot) else { return nil }
         let bar = snapshot.display.barRect
         let rect = CGRect(x: apple.lowerBound, y: bar.minY, width: apple.upperBound - apple.lowerBound, height: bar.height)
-        return MenusCover(rect: rect, apple: rect.insetBy(dx: 0, dy: theme.inset), island: menusShape(snapshot, theme: theme))
+        return MenusCover(rect: rect, apple: rect.insetBy(dx: 0, dy: theme.inset), island: menusShape(snapshot, theme: theme), haze: [logoHaze(apple)])
+    }
+
+    /// macOS leaves this much beside the words of a title.
+    private static let titleRoom: CGFloat = 10.5
+
+    private static func logoHaze(_ apple: ClosedRange<CGFloat>) -> Haze { Haze(apple, room: titleRoom, share: 0.14) }
+
+    /// The app's name comes first, in bold. Without the names the titles are one row, with the gaps between them.
+    private static func haze(_ titles: [BarTitle], in menus: ClosedRange<CGFloat>) -> [Haze] {
+        guard !titles.isEmpty else { return [Haze(menus, room: titleRoom, share: 0.06)] }
+        return titles.enumerated().map { index, title in Haze(title.span, room: titleRoom, share: index == 0 ? 0.1 : 0.08) }
     }
 
     /// The piece the real titles sit on.

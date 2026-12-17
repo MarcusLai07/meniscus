@@ -89,6 +89,9 @@ public final class WindowWatch {
         queue.async { self.displayFrames = displays }
     }
 
+    /// Every bar is hidden until the pointer comes for it.
+    public static var barsHide: Bool { hides(always: true) }
+
     /// System Settings › Menu Bar › "Automatically hide and show the menu bar": Always, or at
     /// least in full screen (its default), where a bar that slid in will slide out again.
     private static func hides(always: Bool) -> Bool {
@@ -136,6 +139,18 @@ public final class WindowWatch {
         guard wanted != pace else { return }
         pace = wanted
         timer?.schedule(deadline: .now() + .milliseconds(wanted.rawValue), repeating: .milliseconds(wanted.rawValue), leeway: .milliseconds(wanted.rawValue / 8))
+    }
+
+    /// Where those of our own windows are that are on screen, by number. While a desktop slides, those of both are.
+    public static func places(of windows: [Int]) -> [Int: CGRect] {
+        let numbers = windows.map { UnsafeRawPointer(bitPattern: $0) }
+        let list = numbers.withUnsafeBufferPointer { CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil) }
+        var places: [Int: CGRect] = [:]
+        for window in CGWindowListCreateDescriptionFromArray(list) as? [[String: Any]] ?? [] where window[kCGWindowIsOnscreen as String] as? Bool == true {
+            guard let number = window[kCGWindowNumber as String] as? Int, let bounds = window[kCGWindowBounds as String] as? NSDictionary else { continue }
+            places[number] = CGRect(dictionaryRepresentation: bounds)
+        }
+        return places
     }
 
     /// The state, and a number that changes when an ordinary window opens, closes or moves.

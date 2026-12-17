@@ -49,6 +49,7 @@ struct CoverState: Equatable {
     /// What the logo and the titles are drawn on; nil on plain bar.
     var island: CGRect?
     var sides: Sides?
+    var haze: [Haze]?
     var highlight: CoverHighlight?
     /// For the right-click menu's checkmark.
     var menus = AppMenus.first
@@ -119,7 +120,7 @@ struct CoverView: View {
     @ViewBuilder private func stretch(_ state: CoverState, _ size: CGSize) -> some View {
         let start = state.theme.opaqueBar || state.theme.isClear ? 0 : max((state.island?.maxX ?? 0) - 14, 0)
         if stretches(state), size.width > start {
-            Stretch(theme: state.theme, fades: .trailing).contentShape(Rectangle()).onTapGesture { model.act(.nothing) }
+            Stretch(theme: state.theme, fades: .trailing, haze: state.haze?.map { $0.offsetBy(-start) }).contentShape(Rectangle()).onTapGesture { model.act(.nothing) }
                 .at(CGRect(x: start, y: 0, width: size.width - start, height: size.height))
         }
     }

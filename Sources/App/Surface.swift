@@ -118,18 +118,32 @@ final class Surface {
         var arriving: DispatchWorkItem?
 
         init(clock: ClockModel) {
-            backdrop.contentView = HostingView(rootView: BackdropView(model: backdropModel))
-            pill.contentView = HostingView(rootView: PillView(model: pillModel, clock: clock))
-            cover.contentView = HostingView(rootView: CoverView(model: coverModel))
-            widget.contentView = HostingView(rootView: LightsView(model: lightsModel))
-            desktops.contentView = HostingView(rootView: WorkspacesView(model: desktopsModel))
-            hanging.contentView = HostingView(rootView: HangingDesktops(model: desktopsModel))
+            backdrop.fill { [backdropModel] in BackdropView(model: backdropModel) }
+            pill.fill { [pillModel] in PillView(model: pillModel, clock: clock) }
+            cover.fill { [coverModel] in CoverView(model: coverModel) }
+            widget.fill { [lightsModel] in LightsView(model: lightsModel) }
+            desktops.fill { [desktopsModel] in WorkspacesView(model: desktopsModel) }
+            hanging.fill { [desktopsModel] in HangingDesktops(model: desktopsModel) }
         }
 
         var windows: [NSWindow] { [backdrop, pill, cover, widget, hanging, desktops, music] + hidden.map(\.tile) }
+        /// The same for the bar's other desktops, and where its display was.
+        let standIns = StandIns()
+        var stoodOn: CGRect?
+        /// On the desktop that shows, it leaves or comes in by itself, as over a full-screen app.
+        var comesAndGoes = false
 
         func hide() {
             for window in windows { (window as? Tile)?.hide() }
+            standIns.close()
+        }
+
+        /// The desktop that shows is at rest, with this bar on it or without one.
+        func landed(on place: CGRect, dy: CGFloat) {
+            if place != stoodOn || WindowWatch.barsHide { standIns.close() }
+            stoodOn = place
+            standIns.landed([backdrop, cover] + hidden.map(\.tile) + [pill, widget, hanging, desktops, music], on: place, dy: dy,
+                            stays: !comesAndGoes && !WindowWatch.barsHide)
         }
     }
 
@@ -233,6 +247,11 @@ final class Surface {
         layout(animated: true)
     }
 
+    /// Another desktop shows. Nothing else may have changed, and its stand-in has to step aside.
+    func desktopChanged() {
+        layout(animated: false)
+    }
+
     func update(windows: WindowState) {
         self.windows = windows
         windowsKnown = true
@@ -277,8 +296,10 @@ final class Surface {
         let display = snapshot.display
         if let bar = bars[display.id], let pieces = bar.pieces {
             let foot = pieces.rects[.pill]?.maxY ?? display.barRect.maxY - theme.inset
+            let source = kind == .hidden ? pieces.icons(at: (part.lowerBound + part.upperBound) / 2) : .pill
+            let solid = panel.sources(on: display.id).contains { pieces.body(of: $0).contains { $0 == source } }
             panel.pour(kind, owner: display.id, Pour(mouth: mouth(kind, at: part, on: bar), into: frame, foot: foot, top: display.barRect.minY),
-                       from: kind == .hidden ? pieces.icons(at: (part.lowerBound + part.upperBound) / 2) : .pill, behind: bar.pill, theme: theme, content: content)
+                       from: source, solid: solid, behind: bar.pill, theme: theme, content: content)
         } else {
             panel.show(kind, owner: display.id, frame: frame, content: content)
         }
@@ -338,6 +359,7 @@ final class Surface {
             let barNow = Layout.barPlace(of: display.frame, bars: windows.bars, displays: snapshots.map(\.display.frame))
             if windowsKnown, !windows.missionControl, barNow == .passing {
                 if panel.owner == display.id { panel.close() }
+                bar.comesAndGoes = false
                 continue
             }
             var dy = -display.barHeight
@@ -350,6 +372,10 @@ final class Surface {
                 if panel.owner == display.id, windows.missionControl { panel.close() }
             }
             let sliding = dy < -0.5
+            if windowsKnown, !windows.missionControl, away || sliding { bar.comesAndGoes = true }
+            // Last, when everything is in its place.
+            let landed = !Layout.slides(by: display.frame, bars: windows.bars, displays: snapshots.map(\.display.frame))
+            defer { if windows.missionControl { bar.standIns.rest() } else if windowsKnown, landed { bar.landed(on: display.barRect, dy: dy) } }
 
             let run = Plan.statusRun(snapshot)
             let pill = run.map { Plan.pillFrame(snapshot, run: $0, theme: theme) }
@@ -428,6 +454,7 @@ final class Surface {
             button: cover.button.map(local),
             island: cover.island.map(local),
             sides: cover.sides,
+            haze: haze(cover.haze, from: origin.x, on: bar),
             highlight: shown,
             menus: menus
         ))
@@ -448,7 +475,7 @@ final class Surface {
                 let tile = Tile(level: 25, clickThrough: false)
                 tile.held = bar.backdrop.held
                 let model = HiddenCoverModel()
-                tile.contentView = HostingView(rootView: HiddenCoverView(model: model))
+                tile.fill { HiddenCoverView(model: model) }
                 model.act = bar.pillModel.act
                 model.reveal = { [weak self, weak bar] in
                     guard let self, let bar, let snapshot = bar.snapshot, index < bar.runs.count else { return }
@@ -465,6 +492,7 @@ final class Surface {
                 model.apply(HiddenCoverState(theme: bar.theme, dimmed: !snapshot.focused,
                                              open: revealOpen == display, busy: panel.kind != nil || !uncovered.isEmpty, menus: menus,
                                              handle: run.handle.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY),
+                                             haze: haze(run.haze, from: run.rect.minX, on: bar),
                                              pieces: pieces.filter { shape in (shape.sides.map { Outline.room(shape.rect, $0, bar: snapshot.display.barRect) } ?? shape.rect).intersects(run.rect) }
                                                  .map { $0.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY) }))
             }
@@ -567,11 +595,13 @@ final class Surface {
         if let rect = song, let music {
             let seat = seating.seats[.song] ?? Seat()
             bar.musicSeat.apply(seat, seen: !bar.music.held)
-            if bar.music.contentView as? HostingView<MusicPillView> == nil {
-                bar.music.contentView = HostingView(rootView: MusicPillView(model: music, place: bar.musicSeat) { [weak self, weak bar] in
-                    guard let self, let snapshot = bar?.snapshot, let frame = bar?.musicFrame else { return }
-                    self.onMusic(snapshot, frame)
-                })
+            if bar.music.twin == nil {
+                bar.music.fill { [weak self, weak bar, seat = bar.musicSeat] in
+                    MusicPillView(model: music, place: seat) {
+                        guard let self, let snapshot = bar?.snapshot, let frame = bar?.musicFrame else { return }
+                        self.onMusic(snapshot, frame)
+                    }
+                }
             }
             bar.music.move(piece: rect.offsetBy(dx: 0, dy: dy), in: seat, animated: animated)
             bar.music.show()
@@ -580,6 +610,12 @@ final class Surface {
             bar.music.hide()
             bar.musicSeat.apply(Seat(), seen: false)
         }
+    }
+
+    /// As a cover that starts at `x` has it under it. The five older styles stay as they were (THEMES).
+    private func haze(_ haze: [Haze], from x: CGFloat, on bar: Bar) -> [Haze]? {
+        guard bar.theme.kit == .liquid, let snapshot = bar.snapshot else { return nil }
+        return haze.map { $0.seen(focused: snapshot.focused).offsetBy(-x) }
     }
 
     /// How much wider the longest name among the apps in the Dock is than `name` in the menu bar.

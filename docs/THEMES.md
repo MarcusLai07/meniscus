@@ -60,7 +60,8 @@ doesn't show them.
 - **What fills up behind words is as strong as they can stand.** An event's row and the week are filled at about a third. Where a
   theme's text wouldn't reach 4.5 on that, with a yellow calendar for one, they're filled more faintly.
 - **What a panel pours from turns solid while it's open**, the icons' piece with the pill, as they're one body. At your opacity
-  they're see-through and the panel isn't, so there would be a line between them.
+  they're see-through and the panel isn't, so there would be a line between them. Both turn solid together as the liquid runs out;
+  in 0.3.0 the pieces did at once, which looked like a jump.
 - **A panel lets go when its bar leaves.** With a bar that hides itself, an open panel stays behind. It then closes over at the
   top, like a drop that has come loose.
 - **The desktop that shows hangs 6 pt below the bar**, as drawn, over the top of any window there. If that gets in the way on
@@ -294,6 +295,14 @@ The finished first release ran for a quarter of a minute later that day, on the 
 | --- | --- |
 | Clock, battery and hidden icons, opened one after the other | Each pours from its piece, with one neck and no seam, and the pieces it hangs from turn solid |
 | Which window a click would reach beside an open panel | Between the bar and the panel only the neck is ours |
+
+The fix for what shone through it ran twice for half a minute on the same day, see-through at 5%
+([research/024](../research/024-a-see-through-bar-on-film.md)):
+
+| Looked at | Seen |
+| --- | --- |
+| Four changes of desktop | The next bar comes in with ours on it, once its desktop has been seen. After the landing it was drawn twice: for up to a second at first, for 0.10 to 0.15 s the second time. What was left has been fixed since (4 to 11 ms on a made-up bar) and not looked at again |
+| The hidden icons, opened | The pieces and the panel turn solid together |
 
 **Not tried:** the Timeline, its card and the player on a real desktop (only in pictures and in windows nobody sees), a panel as it closes
 (the desktop was switched meanwhile), the switch in an installed copy (only with preferences that were thrown away), clicks and hovering

@@ -49,7 +49,8 @@ struct Lid: View {
     var theme: Theme
     var fill: RGBA?
     var sides: Sides?
-    /// A panel pours out of it; and it isn't see-through meanwhile. The glass stays, or what is under it would show as that changes.
+    /// A panel pours out of it; and it isn't see-through meanwhile, which it turns as the panel does (`PourModel.solid`). The glass
+    /// stays, or what is under it would show as that changes.
     var pours = false, solid = false
 
     var body: some View {
@@ -66,7 +67,7 @@ struct Lid: View {
                 // As far out as any side goes; the outline cuts it.
                 Stretch(theme: theme).padding(EdgeInsets(top: -theme.inset, leading: -12, bottom: 0, trailing: -12)).clipShape(Hanging(sides: sides, top: theme.inset))
             }
-            HangingPiece(theme: solid ? theme.solid : theme, fill: fill ?? theme.pillFill, sides: sides, pours: pours).solidAtOnce(solid)
+            HangingPiece(theme: solid ? theme.solid : theme, fill: fill ?? theme.pillFill, sides: sides, pours: pours)
         }
     }
 
@@ -84,9 +85,9 @@ struct Lid: View {
     }
 }
 
-extension View {
-    /// A piece is solid as soon as a panel pours from it, like the liquid, and turns see-through again slowly.
-    func solidAtOnce(_ solid: Bool) -> some View { transaction(value: solid) { if solid { $0.animation = nil } } }
+/// A button that looks the same while it is pressed, for a cover.
+struct StillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 /// A button on one of our pieces: lighter under the pointer, and more so while it is pressed.
@@ -263,6 +264,7 @@ struct SongLevel: View {
     var theme: Theme
     var sides: Sides?
     @Environment(\.moment) private var moment
+    @Environment(\.isStandIn) private var isStandIn
 
     var body: some View {
         switch theme.kit {
@@ -270,7 +272,7 @@ struct SongLevel: View {
         case .liquid:
             if let sides, playback.song != nil {
                 Group {
-                    if playback.playing, !playback.ad, seen, moment == nil {
+                    if playback.playing, !playback.ad, seen, !isStandIn, moment == nil {
                         TimelineView(.periodic(from: playback.at, by: 5)) { _ in foot(Date()) }
                     } else {
                         foot(moment ?? Date())
