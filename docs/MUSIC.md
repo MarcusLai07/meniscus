@@ -38,6 +38,7 @@ the site changes.
 | `Equalizer`, `Biquad` | `BarModel` | Ten bands, the presets, and the filters they make, turned down so nothing gets louder than it was. Pure, tested. |
 | `SoundShaper` | `Engine` | Takes the sound of our own WebKit helper, filters it and plays it. |
 | `MusicSound`, `SoundView` | `App/MusicSound.swift` | The volume, the equalizer, and their panel. |
+| `PlayerPanel`, `EqualizerBands`, `SignInRow`, … | `App/PlayerPanels.swift`, `App/LiquidSound.swift` | What the sound panel and signing in are built from, drawn for each style; Liquid's equalizer is one surface with ten floats ([THEMES.md](THEMES.md)). |
 | `MusicKeys` | `App` | Now Playing and the Play key while the page is unloaded. |
 | `MusicAlone` | `App` | `--music`, and the self-checks. |
 

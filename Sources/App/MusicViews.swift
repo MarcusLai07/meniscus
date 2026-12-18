@@ -66,8 +66,6 @@ final class MusicModel: ObservableObject {
 enum MusicSize {
     static let open = CGSize(width: 420, height: 640)
     static let strip: CGFloat = 64
-    /// The strip and the sound panel, with no site below.
-    static let sound = CGSize(width: 420, height: 440)
 }
 
 // MARK: Card and strip

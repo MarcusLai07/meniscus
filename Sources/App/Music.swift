@@ -200,9 +200,14 @@ final class Music {
             // The card and its cover have another size in the new one.
             guard other else { return }
             if let cover = model.playback.song?.cover { loadCover(cover, again: true) }
-            guard look == .card, !model.browsing else { return }
-            window.split(browsing: false)
-            settle(animated: false)
+            // So has the sound by itself, and the site hasn't.
+            guard !model.browsing || soundOnly else { return }
+            if look == .card {
+                window.split(browsing: model.browsing)
+                settle(animated: false)
+            } else if anchor != nil {
+                hang()
+            }
         }
     }
 
@@ -414,6 +419,11 @@ final class Music {
     func follow(_ pill: CGRect, on display: DisplayInfo) {
         guard look == .pill, model.browsing, let old = anchor, old.display.id == display.id, old.pill.minX != pill.minX else { return }
         anchor = (pill, display)
+        hang()
+    }
+
+    /// Under the pill, wherever that is now, and as large as the theme has it.
+    private func hang() {
         let frame = Geometry.appKit(panelFrame())
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Motion.duration
@@ -573,7 +583,7 @@ final class Music {
         return (main, CardPlace(display: main.uuid, x: place?.x ?? 24, y: place?.y ?? top + 24))
     }
 
-    private var openSize: CGSize { soundOnly ? MusicSize.sound : MusicSize.open }
+    private var openSize: CGSize { soundOnly ? model.theme.player.sound : MusicSize.open }
 
     private func panelFrame() -> CGRect {
         guard let anchor else { return .zero }

@@ -1039,6 +1039,23 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
 }
 
 @Suite struct ThemeTests {
+    @Test("On a card in Settings the second text reads, also in a tab's track, and what is marked can be seen")
+    func settingsCards() {
+        let own = [0xF1ECE2, 0x777777, 0x0000FF, 0xFF5CAA].map { Palette(base: RGBA(UInt32($0)), accent: RGBA(0xFF5CAA)) }
+        for palette in Palette.all + own {
+            let theme = Theme(palette, style: .liquid), name = "\(palette.id) \(palette.base.hex)"
+            for ground in [theme.panelFill, theme.cardFill, theme.wellFill] {
+                let most = theme.text.contrast(with: ground)
+                for words in [theme.quiet, theme.link] { #expect(words.contrast(with: ground) >= min(4.5, most) - 0.001, "\(name)") }
+                for mark in theme.marks + [theme.mark, theme.focus] { #expect(mark.contrast(with: ground) >= min(3, most) - 0.001, "\(name)") }
+            }
+            #expect(theme.cardFill == theme.panelFill.mixed(with: theme.text, 0.07))
+        }
+        // Where a palette's own colours do, they stay.
+        let ours = Theme(.named("meniscus"), style: .liquid)
+        #expect(ours.quiet == ours.secondaryText && ours.mark == ours.liquid[0] && ours.marks.count == ours.liquid.count)
+    }
+
     @Test func everyPillIsOpaqueAndEveryIDUnique() {
         #expect(Theme.all.allSatisfy { $0.pillFill.alpha == 1 })
         #expect(Set(Theme.all.map(\.id)).count == Theme.all.count)
@@ -1290,6 +1307,31 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         spectrum = played(kick, for: 0.1, from: spectrum)
         #expect(spectrum.beat > 0.4)
         #expect(played(kick, for: 2, from: spectrum).beat < 0.1)
+    }
+
+    @Test func theSeaRisesWithTheMusicAndLiesLowAfterIt() {
+        #expect(Spectrum().sea == 0.07)
+        let bass = (0 ..< Spectrum.count).map { $0 < 10 ? 0.1 : 1e-9 }
+        // Weaker the higher it goes, as music is: every band is full then.
+        let all = (0 ..< Spectrum.count).map { pow(10, -0.055 * Double($0)) }
+        #expect(played(bass, for: 2).sea > 0.15)
+        // Middle and treble lift it too, each by a good part.
+        let noTreble = all.enumerated().map { $0 < 21 ? $1 : 1e-12 }
+        #expect(played(noTreble, for: 4).sea > played(bass, for: 4).sea + 0.03)
+        #expect(played(all, for: 4).sea > played(noTreble, for: 4).sea + 0.03)
+        var spectrum = Spectrum(), before = spectrum.sea
+        // Ten minutes as loud as it gets, then silence. It never jumps, at thirty pictures a second.
+        for moment in 0 ..< 30 * 615 {
+            spectrum.take(moment < 30 * 600 ? all : nil, after: 1.0 / 30)
+            #expect((0.07 ... 0.30).contains(spectrum.sea) && abs(spectrum.sea - before) < 0.005)
+            before = spectrum.sea
+            if moment == 30 * 600 - 1 { #expect(spectrum.sea > 0.25) }
+        }
+        #expect(spectrum.isResting && spectrum.sea - 0.07 < 0.001)
+        // And as soon as it counts as resting, as the picture stays from then on.
+        spectrum = played(all, for: 5)
+        while !spectrum.isResting { spectrum.take(nil, after: 1.0 / 30) }
+        #expect(spectrum.sea - 0.07 < 0.001)
     }
 
     /// After the Mac slept, or with a clock set back.

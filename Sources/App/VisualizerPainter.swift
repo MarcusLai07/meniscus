@@ -5,7 +5,15 @@ import BarModel
 import MetalKit
 
 enum VisualizerLook: String, CaseIterable {
-    case off, aurora, curtain
+    case off, aurora, curtain, tide
+
+    /// How much of the display's height it can reach, and so how high its window is.
+    var reach: Double {
+        switch self {
+        case .off, .aurora: 1
+        case .curtain, .tide: 0.36
+        }
+    }
 }
 
 /// One moment of the light, as the shader gets it.
@@ -24,7 +32,8 @@ struct VisualizerMoment {
             let colour = glow.isEmpty ? RGBA(0xFFFFFF) : glow[min(index, glow.count - 1)]
             return [colour.red, colour.green, colour.blue]
         }
-        return ([size.width, size.height, time, spectrum.presence, spectrum.beat, middle] + colours + spectrum.thirds + spectrum.bands).map { Float($0) }
+        return ([size.width, size.height, time, spectrum.presence, spectrum.beat, middle] + colours + spectrum.thirds + spectrum.bands + [spectrum.sea / look.reach])
+            .map { Float($0) }
     }
 }
 
@@ -49,7 +58,7 @@ final class VisualizerPainter {
                 parts.colorAttachments[0].pixelFormat = Self.pixels
                 return try device.makeRenderPipelineState(descriptor: parts)
             }
-            pipelines = try [.aurora: pipeline("aurora"), .curtain: pipeline("curtain")]
+            pipelines = try [.aurora: pipeline("aurora"), .curtain: pipeline("curtain"), .tide: pipeline("tide")]
         } catch {
             print("The visualizer can't draw: \(error)")
             return nil
@@ -97,7 +106,8 @@ final class VisualizerPainter {
     }
 
     /// `u` holds width, height, time, presence, beat and the curtain's middle, then three colours from 6, the
-    /// loudness of bass, middle and treble from 15, and the bands from 18.
+    /// loudness of bass, middle and treble from 15, the bands from 18, and at 50 how high Tide's sea stands, as a part of
+    /// the height.
     private static let source = """
     #include <metal_stdlib>
     using namespace metal;
@@ -189,6 +199,37 @@ final class VisualizerPainter {
         float hem = exp(-y / 2.5) * (0.3 * u[3] + 1.2 * loud);
         float strength = (0.14 * u[3] + 1.9 * loud) * (0.2 + 0.9 * rays);
         return shown((body * strength + hem) * colour(u, away * 1.1 + fold * 0.3), in.at.xy);
+    }
+
+    // Waves one on top of the other: how far they lift the surface at x, and how steep it is there.
+    static float2 waves(float x, float3 count, float3 tall, float3 phase) {
+        float3 k = count * (2 * M_PI_F / 1440), at = k * x + phase;
+        return float2(dot(tall, sin(at)), dot(tall * k, cos(at)));
+    }
+
+    // One layer of the sea: paint, not light, so it shows on any wallpaper, with a pale line on its surface.
+    static float4 water(float3 tint, float cover, float under, float steep) {
+        under /= sqrt(1 + steep * steep);
+        float line = saturate(1.5 - abs(under - 0.75)) * 0.75, body = saturate(under + 0.5) * cover;
+        return float4(mix(tint, float3(1), 0.6) * line + tint * body * (1 - line), line + body * (1 - line));
+    }
+
+    // A sea at the foot of the desktop that stands higher the fuller the music is: bass in its long swells, treble in the
+    // ripples of its near layer. It stays within a third of the display: 0.30 of 956 points at most, and 31 of waves.
+    fragment float4 tide(Corner in [[stage_in]], constant float *u [[buffer(0)]]) {
+        // Drawn for a display 956 points high, of which this is the lower 344.
+        float scale = u[1] / 344, x = in.uv.x * u[0] / scale, up = (1 - in.uv.y) * 344, sea = u[50] * 344, t = u[2];
+        float swell = 0.25 + 0.75 * u[15];
+        float2 far = waves(x, float3(2, 5, 9), float3(18, 8, 5) * swell, float3(1 - t * 0.21, 2 - t * 0.33, 0.4 - t * 0.5));
+        float2 near = waves(x, float3(3, 7, 11), float3(15, 8, 5) * swell, float3(t * 0.3, 1 + t * 0.5, 2 + t * 0.75));
+        // They come and go along the way, as a breeze would make them.
+        float breeze = smoothstep(0.2, 0.8, drift(x / 210 - t * 0.12, t * 0.1));
+        near += waves(x, float3(19, 26, 37), float3(4, 3, 1.5) * u[17] * breeze, float3(t * 1.7, 4 - t * 2.3, 1 + t * 3.1));
+        float3 tint = colour(u, in.uv.x);
+        float4 front = water(tint, 0.5, (sea * 0.72 + near.x - up) * scale, near.y);
+        float4 all = front + water(tint, 0.3, (sea + far.x - up) * scale, far.y) * (1 - front.a);
+        float grain = (scatter(in.at.xy) - 0.5) / 255;
+        return float4(clamp(all.rgb + (all.a > 0.004 ? grain : 0), 0.0, 1.0), all.a);
     }
     """
 }

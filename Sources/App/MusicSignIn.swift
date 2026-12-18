@@ -269,63 +269,28 @@ struct SignInView: View {
     @ObservedObject var model: MusicModel
 
     var body: some View {
-        let theme = model.theme
-        VStack(alignment: .leading, spacing: 12) {
+        let theme = model.theme.overTheSite
+        PlayerPanel(theme: theme, gap: 12, edges: EdgeInsets(top: 20, leading: 20, bottom: 20, trailing: 20)) {
             if let offer = model.signIn {
-                HStack {
-                    Text("Sign in with \(offer.browser)").font(.system(size: 17, weight: .semibold))
-                    Spacer()
-                    Button { model.act(.signInCancel) } label: {
-                        Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).frame(width: 28, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoverButtonStyle(theme: theme))
-                    .accessibilityLabel("Cancel")
-                }
-                Text(offer.profiles.isEmpty
+                PlayerTitle(text: "Sign in with \(offer.browser)", close: "Cancel", theme: theme) { model.act(.signInCancel) }
+                SignInWords(text: offer.profiles.isEmpty
                     ? "\(offer.browser) isn’t signed in to YouTube. Sign in there, then come back here."
-                    : "Choose a profile to copy its YouTube sign-in to this player. Your other cookies stay in \(offer.browser).")
-                    .foregroundStyle(Color(theme.secondaryText))
-                ForEach(offer.profiles) { profile in
-                    row(profile.name, "person.crop.circle", .signInCopy(profile.id))
-                }
-                row(offer.profiles.isEmpty ? "Open \(offer.browser)" : "Use another account in \(offer.browser)", "arrow.up.forward.app", .signInBrowser)
-                if offer.copying {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).tint(Color(theme.text))
-                        Text("macOS may ask for your Mac password, to let Meniscus read \(offer.browser)’s key.")
+                    : "Choose a profile to copy its YouTube sign-in to this player. Your other cookies stay in \(offer.browser).", theme: theme)
+                SignInWays(theme: theme) {
+                    ForEach(offer.profiles) { profile in
+                        SignInRow(title: profile.name, theme: theme) { model.act(.signInCopy(profile.id)) }
                     }
-                } else if let trouble = offer.trouble {
-                    Label(trouble, systemImage: "exclamationmark.triangle")
+                    SignInRow(title: offer.profiles.isEmpty ? "Open \(offer.browser)" : "Use another account in \(offer.browser)", elsewhere: true, theme: theme) { model.act(.signInBrowser) }
                 }
-                Button("Sign in on Google’s page here instead") { model.act(.signInHere) }
-                    .buttonStyle(.plain)
-                    .underline()
-                    .foregroundStyle(Color(theme.secondaryText))
+                if offer.copying {
+                    SignInRemark(text: "macOS may ask for your Mac password, to let Meniscus read \(offer.browser)’s key.", theme: theme)
+                } else if let trouble = offer.trouble {
+                    SignInRemark(text: trouble, symbol: "exclamationmark.triangle", theme: theme)
+                }
+                PlayerLink(text: "Sign in on Google’s page here instead", theme: theme) { model.act(.signInHere) }
                     .padding(.top, 4)
             }
-            Spacer(minLength: 0)
         }
-        .font(.system(size: 13))
-        .fixedSize(horizontal: false, vertical: false)
-        .foregroundStyle(Color(theme.text))
         .disabled(model.signIn?.copying == true)
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(PlayerBack(theme: theme))
-    }
-
-    private func row(_ title: String, _ symbol: String, _ action: MusicAction) -> some View {
-        Button { model.act(action) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).frame(width: 18)
-                Text(title).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 38)
-            .background(RoundedRectangle(cornerRadius: min(model.theme.radius, 10), style: .continuous).fill(Color(model.theme.text).opacity(0.08)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }

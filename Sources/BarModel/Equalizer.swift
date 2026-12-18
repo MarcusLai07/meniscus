@@ -1,6 +1,7 @@
 // The music player's equalizer as data (docs/MUSIC.md §2): ten bands an octave apart, and the
-// filters they make. Pure: touches no sound.
+// filters they make, and the surface they float on in Liquid. Pure: touches no sound.
 
+import CoreGraphics
 import Foundation
 
 public struct Equalizer: Codable, Equatable, Sendable {
@@ -61,6 +62,59 @@ public struct Equalizer: Codable, Equatable, Sendable {
         }.max() ?? 0
         if highest > 0 { filters[0] = filters[0].scaled(by: pow(10, -highest / 20)) }
         return filters
+    }
+}
+
+/// As one surface in a tank (docs/THEMES.md), with a float on it for each band. From the tank's top left corner.
+extension Equalizer {
+    /// The floats stay this far from the top and the bottom.
+    private static let rest: CGFloat = 8
+
+    /// The middle of one. 0 dB is half way up.
+    public static func float(_ band: Int, gain: Double, in size: CGSize) -> CGPoint {
+        CGPoint(x: (CGFloat(band) + 0.5) * size.width / CGFloat(bands.count), y: size.height / 2 - held(gain) / limit * (size.height / 2 - rest))
+    }
+
+    /// The band whose tenth of the tank that is in, or the nearest.
+    public static func band(at x: CGFloat, in size: CGSize) -> Int {
+        min(max(Int((x / size.width * CGFloat(bands.count)).rounded(.down)), 0), bands.count - 1)
+    }
+
+    /// What a float pulled there stands for: in half steps, and the middle is easy to find again.
+    public static func gain(at y: CGFloat, in size: CGSize) -> Double {
+        let gain = held((size.height / 2 - y) / (size.height / 2 - rest) * limit)
+        return abs(gain) < 0.6 ? 0 : (gain * 2).rounded() / 2
+    }
+
+    /// Where the surface is: through every float, never past the two beside it, and level outside the first and the last.
+    public func height(at x: CGFloat, in size: CGSize) -> CGFloat {
+        let step = size.width / CGFloat(gains.count), along = x / step - 0.5
+        guard along > 0 else { return place(0, size) }
+        guard along < CGFloat(gains.count - 1) else { return place(gains.count - 1, size) }
+        // A cubic between two floats, with a slope at each that keeps it between them.
+        let band = Int(along), t = along - CGFloat(band), from = place(band, size), to = place(band + 1, size)
+        return from + (to - from) * t * t * (3 - 2 * t) + slope(band, size) * t * (1 - t) * (1 - t) - slope(band + 1, size) * t * t * (1 - t)
+    }
+
+    /// What lies under it, from side to side.
+    public func surface(in size: CGSize) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: size.height))
+        for x in stride(from: 0, to: size.width, by: 1) { path.addLine(to: CGPoint(x: x, y: height(at: x, in: size))) }
+        path.addLine(to: CGPoint(x: size.width, y: height(at: size.width, in: size)))
+        path.addLine(to: CGPoint(x: size.width, y: size.height))
+        path.closeSubpath()
+        return path
+    }
+
+    private func place(_ band: Int, _ size: CGSize) -> CGFloat { Self.float(band, gain: gains[band], in: size).y }
+
+    /// How steep it is at a float, for each band's width: level at a top, a bottom and both ends, and otherwise
+    /// between its two sides, nearer to the gentler one.
+    private func slope(_ band: Int, _ size: CGSize) -> CGFloat {
+        guard band > 0, band < gains.count - 1 else { return 0 }
+        let before = place(band, size) - place(band - 1, size), after = place(band + 1, size) - place(band, size)
+        return before * after > 0 ? 2 * before * after / (before + after) : 0
     }
 }
 

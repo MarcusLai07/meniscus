@@ -1,7 +1,8 @@
 # Themes: design
 
 Status: approved 2026-12-17, with both picks and the calls below. The first of the two releases is 0.3.0: the bar, its panels, the
-Timeline, the player, and the switch to Liquid. `MENISCUS_LOOK` tries it without saving anything ([README](../README.md#try-it)).
+Timeline, the player, and the switch to Liquid. The second is written and is to be 0.4.0: Settings, the sound panel, signing in,
+and Tide. `MENISCUS_LOOK` tries it without saving anything ([README](../README.md#try-it)).
 
 **What and why.** The whole app gets a cooler look. **Liquid** becomes the main design. **Instrument** and **Blocks** become
 themes beside it, and the five styles of today stay. The draft has them all:
@@ -78,7 +79,7 @@ doesn't show them.
 - **On a background of one's own that text only just reads on**, liquid behind text gets darker under light text, or lighter under dark
   text. As faint as its own colour would have to be there, nobody would see it.
 - **Around the card's neck the tube isn't see-through**, for the reason the pill isn't while a panel hangs from it.
-- **Tide**, the Visualizer's new light, is a sea at the foot of the desktop. It stands higher the louder the music is, with long
+- **Tide**, the Visualizer's new light, is a sea at the foot of the desktop. It stands higher the fuller the music is, with long
   swells for the bass and ripples for the treble. After the music it lies still and low, as one picture, as Aurora does.
 
 ---
@@ -163,12 +164,14 @@ ask which theme is chosen. Names are working names.
 | Progress of a song | Line | Tube |
 | **Controls** | | |
 | Switch, slider, choice of a few, pop-up | The player's own, and macOS's in Settings | Small vessels and tubes |
-| Equalizer's ten bands | Ten sliders | One surface with ten floats |
+| Equalizer's ten bands | Ten sliders | One surface with ten floats (see below) |
 | **Timeline** | | |
 | Ruler | Glass with marks | Tube that drains as the day goes by |
 | Event card | Box beside it | Joined to the tube by a neck |
 | **Settings** | | |
 | Group, line, list row, footnote | macOS's form | Cards in the theme's colours |
+| Style and widget to choose | Their names | Their names with a small picture of each |
+| The app's name and version | A line | A vessel with both in its liquid |
 | **Everywhere** | | |
 | Text | macOS's font | Its rounded font, heavier (or not, see below) |
 | Measures | Today's | Larger rows and corners. The Settings window goes from 460 × 580 to 600 × 712. |
@@ -176,11 +179,17 @@ ask which theme is chosen. Names are working names.
 Rules for every part, in every theme:
 
 - VoiceOver says the same as today, and what the keyboard reaches today it still reaches. Settings is where this takes work:
-  macOS's controls bring it along, and our own have to be given it.
+  macOS's controls bring it along, and our own have to be given it. `--panels` compares what both say in Settings, the sound
+  panel and signing in, and warns. What is a menu in macOS's form may be a row of buttons on a card: the same choice, with the
+  same name and value.
+- The Settings window is laid out for the style and the size of text it was opened with, and keeps that until it closes: trying
+  other styles moves nothing under the pointer. Its colours, the small bar in it and the real bar follow at once. It is always solid.
+  Liquid's needs a display about 740 pt high with its title bar: on one scaled to larger text, as a 13-inch laptop's 665 pt, its
+  foot would lie below the screen.
 - With Reduce motion everything goes to its place at once, as now.
 - The words are drawn large, and may be made medium or small in Settings › Look, in every theme (`TextLook`, 2026-12-17). Large
   figures shrink more than words do, and nothing below 9.5 pt is made. Liquid's extra weight can be turned off. Pieces keep
-  their places and the panels their widths.
+  their places and the panels their widths. In the five older styles the sound, signing in and Settings keep the sizes they had.
 - Text on liquid is black or white, as on today's glowing buttons, and reads at 4.5 or better on all three glow colours. The
   fourteen palettes pass that now. Two colours of your own may not: from pure blue the liquid gets so dark in one place and so
   bright in another that neither reads (2.4 at best). Liquid then lightens its own glow until black does.
@@ -193,7 +202,13 @@ new clock face (Liquid, the seventh) and the new light (Tide) can be chosen with
 **Whole screens a theme replaces:** for Liquid none. For Instrument the Timeline, perhaps, as a ruler under the bar. That's
 decided when it's built. For Blocks none so far.
 
-**Without a picture yet:** the player's search and browse strip, and signing in. They get the same buttons and rows.
+**Not in the draft:** the player's search and browse strip, and signing in. They have the same buttons and rows.
+
+**The equalizer's surface** goes through every float and never swings past the two beside it, so what is seen is what was set. A pull
+stays with the band it began on, and a double-click puts that one back to 0. The older drawing has a figure over every band; here the
+float that is pulled or pointed at shows its own. Off, the surface lies level and faint, and the floats stay where they will be again.
+The tank is 150 pt high as drawn, and 194 while there is nothing to say under it. The strip with the song stays
+above the panel, as in every theme.
 
 </details>
 
@@ -272,7 +287,7 @@ style, as now.
 | **Pictures from `--panels`** (there already) | Any change to what the five styles draw, byte for byte, while today's screens are taken apart. Liquid in every palette, looked at by eye. | macOS's glass, which isn't drawn off screen, and movement |
 | **The real bar**, by hand, as the repo's instructions say | Joins between windows, see-through on real wallpaper, the pour, clicks near the flares, the cost at rest | A second display or macOS 15, unless they're at hand |
 
-**Byte for byte needs three things first**, before any part is moved:
+**Byte for byte needed three things first**, before any part was moved, and has had them since 0.3.0:
 
 - *A fixed moment.* Two runs a minute apart gave 45 of 116 pictures identical. The other 71 all show the present moment.
 - *What is missing.* The player, the sound panel, the song in the bar, the desktops and the microphone and camera lights have no
@@ -313,7 +328,18 @@ The fix for what shone through it ran twice for half a minute on the same day, s
 | Four changes of desktop | The next bar comes in with ours on it, once its desktop has been seen. After the landing it was drawn twice: for up to a second at first, for 0.10 to 0.15 s the second time. What was left has been fixed since (4 to 11 ms on a made-up bar) and not looked at again |
 | The hidden icons, opened | The pieces and the panel turn solid together |
 
-**Not tried:** the Timeline, its card and the player on a real desktop (only in pictures and in windows nobody sees), a panel as it closes
+The second release ran twice, on both displays, with the person's own settings
+([VISUALIZER.md](VISUALIZER.md#4-on-the-real-desktop)):
+
+| Looked at | Seen |
+| --- | --- |
+| Tide alone, 41 s on 2026-12-17, with a made-up tune at a fiftieth | It rose with the tune and lay still again about six seconds after it. 0.0% of a core at rest, about 5% while it moved |
+| The whole packed app with Tide, 27 s on 2026-12-18 | Settings, opened from the pill's menu, came in front in Liquid at 600 × 712, and closing it gave the front back to the app that had it. 1.0% of a core at rest in its first seconds, 7.4% with the tune |
+
+**Not tried in the second release:** Settings by hand (the keyboard, dragging an icon, the pages other than Look), the sound panel
+and signing in on a real desktop, the equalizer with real music, Tide with real music.
+
+**Not tried in the first:** the Timeline, its card and the player on a real desktop (only in pictures and in windows nobody sees), a panel as it closes
 (the desktop was switched meanwhile), the switch in an installed copy (only with preferences that were thrown away), clicks and hovering
 by hand, the light sliding to another desktop, pieces moving past each other on the real bar (only in a made-up one), the bubbles, a
 pale wallpaper, macOS 15.

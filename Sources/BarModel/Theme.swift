@@ -369,6 +369,25 @@ public struct Theme: Hashable, Sendable, Identifiable {
     /// How much text colour lies on a panel under a row or a card, and in glass that holds liquid.
     public static let trayTint = 0.07, vesselTint = 0.12
 
+    /// A card in Settings, and on it what a choice or a button lies in.
+    public var cardFill: RGBA { panelFill.mixed(with: text, Self.trayTint) }
+    public var wellFill: RGBA { cardFill.mixed(with: text, 0.08) }
+
+    /// The second text, a link, what marks the chosen one, and what marks where the keyboard is: each as near to `text` as it has
+    /// to be to read there, or to be seen.
+    public var quiet: RGBA { clear(secondaryText, 4.5) }
+    public var link: RGBA { clear(accent, 4.5) }
+    public var mark: RGBA { clear(liquid[0], 3) }
+    /// All of the liquid's colours, as marks.
+    public var marks: [RGBA] { liquid.map { clear($0, 3) } }
+    public var focus: RGBA { clear(accent, 3) }
+
+    private func clear(_ colour: RGBA, _ least: Double) -> RGBA {
+        let grounds = [panelFill, cardFill, wellFill]
+        return stride(from: 0, through: 1, by: 0.05).lazy.map { colour.mixed(with: text, $0) }
+            .first { colour in grounds.allSatisfy { colour.contrast(with: $0) >= least } } ?? text
+    }
+
     /// These colours as faint as they have to be for `text` to read on them there, `most` at most. On a background of one's own
     /// that text only just reads on, they would be too faint to see: there they first get darker under light text, or lighter.
     public func wash(_ colours: [RGBA], under: Double, most: Double) -> [RGBA] {

@@ -56,4 +56,44 @@ import Testing
         #expect(saved == equalizer)
         #expect(try JSONDecoder().decode(Equalizer.self, from: Data(#"{"on":true,"gains":[50,1]}"#.utf8)).gains == [12, 1, 0, 0, 0, 0, 0, 0, 0, 0])
     }
+
+    private let tank = CGSize(width: 380, height: 150)
+
+    @Test func theSurfaceGoesThroughEveryFloatAndStaysInTheTank() {
+        for gains in Equalizer.presets.map(\.gains) + [[12, -12, 12, -12, 12, -12, 12, -12, 12, -12], Array(repeating: 12, count: 10)] {
+            let equalizer = Equalizer(on: true, gains: gains), box = equalizer.surface(in: tank).boundingBoxOfPath
+            #expect(box.minY >= 0 && box.maxY <= 150 && box.minX <= 0 && box.maxX >= 380)
+            for band in gains.indices {
+                let float = Equalizer.float(band, gain: gains[band], in: tank)
+                #expect(abs(equalizer.height(at: float.x, in: tank) - float.y) <= 0.5)
+            }
+        }
+    }
+
+    @Test func theSurfaceNeverSwingsPastTheFloatsBesideIt() {
+        for gains in Equalizer.presets.map(\.gains) + [[12, -12, 12, -12, 0, 0, 0, 12, 12, -3]] {
+            let equalizer = Equalizer(on: true, gains: gains), floats = gains.indices.map { Equalizer.float($0, gain: gains[$0], in: tank) }
+            for (one, next) in zip(floats, floats.dropFirst()) {
+                for x in stride(from: one.x, through: next.x, by: 1) {
+                    let y = equalizer.height(at: x, in: tank)
+                    #expect(y >= min(one.y, next.y) - 0.01 && y <= max(one.y, next.y) + 0.01)
+                }
+            }
+            // Level outside them.
+            #expect(equalizer.height(at: 0, in: tank) == floats[0].y && equalizer.height(at: 380, in: tank) == floats[9].y)
+        }
+    }
+
+    @Test func theFloatsLieInTheMiddleOfTheirTenthAndKeepOffTheEnds() {
+        #expect(Equalizer.float(0, gain: 0, in: tank) == CGPoint(x: 19, y: 75))
+        #expect(Equalizer.float(9, gain: 12, in: tank) == CGPoint(x: 361, y: 8) && Equalizer.float(4, gain: -12, in: tank).y == 142)
+    }
+
+    @Test func aPullFindsItsBandAndItsGain() {
+        #expect(Equalizer.band(at: 19, in: tank) == 0 && Equalizer.band(at: 361, in: tank) == 9 && Equalizer.band(at: -20, in: tank) == 0)
+        #expect(Equalizer.band(at: 37.9, in: tank) == 0 && Equalizer.band(at: 38, in: tank) == 1 && Equalizer.band(at: 900, in: tank) == 9)
+        #expect(Equalizer.gain(at: 75, in: tank) == 0 && Equalizer.gain(at: 8, in: tank) == 12 && Equalizer.gain(at: 400, in: tank) == -12)
+        // 3 pt above the middle is 0.54 dB, which is still 0.
+        #expect(Equalizer.gain(at: 72, in: tank) == 0 && Equalizer.gain(at: 71, in: tank) == 0.5)
+    }
 }

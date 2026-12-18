@@ -22,7 +22,7 @@ first round is written and was tried signed out, beside Menubar and on the live 
 [Workspaces](docs/WORKSPACES.md): each desktop is a tile with the icons of its apps, and a click goes there.
 It ran on the live bar on 2026-12-16. The third is the [Timeline](docs/TIMELINE.md): today as a ruler down an edge of the
 desktop, with a card for each event; the clock counts down to the next one and has a button to join its call. The fourth is
-the [Visualizer](docs/VISUALIZER.md): light on the wallpaper, Aurora or Curtain, that moves to whatever the Mac plays.
+the [Visualizer](docs/VISUALIZER.md): light on the wallpaper, Aurora, Curtain or Tide, that moves to whatever the Mac plays.
 
 ## Install
 
@@ -109,14 +109,17 @@ swift run meniscus --music check DIR    # it walks through both looks by itself,
                                 #   out, and saves pictures of its own window
 swift run meniscus --panels DIR  # pictures of the panels and the pill in every palette, the bar, its
                                 #   widgets and the player in every style, the clocks and Settings, all made up;
-                                #   draws nothing on the screen
+                                #   draws nothing on the screen. Warns where Settings, the sound or
+                                #   signing in say something else to VoiceOver in Liquid than in the
+                                #   other styles
 scripts/same-pictures.sh OLD NEW  # compares two folders of those, byte for byte: they all show the
-                                #   same moment, so only a change to the drawing makes a difference
+                                #   same moment, so only a change to the drawing makes a difference,
+                                #   or another main display: draw both sets with the same one
 swift run meniscus --workspaces [arrows]  # only the desktops' tiles (docs/WORKSPACES.md), below
                                 #   the bar; `arrows` goes one desktop at a time
 swift run meniscus --workspaces check DIR  # read the desktops once, as counts, and save pictures
                                 #   of the tiles in every theme
-.build/app/Meniscus.app/Contents/MacOS/Meniscus --visualizer [aurora|curtain]  # only the
+.build/app/Meniscus.app/Contents/MacOS/Meniscus --visualizer [aurora|curtain|tide]  # only the
                                 #   light on the desktop (docs/VISUALIZER.md), after scripts/app.sh; prints
                                 #   how loud bass, middle and treble are
 swift test                      # the pure model's tests

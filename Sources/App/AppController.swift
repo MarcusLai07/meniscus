@@ -866,7 +866,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard capture, let focused = ordered.first(where: \.focused) else { return }
         let frames = Dictionary(focused.items.filter(Wishes.canHide).map { ($0.id, $0.frame) },
                                 uniquingKeysWith: { first, _ in first })
-        // White, for the dark plate behind each picture in the list.
+        // White, as each lies on something dark in the list.
         Capture.pictures(of: frames, on: focused.display, ink: RGBA(0xFFFFFF)) { [weak self] pictures in
             guard let self, !pictures.isEmpty, self.settings.isOpen else { return }
             self.settingsPictures = pictures

@@ -33,6 +33,8 @@ public struct SignInBrowser: Equatable, Sendable {
         public let id: String
         /// What the person called it.
         public let name: String
+
+        public init(id: String, name: String) { (self.id, self.name) = (id, name) }
     }
 
     public enum Trouble: Error, Equatable {

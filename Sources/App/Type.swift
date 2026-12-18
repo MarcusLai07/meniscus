@@ -1,6 +1,7 @@
 // The words' looks (docs/THEMES.md): every text on the bar, in the panels, the Timeline and the player asks the theme for its
 // font, so all of it follows the text's size and weight in Settings › Look. The clock's faces have fonts of their own, which follow
-// it too. Symbols, the sound panel, signing in and Settings don't.
+// it too. Symbols don't. The sound and signing in do only as Liquid draws them, and Settings only as Liquid draws it, from the
+// next time it opens.
 
 import AppKit
 import BarModel

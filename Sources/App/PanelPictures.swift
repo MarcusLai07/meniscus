@@ -57,7 +57,7 @@ enum PanelPictures {
         }
         // The Visualizer on a dark and a pale wallpaper, with a loud beat, soft treble and nothing.
         let dark = [RGBA(0x1B2A5E), RGBA(0x4A74C8)], pale = [RGBA(0xF1ECE2), RGBA(0xBFD2E6)]
-        for look in [VisualizerLook.aurora, .curtain] {
+        for look in [VisualizerLook.aurora, .curtain, .tide] {
             light(look, sound(-1.2, -0.07), dark, folder, "light-\(look)-loud-dark")
             light(look, sound(-1.2, -0.07), pale, folder, "light-\(look)-loud-pale")
             light(look, sound(-5.2, 0.055), dark, folder, "light-\(look)-soft-dark")
@@ -194,6 +194,8 @@ enum PanelPictures {
             }
             if look.kit == .liquid { draw(bar(look, sample(80)), CGSize(width: 1470, height: 45), folder, "text-\(name)-bar") }
             timeline(look, .left, noon, folder, "text-\(name)-timeline")
+            // In the older styles the sound and signing in keep the sizes they had: both pictures are the same.
+            if look.kit == .standard { panels(look, folder, "text-\(name)") }
         }
         for palette in Palette.all {
             let theme = Theme(palette, style: .neon)
@@ -214,12 +216,13 @@ enum PanelPictures {
                          pictureWidth: 22, hidden: index > 5, onBar: true, movable: index != 2)
         }
         settings.state.look = Look(palette: "custom")
+        let usual = Kit.standard.settings.window
         func whole(_ page: SettingsPage, _ height: CGFloat, _ name: String) {
             settings.page = page
             draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: .latest(now), version: Version("0.2.0")), height: height).background(Color(NSColor.windowBackgroundColor)),
-                 CGSize(width: SettingsView.size.width, height: height), folder, "settings-\(name)")
+                 CGSize(width: settings.theme.kit.settings.window.width, height: height), folder, "settings-\(name)")
         }
-        for page in SettingsPage.allCases { whole(page, SettingsView.size.height, page.rawValue.lowercased()) }
+        for page in SettingsPage.allCases { whole(page, usual.height, page.rawValue.lowercased()) }
         // All of a page at once, in a window as high as it needs.
         settings.state.look = Look(palette: "ocean", style: .liquid, opacity: 0.4, text: TextLook(size: .medium, isBold: false))
         whole(.look, 620, "look-whole")
@@ -232,18 +235,20 @@ enum PanelPictures {
                          symbol: index % 7 == 0 ? "wifi" : nil, pictureWidth: 22, hidden: index > 34, onBar: index % 9 != 0, movable: index % 5 != 0)
         }
         settings.state.captureAllowed = true
-        whole(.icons, SettingsView.size.height, "icons-many")
+        let icons = settings.state.items
+        whole(.icons, usual.height, "icons-many")
         whole(.icons, 1700, "icons-whole")
         settings.state.items = []
-        whole(.icons, SettingsView.size.height, "icons-none")
+        whole(.icons, usual.height, "icons-none")
         clock = ClockModel(access: .allowed, sample: [], calendars: (0 ..< 30).map { index in
             CalendarChoice(id: "\(index)", name: "Calendar \(index + 1)", account: ["Home", "Work", "Club", "Other"][index % 4], color: RGBA([0x30D158, 0xBF5AF2, 0xFF9F0A, 0x0A84FF, 0xFF453A][index % 5]))
         }, off: ["1", "2", "5", "9", "13", "17", "21", "25", "29"])
-        whole(.clock, SettingsView.size.height, "clock-many")
+        let many = clock
+        whole(.clock, usual.height, "clock-many")
         whole(.clock, 1500, "clock-whole")
         for (name, access) in [("ask", CalendarReader.Access.unasked), ("refused", .refused)] {
             clock = ClockModel(access: access, sample: [])
-            whole(.clock, SettingsView.size.height, "clock-\(name)")
+            whole(.clock, usual.height, "clock-\(name)")
         }
         (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
         (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
@@ -256,9 +261,127 @@ enum PanelPictures {
         let states: [(String, UpdateState)] = [("offered", .offered(release)), ("installing", .installing(release)), ("failed", .failed("The GitHub CLI isn’t signed in as Somebody. Sign in with: gh auth login", release))]
         for (name, state) in states {
             draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: state, version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)),
-                 SettingsView.size, folder, "update-\(name)")
+                 usual, folder, "update-\(name)")
+        }
+        // The same window in Liquid.
+        (clock, settings.state) = few
+        for (name, look) in [("", Look(palette: "meniscus", style: .liquid, opacity: 0.4)), ("-gruvbox", Look(palette: "gruvbox", style: .liquid, opacity: 0.4)),
+                             ("-pale", Look(palette: "custom", style: .liquid, base: RGBA(0xF1ECE2), accent: RGBA(0xFF5CAA), opacity: 0.4)),
+                             ("-small", Look(palette: "ocean", style: .liquid, opacity: 0.4, text: TextLook(size: .small, isBold: false)))] {
+            (settings.state.look, settings.opened) = (look, look)
+            whole(.look, Kit.liquid.settings.window.height, "liquid-look\(name)")
+            whole(.look, 1040, "liquid-look-whole\(name)")
+        }
+        let height = Kit.liquid.settings.window.height, ours = Look(palette: "meniscus", style: .liquid, opacity: 0.4)
+        (settings.state.look, settings.opened) = (ours, ours)
+        settings.isSolid = true
+        whole(.look, 1040, "liquid-look-solid")
+        settings.isSolid = false
+        settings.state.look = Look(palette: "meniscus", style: .neon)
+        whole(.look, 1040, "liquid-look-other")
+        settings.state.look = ours
+        whole(.clock, height, "liquid-clock")
+        clock = many
+        whole(.clock, height, "liquid-clock-many")
+        whole(.clock, 1700, "liquid-clock-whole")
+        for (name, access) in [("ask", CalendarReader.Access.unasked), ("refused", .refused)] {
+            clock = ClockModel(access: access, sample: [])
+            whole(.clock, height, "liquid-clock-\(name)")
+        }
+        clock = few.0
+        whole(.icons, height, "liquid-icons")
+        (settings.state.items, settings.state.captureAllowed) = (icons, true)
+        whole(.icons, height, "liquid-icons-many")
+        whole(.icons, 2100, "liquid-icons-whole")
+        settings.state.items = []
+        whole(.icons, height, "liquid-icons-none")
+        (settings.state.items, settings.state.captureAllowed) = (few.1.items, few.1.captureAllowed)
+        whole(.widgets, height, "liquid-widgets")
+        (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
+        (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
+        whole(.widgets, 1000, "liquid-widgets-whole")
+        (settings.state.music, settings.state.visualizer, settings.state.hindrance, settings.state.workspaces, settings.state.timeline) = (.card, .aurora, nil, false, .off)
+        whole(.widgets, 800, "liquid-widgets-other")
+        // Names longer than there is room for, and the light that isn't above.
+        let long = "One with a name that is a good deal longer than the place it has here, and goes on"
+        settings.state.visualizer = .tide
+        (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.left, [DisplayChoice(id: "1", name: long), DisplayChoice(id: "2", name: "Display 2")], "1")
+        whole(.widgets, 1000, "liquid-widgets-long")
+        (settings.state.items[1].name, settings.state.items[2].detail, settings.state.items[6].name, settings.state.items[6].detail) = (long, long, long, long)
+        whole(.icons, height, "liquid-icons-long")
+        clock = ClockModel(access: .allowed, sample: [], calendars: [CalendarChoice(id: "1", name: long, account: long, color: RGBA(0x30D158)), CalendarChoice(id: "2", name: "Home", account: long, color: RGBA(0xBF5AF2))], off: ["2"])
+        whole(.clock, height, "liquid-clock-long")
+        clock = few.0
+        settings.state = few.1
+        (settings.state.look, settings.page, settings.state.login) = (ours, .general, .on)
+        let notes = Release(version: Version("0.3.0")!, notes: "**New**\n" + (1 ... 14).map { "- Something new that is said in a line or so, number \($0)." }.joined(separator: "\n")
+            + "\n\n**Fixed**\n" + (1 ... 14).map { "- Something that went wrong, number \($0), with [a link](https://example.com)." }.joined(separator: "\n"), zip: URL(filePath: "/"), size: 1, digest: "")
+        for (name, state) in states + [("unknown", .unknown), ("checking", .checking), ("latest", .latest(now)), ("long", .offered(notes))] {
+            settings.state.login = name == "offered" ? .refused : .on
+            let tall = name == "long" ? 1300 : height
+            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: state, version: name == "unknown" ? nil : Version("0.2.0")), height: tall),
+                 CGSize(width: 600, height: tall), folder, "update-liquid-\(name)")
+        }
+        settings.state = few.1
+        // The window itself, with its title bar.
+        for (name, look) in [("liquid", ours), ("liquid-pale", Look(palette: "custom", style: .liquid, base: RGBA(0xF1ECE2), accent: RGBA(0xFF5CAA))), ("islands", Look(palette: "custom"))] {
+            let opened = SettingsWindow(clock: clock)
+            (opened.model.state, opened.model.page) = (settings.state, name == "liquid" ? .clock : .look)
+            opened.model.state.look = look
+            let window = opened.make()
+            for _ in 0 ..< 6 { RunLoop.current.run(until: Date().addingTimeInterval(0.03)); window.layoutIfNeeded() }
+            if let frame = window.contentView?.superview, let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+                frame.cacheDisplay(in: frame.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("settings-window-\(name).png"))
+                print("window \(name): \(window.frame.size), page \(window.contentView?.frame ?? .zero)")
+            }
+        }
+        // Both windows say the same to VoiceOver, whatever is chosen in them.
+        func spoken(_ page: SettingsPage, _ name: String, _ updates: UpdateState? = nil) {
+            settings.page = page
+            same("settings \(name)", [BarStyle.islands, .liquid].map { style in
+                settings.opened.style = style
+                return Spoken.lines(SettingsView(model: settings, clock: clock, updates: Updates(sample: updates ?? .latest(now), version: Version("0.2.0")), height: 3000), CGSize(width: settings.theme.kit.settings.window.width, height: 3000))
+            })
+        }
+        if let hindrance = Spoken.hindrance {
+            print("what Settings and the player say to VoiceOver isn't compared \(hindrance)")
+        } else {
+            settings.state.look = Look(palette: "custom", style: .liquid)
+            for page in SettingsPage.allCases { spoken(page, page.rawValue) }
+            // And what a page has only at times.
+            let usual = settings.state
+            (settings.state.items, settings.state.captureAllowed, settings.state.login) = (icons, true, .refused)
+            spoken(.icons, "Icons, many")
+            settings.state.items = []
+            spoken(.icons, "Icons, none")
+            clock = many
+            spoken(.clock, "Clock, many")
+            clock = ClockModel(access: .unasked, sample: [])
+            spoken(.clock, "Clock, not asked")
+            clock = few.0
+            (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
+            (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
+            spoken(.widgets, "Widgets, other")
+            for (name, state) in states + [("checking", .checking)] { spoken(.general, "General, \(name)", state) }
+            settings.state = usual
+            let themes = [BarStyle.islands, .liquid].map { Theme(.named("ocean"), style: $0) }
+            for index in soundStates.indices { same("the sound, \(index + 1)", themes.map { Spoken.lines(sound($0, index), CGSize(width: 420, height: 600)) }) }
+            for index in offers.indices { same("signing in, \(index + 1)", themes.map { Spoken.lines(signIn($0, index), CGSize(width: 420, height: 600)) }) }
         }
         print("saved to \(folder.path); calendars: \(CalendarReader().access)")
+    }
+
+    /// What VoiceOver finds in macOS's own look and in Liquid, which has to be the same.
+    private static func same(_ what: String, _ both: [[String]]) {
+        // Then one of them wasn't read, and everything would seem to differ.
+        guard both.allSatisfy({ $0.count >= 5 }) else { return print("\(what): VoiceOver found only \(both[0].count) things, and \(both[1].count) in Liquid") }
+        for change in both[1].difference(from: both[0]) {
+            switch change {
+            case let .insert(_, line, _): print("\(what) says in Liquid only: \(line)")
+            case let .remove(_, line, _): print("\(what) doesn't say in Liquid: \(line)")
+            }
+        }
     }
 
     /// The left end of a bar and a run of hidden icons beside a shown one, as the planner lays them out.
@@ -400,7 +523,8 @@ enum PanelPictures {
         if !theme.isClear {
             draw(MusicView(model: model()), theme.player.card, folder, "player-card-\(name)")
             draw(MusicView(model: model(playing: true, browsing: true)), CGSize(width: MusicSize.open.width, height: MusicSize.strip), folder, "player-strip-\(name)")
-            draw(SoundView(model: model()), CGSize(width: MusicSize.sound.width, height: MusicSize.sound.height - MusicSize.strip), folder, "player-sound-\(name)")
+            draw(SoundView(model: model()), CGSize(width: theme.player.sound.width, height: theme.player.sound.height - MusicSize.strip), folder, "player-sound-\(name)")
+            panels(theme, folder, name)
         }
         let seat = alone(theme), room = EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right), place = SeatModel()
         place.apply(seat)
@@ -412,6 +536,63 @@ enum PanelPictures {
             }
         }
         draw(onWall(pills, theme), CGSize(width: 270, height: 142), folder, "bar-song-\(name)")
+    }
+
+    /// The sound as it is shaped, off, and muted; and with each thing that may have to be said under it.
+    private static let soundStates: [(Equalizer, Double, SoundShaper.State, Bool)] = [
+        (Equalizer(on: true, gains: Equalizer.presets[4].gains), 0.62, .shaping, true),
+        (Equalizer(on: false, gains: Equalizer.presets[1].gains), 1, .off, true),
+        (Equalizer(on: true, gains: [12, -12, 12, -12, 0, 0.5, -0.5, 1.5, 12, 12]), 0, .shaping, true),
+        (Equalizer(on: true, gains: Equalizer.presets[2].gains), 0.3, .unheard, true),
+        (Equalizer(on: true, gains: Equalizer.presets[3].gains), 0.05, .failed, true),
+        (Equalizer(on: true, gains: Array(repeating: -12, count: 10)), 0.97, .off, false),
+    ]
+
+    private static func sound(_ theme: Theme, _ index: Int) -> SoundView {
+        let model = MusicModel(), (equalizer, volume, shaping, isPossible) = soundStates[index]
+        (model.theme, model.equalizer, model.volume, model.shaping) = (theme, equalizer, volume, shaping)
+        return SoundView(model: model, isPossible: isPossible)
+    }
+
+    /// Signing in with a made-up browser: from two profiles, from none, while it is copied, and when that went wrong.
+    private static let offers: [SignInOffer] = {
+        let profiles = [SignInBrowser.Profile(id: "1", name: "Home"), .init(id: "2", name: "A profile with a name that is longer than the line")]
+        return [SignInOffer(browser: "Harbour", profiles: profiles), SignInOffer(browser: "Harbour", profiles: []),
+                SignInOffer(browser: "Harbour", profiles: profiles, copying: true),
+                SignInOffer(browser: "Harbour", profiles: Array(profiles.prefix(1)), trouble: "The sign-in ran out. Choose it again to renew it.")]
+    }()
+
+    private static func signIn(_ theme: Theme, _ index: Int) -> SignInView {
+        let model = MusicModel()
+        (model.theme, model.signIn) = (theme, offers[index])
+        return SignInView(model: model)
+    }
+
+    /// What opens over the player's site, in all its states.
+    private static func panels(_ theme: Theme, _ folder: URL, _ name: String) {
+        let size = CGSize(width: theme.player.sound.width, height: theme.player.sound.height - MusicSize.strip)
+        // As high as the window has them, which shows less of them where there is no site: what doesn't fit is lost at its foot.
+        grid(soundStates.count, columns: 3, size, folder, "player-sounds-\(name)") { sound(theme, $0).frame(height: MusicSize.open.height) }
+        grid(offers.count, columns: 2, CGSize(width: MusicSize.open.width, height: 420), folder, "player-signin-\(name)") { signIn(theme, $0).frame(height: MusicSize.open.height) }
+        // In the older styles the longest remark ends right at the foot, as it always has.
+        guard theme.kit == .liquid else { return }
+        for index in soundStates.indices {
+            let least = NSHostingController(rootView: sound(theme, index)).sizeThatFits(in: CGSize(width: size.width, height: 0)).height
+            if least > size.height { print("the sound, \(index + 1), in \(name) needs \(least) of height and gets \(size.height)") }
+        }
+    }
+
+    /// Several of one size in one picture, with the wallpaper between them.
+    private static func grid<Cell: View>(_ count: Int, columns: Int, _ size: CGSize, _ folder: URL, _ name: String, @ViewBuilder cell: @escaping (Int) -> Cell) {
+        let gap: CGFloat = 10, rows = (count + columns - 1) / columns
+        let all = VStack(alignment: .leading, spacing: gap) {
+            ForEach(0 ..< rows, id: \.self) { row in
+                HStack(spacing: gap) {
+                    ForEach(row * columns ..< min((row + 1) * columns, count), id: \.self) { cell($0).frame(width: size.width, height: size.height, alignment: .top).clipped() }
+                }
+            }
+        }
+        draw(all.padding(gap).background(Color(RGBA(0x3A5FA0))), CGSize(width: (size.width + gap) * CGFloat(columns) + gap, height: (size.height + gap) * CGFloat(rows) + gap), folder, name)
     }
 
     /// A made-up cover.
@@ -436,9 +617,9 @@ enum PanelPictures {
     private static func light(_ look: VisualizerLook, _ powers: [Double]?, _ wall: [RGBA], _ folder: URL, _ name: String) {
         var moment = VisualizerMoment(look: look, time: 41, glow: Theme.named("synthwave").glow)
         for _ in 0 ..< 60 { moment.spectrum.take(powers, after: 1 / 30) }
-        let size = CGSize(width: 1470, height: 956), height = look == .curtain ? 344 : size.height
+        let size = CGSize(width: 1470, height: 956), height = (size.height * look.reach).rounded()
         guard let picture = VisualizerPainter.shared?.picture(moment, CGSize(width: size.width, height: height)) else { return }
-        draw(ZStack(alignment: .top) {
+        draw(ZStack(alignment: look == .tide ? .bottom : .top) {
             LinearGradient(colors: wall.map { Color($0) }, startPoint: .top, endPoint: .bottom)
             Image(decorative: picture, scale: 1).padding(.top, look == .curtain ? 33 : 0)
         }, size, folder, name)
@@ -582,6 +763,11 @@ enum PanelPictures {
     }
 
     private static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
+        // Or every window drawn before would still follow what the next ones show.
+        autoreleasepool { picture(content, size, folder, name) }
+    }
+
+    private static func picture<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
         let content = content.environment(\.moment, now), view = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
         // What doesn't fit loses its edges.
         let least = NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: size.width, height: 0)).height

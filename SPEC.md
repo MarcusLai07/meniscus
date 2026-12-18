@@ -48,7 +48,8 @@ Wanted, in Marcus's words:
   **Liquid is the main design** (2026-12-17, [docs/THEMES.md](docs/THEMES.md)): pieces hang from the screen's edge and run
   together, panels pour out of them, and the battery, the day and a song are levels of liquid. An update switches to it
   once and keeps the colours and opacity. The words come in three sizes, large as drawn, and Liquid's also without their
-  heavier weight (2026-12-17).
+  heavier weight (2026-12-17). Its second release draws Settings, the sound panel and signing in too, and adds Tide, the
+  Visualizer's third light: a sea at the foot of the desktop.
 - **Hide every system component and replace it with ours.**
 - **One combined status pill** at the right holding battery, date and time, and
   Control Center, in a single piece.

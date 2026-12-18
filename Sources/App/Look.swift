@@ -71,8 +71,11 @@ struct AppleLogo: View {
 struct BarPreview: View {
     var theme: Theme
     var menus = AppMenus.first
+    /// How much of the desktop is seen under the bar. Then it is a small display, and not a line among others.
+    var under: CGFloat = 0
 
     var body: some View {
+        let round = under > 0
         HStack(spacing: 6) {
             piece(theme.menusFill, Sides(left: .wall(5), right: .flare)) {
                 HStack(spacing: 10) {
@@ -101,11 +104,11 @@ struct BarPreview: View {
         .legible(theme)
         .padding(.horizontal, 5)
         .frame(height: 30)
-        .background {
-            LinearGradient(colors: [Color(RGBA(0x3E6FB5)), Color(RGBA(0x6C8FC9))], startPoint: .leading, endPoint: .trailing)
-            if let fill = theme.barFill { Color(fill) }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background { if let fill = theme.barFill { Color(fill) } }
+        .padding(.bottom, under)
+        .background { LinearGradient(colors: [Color(RGBA(0x3E6FB5)), Color(RGBA(0x6C8FC9))], startPoint: .leading, endPoint: .trailing) }
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: round ? 10 : 8, bottomLeadingRadius: round ? 22 : 8, bottomTrailingRadius: round ? 22 : 8,
+                                          topTrailingRadius: round ? 10 : 8, style: .continuous))
         .animation(Motion.spring, value: theme)
         .accessibilityHidden(true)
     }

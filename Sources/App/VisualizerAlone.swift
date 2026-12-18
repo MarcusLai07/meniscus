@@ -1,4 +1,4 @@
-// `--visualizer [aurora|curtain]`, in the packed app (scripts/app.sh): only the Visualizer, with nothing drawn on
+// `--visualizer [aurora|curtain|tide]`, in the packed app (scripts/app.sh): only the Visualizer, with nothing drawn on
 // the menu bar. Once a second it prints how many apps play (no names), whether it listens, and how loud bass,
 // middle and treble are.
 

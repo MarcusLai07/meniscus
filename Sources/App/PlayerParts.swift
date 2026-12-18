@@ -13,13 +13,15 @@ struct PlayerMeasures {
     var title: CGFloat, artist: CGFloat, smallTitle: CGFloat, smallArtist: CGFloat
     /// How small the title may get where it says what is wrong, rather than being cut off.
     var shrink: CGFloat = 1
+    /// The strip and the sound panel, with no site below.
+    var sound: CGSize
 }
 
 extension Theme {
     var player: PlayerMeasures {
         switch kit {
-        case .standard: PlayerMeasures(card: CGSize(width: 300, height: 126), cover: 52, corner: radius, title: 13, artist: 12, smallTitle: 12, smallArtist: 11)
-        case .liquid: PlayerMeasures(card: CGSize(width: 372, height: 120), cover: 92, corner: 34, title: 17, artist: 13, smallTitle: 14, smallArtist: 12, shrink: 0.7)
+        case .standard: PlayerMeasures(card: CGSize(width: 300, height: 126), cover: 52, corner: radius, title: 13, artist: 12, smallTitle: 12, smallArtist: 11, sound: CGSize(width: 420, height: 440))
+        case .liquid: PlayerMeasures(card: CGSize(width: 372, height: 120), cover: 92, corner: 34, title: 17, artist: 13, smallTitle: 14, smallArtist: 12, shrink: 0.7, sound: CGSize(width: 420, height: 504))
         }
     }
 }

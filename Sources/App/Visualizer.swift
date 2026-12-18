@@ -1,5 +1,6 @@
 // The Visualizer widget (docs/VISUALIZER.md): light on the desktop that moves to whatever the Mac plays,
-// behind the desktop's icons and every window. Aurora fills the desktop; Curtain hangs from the menu bar.
+// behind the desktop's icons and every window. Aurora fills the desktop; Curtain hangs from the menu bar; Tide is a
+// sea at the desktop's foot.
 
 import AppKit
 import BarModel
@@ -121,9 +122,6 @@ final class Visualizer {
 /// The light on one display.
 @MainActor
 private final class Pane: NSObject, MTKViewDelegate {
-    /// Below the bar, as much of the display as the curtain can reach.
-    private static let drop: CGFloat = 0.36
-
     let view: MTKView
     private let window: Tile
     private let paint: (Pane) -> Void
@@ -160,12 +158,17 @@ private final class Pane: NSObject, MTKViewDelegate {
         } else {
             middle = 0.5
         }
-        if look == .curtain {
+        let height = (frame.height * look.reach).rounded()
+        switch look {
+        case .off, .aurora: break
+        case .curtain:
             let bar = max(screen.frame.maxY - screen.visibleFrame.maxY, screen.safeAreaInsets.top)
-            frame = CGRect(x: frame.minX, y: frame.minY + bar, width: frame.width, height: (frame.height * Self.drop).rounded())
+            frame = CGRect(x: frame.minX, y: frame.minY + bar, width: frame.width, height: height)
+        case .tide:
+            frame = CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
         }
         window.move(to: frame, animated: false)
-        // It is all soft, so a pixel a point is enough, and for the Aurora half of that.
+        // It is soft, so a pixel a point is enough, and for the Aurora half of that.
         let sharp = look == .aurora ? 0.5 : 1
         view.drawableSize = CGSize(width: (frame.width * sharp).rounded(), height: (frame.height * sharp).rounded())
         window.show()
