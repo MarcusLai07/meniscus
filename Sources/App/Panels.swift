@@ -24,7 +24,9 @@ final class Dismissal {
                 return event
             },
             NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak panel] event in
-                if event.window !== panel, (event.window?.level.rawValue ?? 0) < Tile.covers { done() }
+                // Not the dock's: it is no part of the bar, and is used while a panel is open.
+                let level = event.window?.level.rawValue ?? 0
+                if event.window !== panel, level < Tile.covers, level != Tile.dock { done() }
                 if event.window === panel, let within = within(), !within.contains(Geometry.global(NSRect(origin: NSEvent.mouseLocation, size: .zero)).origin) { done() }
                 return event
             },

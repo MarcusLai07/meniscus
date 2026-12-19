@@ -77,6 +77,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var visualizerLook: VisualizerLook { defaults.string(forKey: "visualizer").flatMap(VisualizerLook.init) ?? .off }
 
     private var musicLook: MusicLook { defaults.string(forKey: "musicLook").flatMap(MusicLook.init) ?? .off }
+    /// While the switch `dock` is on (docs/DOCK.md). Off until the person turns it on.
+    private var dock: DockController?
+    /// Waiting in Settings › Dock for the hotkey's key, with every hotkey off meanwhile, so that one another app holds reaches it.
+    private var recorder: Any?
+    private var hotkeysOff: HotkeysOff?
+    /// The stored hotkey macOS refused, so that it isn't tried every 2 s.
+    private var refusedHotkey: DockHotkey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needs nothing of the bar, so it can run beside another menu bar manager.
@@ -86,6 +93,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let index = CommandLine.arguments.firstIndex(of: "--workspaces") {
             return WorkspacesAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--dock") {
+            return DockAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--visualizer") {
             return VisualizerAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
         }
@@ -94,6 +104,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             return NSApp.terminate(nil)
         }
         if CommandLine.arguments.contains("--update") { return Updates.printLatest() }
+        // Without Accessibility the dock can't start: a Dock that a crashed run left hidden comes back first, whatever the switch.
+        if !AXIsProcessTrusted() { DockController.putBackLeftover(defaults) }
         if !AXIsProcessTrusted(), CalendarReader.opensItself { return waitForAccess() }
         guard AXIsProcessTrusted() else {
             print("""
@@ -152,6 +164,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         timeline.model.setOpacity = { [weak self] opacity in self?.change { $0.opacity = opacity } }
         followTimeline()
         followVisualizer()
+        timeline.dockRoom = { [weak self] id in self?.dock?.room(on: id) }
+        music.dockRoom = { [weak self] id in self?.dock?.room(on: id) }
+        // A Dock hidden by a run that ended without stopping comes back, unless the dock carries on with it.
+        if !defaults.bool(forKey: "dock") { DockController.putBackLeftover(defaults) }
+        followDock()
         privacy.onChange = { [weak self] state in self?.surface.update(lights: state) }
         selection.onChange = { [weak self] pid, index in self?.selectionChanged(pid: pid, index: index) }
         // Control-F2 moves the keyboard into the bar and ⇧⌘/ opens Help's search; either way
@@ -254,6 +271,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         followDesktops()
         followTimeline()
         followVisualizer()
+        followDock()
         gatherer.gather = gatherHidden
         gatherer.update(wishes: wishes)
     }
@@ -277,6 +295,98 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         visualizer.theme = surface.theme
         visualizer.look = visualizerLook
+    }
+
+    /// The dock with the switch, its size, its hiding and the bar's theme. Started once, and let go when the switch goes off.
+    private func followDock() {
+        guard defaults.bool(forKey: "dock") else {
+            if dock != nil { stopRecording() }
+            dock?.stop()
+            dock = nil
+            refusedHotkey = nil
+            return
+        }
+        // MENISCUS_DOCK_TALKS=1 prints its counts, as `--dock` does.
+        let dock = self.dock ?? DockController(defaults: defaults, keepsList: true, talks: ProcessInfo.processInfo.environment["MENISCUS_DOCK_TALKS"] == "1")
+        dock.onRoom = { [weak self] in
+            self?.timeline.dockMoved()
+            self?.music?.dockMoved()
+        }
+        dock.onBringsForward = { [weak self] in self?.closePanels() }
+        dock.theme = surface.theme
+        dock.size = Dock.size(stored: defaults.object(forKey: "dockSize") as? Double)
+        dock.hides = defaults.bool(forKey: "dockHides")
+        let hotkey = DockHotkey.read(defaults.data(forKey: "dockHotkey"))
+        if dock.hotkey != hotkey, hotkey != refusedHotkey, !dock.use(hotkey) { refusedHotkey = hotkey }
+        guard self.dock == nil else { return }
+        self.dock = dock
+        dock.start(takingRealDock: true)
+    }
+
+    /// Settings › Dock from the settings and the dock now, keeping what the page is in the middle of.
+    private func dockSettings(from before: SettingsDock) -> SettingsDock {
+        guard defaults.bool(forKey: "dock") else { return SettingsDock(size: Double(Dock.size(stored: defaults.object(forKey: "dockSize") as? Double)), hides: defaults.bool(forKey: "dockHides"), hotkey: DockHotkey.read(defaults.data(forKey: "dockHotkey"))) }
+        var page = before
+        page.on = true
+        page.size = Double(Dock.size(stored: defaults.object(forKey: "dockSize") as? Double))
+        page.hides = defaults.bool(forKey: "dockHides")
+        page.hotkey = dock?.hotkey ?? DockHotkey.read(defaults.data(forKey: "dockHotkey"))
+        if let dock, dock.hotkeyTaken, page.taken == nil { page.taken = dock.hotkey.label }
+        page.hiddenAlready = dock?.realDock == .asItIs
+        return page
+    }
+
+    private func recordHotkey() {
+        stopRecording()
+        settings.model.state.dock.recording = true
+        hotkeysOff = HotkeysOff()
+        recorder = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.recorded(event) == true ? nil : event
+        }
+    }
+
+    private func stopRecording() {
+        if let recorder { NSEvent.removeMonitor(recorder) }
+        recorder = nil
+        hotkeysOff = nil
+        if settings.model.state.dock.recording { settings.model.state.dock.recording = false }
+    }
+
+    /// Whether the key was the recorder's: only keys for the Settings window are, and `DockHotkey.recording` says what to do.
+    private func recorded(_ event: NSEvent) -> Bool {
+        guard settings.owns(event) else { return false }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let signs: [(NSEvent.ModifierFlags, MenuShortcut.Modifiers)] = [(.control, .control), (.option, .option), (.shift, .shift), (.command, .command)]
+        let held = signs.filter { flags.contains($0.0) }.reduce(into: MenuShortcut.Modifiers()) { $0.insert($1.1) }
+        let hotkey = DockHotkey(key: Int(event.keyCode), name: Self.keyName(event), modifiers: held.rawValue)
+        switch DockHotkey.recording(hotkey) {
+        case .cancel:
+            stopRecording()
+            return true
+        case .passOn: return false
+        case .refuse:
+            NSSound.beep()
+            return true
+        case .take: break
+        }
+        stopRecording()
+        if dock?.use(hotkey) == true {
+            defaults.set(try? JSONEncoder().encode(hotkey), forKey: "dockHotkey")
+            settings.model.state.dock.taken = nil
+        } else {
+            settings.model.state.dock.taken = hotkey.label
+        }
+        refreshSettings()
+        return true
+    }
+
+    /// The key in capitals, Space, or its code for one that types nothing.
+    private static func keyName(_ event: NSEvent) -> String {
+        let char = event.charactersIgnoringModifiers ?? ""
+        if char == " " { return "Space" }
+        guard char.unicodeScalars.count == 1, let scalar = char.unicodeScalars.first, !CharacterSet.controlCharacters.contains(scalar),
+              !(0xE000 ... 0xF8FF).contains(scalar.value) else { return "Key \(event.keyCode)" }
+        return char.uppercased()
     }
 
     private func set(timeline edge: TimelineEdge) {
@@ -437,6 +547,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // First: the macOS Dock back as it was, whatever else fails.
+        dock?.stop()
+        DockAlone.stop()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         music?.stop()
         visualizer.look = .off
@@ -533,6 +646,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         defaults.look = look
         surface.theme = defaults.theme
         music?.theme = surface.theme
+        dock?.theme = surface.theme
         followTimeline()
         followVisualizer()
         settings.model.state.look = look
@@ -813,11 +927,39 @@ final class AppController: NSObject, NSApplicationDelegate {
             LoginItem.set(on)
             self?.refreshSettings()
         }
+        model.setDock = { [weak self] on in
+            guard let self else { return }
+            self.stopRecording()
+            self.defaults.set(on, forKey: "dock")
+            self.followDock()
+            self.refreshSettings()
+        }
+        model.setDockSize = { [weak self] size in
+            guard let self, size != self.settings.model.state.dock.size else { return }
+            self.defaults.set(size, forKey: "dockSize")
+            self.followDock()
+            self.settings.model.state.dock = self.dockSettings(from: self.settings.model.state.dock)
+        }
+        model.setDockHides = { [weak self] hides in
+            guard let self else { return }
+            self.defaults.set(hides, forKey: "dockHides")
+            self.followDock()
+            self.refreshSettings()
+        }
+        model.recordHotkey = { [weak self] in self?.recordHotkey() }
+        model.stopRecording = { [weak self] in self?.stopRecording() }
+        model.copyDockApps = { [weak self] in
+            guard let self, let dock = self.dock else { return }
+            self.settings.model.state.dock.copied = dock.copyMacOSApps()
+        }
         model.allowCapture = { [weak self] in
             Capture.requestAccess()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.refreshSettings(capture: true) }
         }
+        // Another window, or another app: hotkeys go back on.
+        settings.onResignKey = { [weak self] in self?.stopRecording() }
         settings.onClose = { [weak self] in
+            self?.stopRecording()
             self?.settingsPictures = [:]
             self?.gatherer.consider()
         }
@@ -860,7 +1002,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                                              captureAllowed: Capture.allowed, music: musicLook, workspaces: showWorkspaces,
                                              timeline: timelineEdge,
                                              timelineDisplay: screens.first { $0.id == display }?.id ?? screens.first?.id ?? "", displays: screens,
-                                             visualizer: visualizerLook, hindrance: visualizer.hindrance, login: LoginItem.now, look: defaults.look)
+                                             visualizer: visualizerLook, hindrance: visualizer.hindrance, login: LoginItem.now, look: defaults.look,
+                                             dock: dockSettings(from: settings.model.state.dock))
 
         // Pictures from the focused bar, where positions are read.
         guard capture, let focused = ordered.first(where: \.focused) else { return }

@@ -55,6 +55,7 @@ enum PanelPictures {
             }
             draw(cues.padding(8).background(Color(theme.barFill ?? RGBA(0x3A5FA0))), CGSize(width: 227, height: 100), folder, "cue-\(palette)")
         }
+        dock(folder)
         // The Visualizer on a dark and a pale wallpaper, with a loud beat, soft treble and nothing.
         let dark = [RGBA(0x1B2A5E), RGBA(0x4A74C8)], pale = [RGBA(0xF1ECE2), RGBA(0xBFD2E6)]
         for look in [VisualizerLook.aurora, .curtain, .tide] {
@@ -223,6 +224,11 @@ enum PanelPictures {
                  CGSize(width: settings.theme.kit.settings.window.width, height: height), folder, "settings-\(name)")
         }
         for page in SettingsPage.allCases { whole(page, usual.height, page.rawValue.lowercased()) }
+        // The dock on, with what its page shows only at times.
+        let dockOn = SettingsDock(on: true, size: 56, hides: true, taken: "⌃⌥Space", hiddenAlready: true, copied: 2)
+        settings.state.dock = dockOn
+        whole(.dock, usual.height, "dock-on")
+        settings.state.dock = SettingsDock()
         // All of a page at once, in a window as high as it needs.
         settings.state.look = Look(palette: "ocean", style: .liquid, opacity: 0.4, text: TextLook(size: .medium, isBold: false))
         whole(.look, 620, "look-whole")
@@ -302,6 +308,10 @@ enum PanelPictures {
         whole(.widgets, 1000, "liquid-widgets-whole")
         (settings.state.music, settings.state.visualizer, settings.state.hindrance, settings.state.workspaces, settings.state.timeline) = (.card, .aurora, nil, false, .off)
         whole(.widgets, 800, "liquid-widgets-other")
+        whole(.dock, height, "liquid-dock")
+        settings.state.dock = dockOn
+        whole(.dock, height, "liquid-dock-on")
+        settings.state.dock = SettingsDock()
         // Names longer than there is room for, and the light that isn't above.
         let long = "One with a name that is a good deal longer than the place it has here, and goes on"
         settings.state.visualizer = .tide
@@ -363,6 +373,9 @@ enum PanelPictures {
             (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
             (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
             spoken(.widgets, "Widgets, other")
+            settings.state.dock = dockOn
+            spoken(.dock, "Dock, on")
+            settings.state.dock = SettingsDock()
             for (name, state) in states + [("checking", .checking)] { spoken(.general, "General, \(name)", state) }
             settings.state = usual
             let themes = [BarStyle.islands, .liquid].map { Theme(.named("ocean"), style: $0) }
@@ -623,6 +636,83 @@ enum PanelPictures {
             LinearGradient(colors: wall.map { Color($0) }, startPoint: .top, endPoint: .bottom)
             Image(decorative: picture, scale: 1).padding(.top, look == .curtain ? 33 : 0)
         }, size, folder, name)
+    }
+
+    /// The dock (docs/DOCK.md) at the foot of a built-in display: twelve tiles in every style, at three sizes, shrunk and
+    /// scrolling, and a tile in each state. The icons and names are made up.
+    private static func dock(_ folder: URL) {
+        let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956), barHeight: 33)
+        let colours: [UInt32] = [0x3E7BFA, 0xE0662F, 0x8A56D6, 0x2FB67C, 0xF2B43A, 0xE5484D, 0x22B8CF, 0xF06595, 0x7C8CF8, 0x9CCC65, 0xFF8A3D, 0x5C7CFA, 0x12B886, 0xCC5DE8]
+        let names = ["Lantern", "Quill", "Harbour", "Tally", "Fern", "Atlas", "Pebble", "Juniper", "Mosaic", "Orbit", "Kettle", "Prism", "Willow", "Cinder"]
+        let trash = (empty: NSImage(named: NSImage.trashEmptyName), full: NSImage(named: NSImage.trashFullName))
+        /// As macOS's own are drawn: a rounded square with some room around it, lighter on its top half.
+        func icon(_ index: Int) -> NSImage {
+            NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
+                let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 6.5, dy: 6.5), xRadius: 11.5, yRadius: 11.5)
+                NSColor(Color(RGBA(colours[index % colours.count]))).setFill()
+                shape.fill()
+                shape.addClip()
+                NSColor.white.withAlphaComponent(0.14).setFill()
+                NSRect(x: rect.minX, y: rect.midY, width: rect.width, height: rect.height / 2).fill()
+                return true
+            }
+        }
+        /// `sample.gone` is an app that isn't there any more, and `sample.long` has a long name.
+        func shown(_ tiles: [DockTile], full: Bool = false) -> [DockShown] {
+            tiles.enumerated().map { index, tile in
+                switch tile.what {
+                case .trash: DockShown(tile: tile, icon: full ? trash.full : trash.empty, name: "Trash")
+                case .item: DockShown(tile: tile, icon: NSWorkspace.shared.icon(for: .folder), name: "Folder")
+                case let .app(app):
+                    DockShown(tile: tile, icon: app == "sample.gone" ? nil : icon(index), name: app == "sample.long" ? "Lantern and Quill, the Long Edition" : names[index % names.count])
+                }
+            }
+        }
+        /// `count` tiles: pinned apps and the Trash. `running` and `front` count the apps from 0.
+        func apps(_ count: Int, running: [Int] = [], front: Int? = nil) -> [DockShown] {
+            shown(Dock.tiles(items: (0 ..< count - 1).map { .app("sample.\($0)") }, running: running.map { RunningApp("sample.\($0)", front: $0 == front) }))
+        }
+        /// The foot of the display, with the dock where it lies and room above it for a lifted tile's name.
+        /// With `held`, tile `held.tile` (from 0) is held with its middle at `held.at`, in icons from the capsule's top left.
+        func strip(_ theme: Theme, _ shown: [DockShown], size: CGFloat = Dock.startSize, lifted: String? = nil, held: (tile: Int, at: CGPoint)? = nil) -> (view: AnyView, height: CGFloat) {
+            let layout = Dock.layout(tiles: shown.count, size: size, on: display), below = display.frame.maxY - layout.capsule.minY
+            let drag = held.map { held in
+                let at = CGPoint(x: held.at.x * layout.icon, y: held.at.y * layout.icon)
+                return DockDrag(id: shown[held.tile].id, at: at, slot: Dock.slot(at: at, in: layout))
+            }
+            let above = max(theme.dock(icon: layout.icon, height: layout.capsule.height).above, drag.map { layout.icon / 2 - $0.at.y } ?? 0)
+            let height = (below + above + 12).rounded(.up)
+            let view = ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .top, endPoint: .bottom)
+                DockView(theme: theme, layout: layout, shown: shown, lifted: lifted, drag: drag).offset(x: layout.capsule.minX - display.frame.minX, y: height - below)
+            }
+            return (AnyView(view.frame(width: display.frame.width, height: height)), height)
+        }
+        func save(_ strips: [(view: AnyView, height: CGFloat)], _ name: String) {
+            draw(VStack(spacing: 0) { ForEach(strips.indices, id: \.self) { strips[$0].view } }, CGSize(width: display.frame.width, height: strips.map(\.height).reduce(0, +)), folder, name)
+        }
+        // Tiles 1, 3, 6 and 9 running, 3 in front, and 5 under the pointer.
+        let twelve = apps(12, running: [1, 3, 6, 9], front: 3), lifted = twelve[5].id
+        for style in BarStyle.allCases {
+            for palette in ["meniscus", "classic", "synthwave"] {
+                save([strip(Theme(.named(palette), style: style), twelve, lifted: lifted)], "dock-\(style)-\(palette)")
+            }
+            inBoth("ocean", style) { theme, clear in save([strip(theme, twelve, lifted: lifted)], "dock-\(style)-ocean\(clear)") }
+        }
+        for theme in [Theme(.named("meniscus"), style: .liquid), Theme.classic] {
+            let kit = "\(theme.kit)"
+            save([36.0, 48, 64].map { strip(theme, twelve, size: $0, lifted: lifted) }, "dock-sizes-\(kit)")
+            for count in [40, 60] { save([strip(theme, apps(count, running: [2, 30], front: 30))], "dock-\(count)-\(kit)") }
+            // Tile 2 held half an icon above the capsule, between tiles 7 and 8, the room made there; then off the dock.
+            let between = Dock.layout(tiles: twelve.count, size: Dock.startSize, on: display).tiles[6].maxX / Dock.startSize
+            save([strip(theme, twelve, held: (1, CGPoint(x: between, y: -0.5)))], "dock-drag-\(kit)")
+            save([strip(theme, twelve, held: (1, CGPoint(x: between, y: -1.5)))], "dock-off-\(kit)")
+            let states = Dock.tiles(
+                items: ["sample.0", "sample.1", "sample.2", "sample.3", "sample.gone", "sample.long"].map { .app($0) } + [DockItem(kind: .folder, place: Data([1]))],
+                running: [RunningApp("sample.1"), RunningApp("sample.2", front: true), RunningApp("sample.3", opening: true)]
+            )
+            save([strip(theme, shown(states), lifted: "app:sample.long"), strip(theme, shown(Dock.tiles(items: [.app("sample.0")], running: []), full: true))], "dock-states-\(kit)")
+        }
     }
 
     private static func timeline(_ theme: Theme, _ edge: TimelineEdge, _ now: Date, _ folder: URL, _ name: String) {

@@ -30,7 +30,7 @@ struct SettingsItem: Identifiable, Equatable {
 }
 
 enum SettingsPage: String, CaseIterable {
-    case look = "Look", icons = "Icons", clock = "Clock", widgets = "Widgets", general = "General"
+    case look = "Look", icons = "Icons", clock = "Clock", widgets = "Widgets", dock = "Dock", general = "General"
 }
 
 struct DisplayChoice: Equatable, Identifiable {
@@ -53,6 +53,7 @@ struct SettingsState: Equatable {
     var hindrance: Visualizer.Hindrance?
     var login: LoginItem?
     var look = Look()
+    var dock = SettingsDock()
 }
 
 final class SettingsModel: ObservableObject {
@@ -75,6 +76,14 @@ final class SettingsModel: ObservableObject {
     var setVisualizer: (VisualizerLook) -> Void = { _ in }
     var setLook: (Look) -> Void = { _ in }
     var setLogin: (Bool) -> Void = { _ in }
+    var setDock: (Bool) -> Void = { _ in }
+    /// In points.
+    var setDockSize: (Double) -> Void = { _ in }
+    var setDockHides: (Bool) -> Void = { _ in }
+    /// Takes the next key pressed with two of ⌃ ⌥ ⌘ as the dock's hotkey.
+    var recordHotkey: () -> Void = {}
+    var stopRecording: () -> Void = {}
+    var copyDockApps: () -> Void = {}
     var allowCapture: () -> Void = {}
 
     /// What the window is drawn with. It is always solid.
@@ -105,6 +114,7 @@ struct SettingsView: View {
                 case .icons: IconsPage(model: model, theme: theme)
                 case .clock: ClockPage(clock: clock, theme: theme)
                 case .widgets: WidgetsPage(model: model, theme: theme)
+                case .dock: DockPage(model: model, theme: theme)
                 case .general: GeneralPage(model: model, updates: updates, theme: theme)
                 }
             }
@@ -418,8 +428,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// The app to give focus back to: going background-only again would leave it to chance.
     private var previous: NSRunningApplication?
     var onClose: () -> Void = {}
+    var onResignKey: () -> Void = {}
 
     var isOpen: Bool { window != nil }
+    /// Whether the event is for this window, not another of the app's, like the music card.
+    func owns(_ event: NSEvent) -> Bool { window != nil && event.window === window }
 
     init(clock: ClockModel) { self.clock = clock }
 
@@ -469,6 +482,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
+
+    func windowDidResignKey(_ notification: Notification) { onResignKey() }
 
     func windowWillClose(_ notification: Notification) {
         if NSColorPanel.sharedColorPanelExists { NSColorPanel.shared.close() }

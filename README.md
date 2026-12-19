@@ -23,6 +23,9 @@ first round is written and was tried signed out, beside Menubar and on the live 
 It ran on the live bar on 2026-12-16. The third is the [Timeline](docs/TIMELINE.md): today as a ruler down an edge of the
 desktop, with a card for each event; the clock counts down to the next one and has a button to join its call. The fourth is
 the [Visualizer](docs/VISUALIZER.md): light on the wallpaper, Aurora, Curtain or Tide, that moves to whatever the Mac plays.
+Beside the bar there is now a [dock](docs/DOCK.md) of its own, off until it is turned on in Settings › Dock: one capsule at the
+foot of every display with the pinned and running apps and the Trash, while the macOS Dock is hidden and its settings kept to be
+put back.
 
 ## Install
 
@@ -95,7 +98,8 @@ swift run meniscus         # on the live bar; quit with Ctrl-C or the right-clic
                                 #   Without it the first start switches to Liquid, also in the
                                 #   settings of an installed version too old to know it (before 0.3).
                                 #   MENISCUS_DRAWS=1 prints once a minute how often what is on
-                                #   the bar was drawn. A packed app gets them with open --env.
+                                #   the bar was drawn, and MENISCUS_DOCK_TALKS=1 the dock's counts,
+                                #   as --dock does. A packed app gets them with open --env.
 swift run meniscus --music [card|pill]  # only the YouTube Music player (docs/MUSIC.md), beside
                                 #   another menu bar manager: draws nothing on the bar
 swift run meniscus --music check-sign-in 45  # copy the browser's YouTube sign-in into a
@@ -119,6 +123,16 @@ swift run meniscus --workspaces [arrows]  # only the desktops' tiles (docs/WORKS
                                 #   the bar; `arrows` goes one desktop at a time
 swift run meniscus --workspaces check DIR  # read the desktops once, as counts, and save pictures
                                 #   of the tiles in every theme
+swift run meniscus --dock [edge] # only the dock (docs/DOCK.md), at the foot of every display: the
+                                #   macOS Dock's apps and the running ones. In the app the switch in Settings ›
+                                #   Dock runs it, keeps its apps and hides the macOS Dock. Alone it saves nothing and leaves the real
+                                #   Dock as it is, so it runs beside any dock but the app's own: a Dock the app or a
+                                #   killed run left hidden, it puts back. Clicks open, bring forward or hide;
+                                #   `edge` hides it until the pointer reaches the bottom edge; ⌃⌥⌘D puts it away
+                                #   or holds it up; it hides over a full-screen app. Prints counts
+swift run meniscus --dock hide  # the same, with the macOS Dock hidden while it runs and put back as it was
+                                #   when it stops. A Dock hidden already, by another dock app, is left as it
+                                #   is. After a run that was killed, the next `--dock` puts the macOS Dock back
 .build/app/Meniscus.app/Contents/MacOS/Meniscus --visualizer [aurora|curtain|tide]  # only the
                                 #   light on the desktop (docs/VISUALIZER.md), after scripts/app.sh; prints
                                 #   how loud bass, middle and treble are

@@ -9,6 +9,8 @@ final class Tile: NSPanel {
     /// The level of the covers, just above macOS's bar. What lies on them and the panels are one higher, and
     /// everything of ours on the desktop is below.
     static let covers = 25
+    /// The dock's: the real Dock's level, over ordinary windows and under the bar's (research/023 B).
+    static let dock = 20
 
     /// Where the tile belongs, in global top-left coordinates.
     private(set) var target: CGRect = .zero

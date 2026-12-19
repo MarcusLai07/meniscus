@@ -103,6 +103,7 @@ struct LiquidMenu<Value: Hashable>: View {
     var options: [(Value, String)]
     var theme: Theme
     @FocusState private var focused: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         HStack(spacing: 6) {
@@ -124,6 +125,7 @@ struct LiquidMenu<Value: Hashable>: View {
             }
         }
         .overlay { if focused { Capsule().inset(by: -3).strokeBorder(Color(theme.focus), lineWidth: 2) } }
+        .compositingGroup().opacity(isEnabled ? 1 : 0.45)
         // A long name gives way.
         .fixedSize(horizontal: false, vertical: true)
     }

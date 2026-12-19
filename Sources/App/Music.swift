@@ -546,9 +546,15 @@ final class Music {
         window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
     }
 
+    /// The dock that is up on a display, which the card keeps above (docs/DOCK.md).
+    var dockRoom: (UInt32) -> DockLayout? = { _ in nil }
+
+    /// The dock came, went or changed.
+    func dockMoved() { settle(animated: true) }
+
     private func settle(animated: Bool, done: @escaping () -> Void = {}) {
         guard look == .card, let (screen, place) = home() else { return done() }
-        let usable = Geometry.global(screen.visibleFrame)
+        let usable = Dock.clear(Geometry.global(screen.visibleFrame), of: dockRoom(Geometry.id(of: screen)))
         var size = model.browsing ? openSize : model.theme.player.card
         size.height = min(size.height, usable.height - 16)
         if model.browsing { fit(size.height) }

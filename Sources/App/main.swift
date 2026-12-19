@@ -31,9 +31,9 @@ application.mainMenu = {
     return main
 }()
 
-// Quit cleanly on Ctrl-C or kill, so the battery history is saved.
+// Quit cleanly on Ctrl-C, kill, or the terminal closing, so the battery history is saved and a hidden macOS Dock put back.
 var signalSources: [DispatchSourceSignal] = []
-for number in [SIGINT, SIGTERM] {
+for number in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
     signal(number, SIG_IGN)
     let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
     source.setEventHandler { NSApp.terminate(nil) }

@@ -460,6 +460,41 @@ dragged into another order. From then on that order is kept (`Wishes.order`):
   follows the hand. When the items themselves change, as when an app starts again, the order holds.
 - `Gatherer` waits and gives up as above. Until someone arranges the items, macOS's order is left alone.
 
+### 4.10 The dock
+
+[docs/DOCK.md](DOCK.md) says what it does. `DockController` runs beside `Surface` and owes it nothing, so the dock stays while a
+bar slides away. The app starts one while the switch `dock` is on and lets it go when it goes off; `--dock` starts one alone,
+which keeps its list in memory. Its rules are pure, in `BarModel`: the tiles and their order (`Dock.tiles`), sizes, shrinking
+and scrolling (`Dock.layout`), shown or hidden (`DockHiding`), clicks, drags and drops, the menu's rows (`DockMenu`), the stored
+list (`DockList`), and what to write to the real Dock (`DockSettings`).
+
+- **Its windows.** One per display, at the real Dock's level, 20 (`Tile.dock`): over ordinary windows, under the bar's. The
+  window reaches above the capsule for a lifted tile and its name, and down to the edge for the capsule to slide out of;
+  clicks go through wherever nothing is drawn. It never takes the focus. A click on it doesn't close a bar panel unless it
+  brings an app forward (`DockAction.bringsForward`, or Open, Show in Finder or New Window from its menu), and a click on
+  the bar does count as a click elsewhere for a dock held up by the hotkey.
+- **What it reads.** `DockWatch` observes `NSWorkspace.runningApplications` and each app's `isFinishedLaunching`, which some
+  apps never set, so an app counts as opening for 10 s from its launch at most, and is read once more then. It reads
+  the macOS Dock's pinned apps from its settings with them (research/023 C). They become the first list, and are read again
+  for "Copy the macOS Dock's apps again". Full screen comes from `DesktopsWatch` as for Workspaces: a full-screen app's desktop has no number.
+  The Trash looks full while Finder's Empty Trash is enabled, read every 10 s and after a change of ours.
+- **The real Dock** can't be quit, only hidden: `autohide` on and `autohide-delay` 1000 in `com.apple.dock`, which count
+  only after the Dock restarts (research/022 A). What was there is stored in `dockSystem` before anything is written, so a
+  crash leaves it to be put back at the next launch, or carried on if the dock is still on; without Accessibility it is put
+  back whatever the switch says. The Dock to restart is found in the kernel's list of processes, where one launchd has only
+  just started is already, so two writes close together both count. A Dock found hidden by a long
+  delay is someone else's: it is used as it is, and read again 1 s and 3 s after any app quits, so that when the other dock
+  app shows it again it is taken then. With no display connected for 3 s the real Dock comes back.
+- **The hotkey** is Carbon's `RegisterEventHotKey` (`Hotkey`), which needs no permission and takes the key from every other
+  app. It is registered exclusively: one that another app holds exclusively too is refused and the one before stays; one
+  held the ordinary way can't be told (research/023 B), and while ours is registered that app doesn't hear it (the header
+  says so; not tried). It needs two
+  of ⌃ ⌥ ⌘, since one alone is a key apps or typing use (⌘W, ⌃C, ⌥E), and isn't ⌥⌘D, macOS's own for the Dock's hiding.
+  While Settings waits for a key every hotkey is off (`HotkeysOff`, `PushSymbolicHotKeyMode`), so that one another app
+  holds reaches the recorder; macOS turns them on again if Meniscus stops being in front.
+- **Keeping clear.** `room(on:)` is a display's layout while its dock is up and always shown. The Timeline and the music card
+  end above it (`Dock.clear`), and are placed again when its top moves. Other apps' windows wait for the second release.
+
 ## 5. Decisions and open questions
 
 **D1. What "hide an item" means.** Options, and what is known:

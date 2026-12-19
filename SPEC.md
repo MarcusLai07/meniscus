@@ -6,7 +6,8 @@ are made; don't let it drift from the code.
 
 ## 1. Purpose
 
-A menu bar app for one person's Mac, rebuilt from zero with its own engine. It
+A menu bar app for one person's Mac, rebuilt from zero with its own engine, and
+since 2026-12-17 a dock as well (§2c). It
 should feel minimal and fluid: few settings, nothing that flickers or jumps, and
 motion that follows what the user does.
 
@@ -96,6 +97,35 @@ Decided (2026-12-13):
 - **Open at login** (2026-12-17) is a switch in Settings › General, off until the person turns it on. Only the packed app has it.
 - **Updates** (2026-12-17): it offers its own releases, in the right-click menu and Settings › General, and installs one at a click
   ([docs/UPDATES.md](docs/UPDATES.md)). It reaches the private repository with the GitHub CLI's sign-in.
+
+## 2c. New: a dock of our own
+
+Approved 2026-12-17 ([docs/DOCK.md](docs/DOCK.md), [research/022](research/022-a-dock-of-our-own.md),
+[research/023](research/023-a-dock-on-the-screen.md)). The first of its three releases is built (2026-12-19): the capsule, tiles,
+hiding, the right-click menu, the Trash, the real Dock hidden, and Settings › Dock.
+Ganella and CoolDock are the references, as StableBar is for the bar: what they do, never their code.
+
+- **Meniscus draws a dock and hides the macOS Dock while its own is on.** One capsule, lifted off the bottom
+  edge, the same on every display. Bottom edge only.
+- **It is a switch in Settings › Dock, off until the person turns it on.** No update turns it on.
+- **The real Dock's settings are saved first and put back exactly**: when the switch goes off, when the app
+  quits, and at the next launch after a crash, so the Mac is left with no dock only between a crash and the next
+  launch, and in the case that follows. A Dock found hidden already, by
+  another dock app running or one that quit and left it so, is used as it is: nothing is written, kept or put back
+  (2026-12-18). If that app shows it again on quitting, it is taken then and put back as usual (2026-12-19).
+- **Always shown, with other apps' windows kept clear of it**, or hidden until the pointer reaches the bottom
+  edge. Keeping clear means moving other apps' windows through Accessibility, which the app hadn't done before.
+  Until the second release only Meniscus's own Timeline and music card keep clear; other windows go under it.
+- Pinned apps, then running apps that aren't pinned, then folders and the Trash. No magnification.
+- Window previews when the pointer rests on a tile, badges read from the real Dock, folders that open as a
+  panel, and six notices above the dock.
+- **Three settings**: size, which way it hides, and the hotkey that hides and shows it.
+- **In three releases**, after the first Liquid release: the capsule, tiles, hiding, the menu, the Trash and
+  the real Dock hidden; then windows kept clear, previews and badges; then folders and notices.
+- **One process still** (§4): a controller of its own beside the bar's, not a helper app.
+
+Later pages, not decided here: bar widgets that can live in the dock, new widgets, and profiles, an AI
+assistant and hiding from screen sharing. The last three go against "few settings, one process".
 
 ## 3. Inventory of what Menubar does today
 

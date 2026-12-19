@@ -239,6 +239,12 @@ final class DayTimeline {
         }
     }
 
+    /// The dock that is up on a display, which the ruler keeps above (docs/DOCK.md).
+    var dockRoom: (UInt32) -> DockLayout? = { _ in nil }
+
+    /// The dock came, went or changed.
+    func dockMoved() { place() }
+
     init(clock: ClockModel) {
         self.clock = clock
         // On the desktop: above its icons, below every window.
@@ -255,11 +261,11 @@ final class DayTimeline {
         }
     }
 
-    /// The space between the menu bar and the Dock, a little in from the edge.
+    /// The space between the menu bar and the Dock, or ours, a little in from the edge.
     private func place() {
         leave()
         guard edge != .off, let screen = NSScreen.screens.first(where: { $0.uuid == display }) ?? NSScreen.screens.first else { return ruler.hide() }
-        let room = Geometry.global(screen.visibleFrame).insetBy(dx: 6, dy: 8)
+        let room = Dock.clear(Geometry.global(screen.visibleFrame), of: dockRoom(Geometry.id(of: screen))).insetBy(dx: 6, dy: 8)
         let x = edge == .left ? room.minX : room.maxX - DayRulerView.width
         ruler.move(to: CGRect(x: x, y: room.minY, width: DayRulerView.width, height: room.height), animated: ruler.isVisible)
         ruler.show()

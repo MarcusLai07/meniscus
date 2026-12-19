@@ -8,5 +8,7 @@ enum Motion {
     static var isReduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     static var spring: Animation? { isReduced ? nil : .spring(response: 0.36, dampingFraction: 0.86) }
     static var duration: Double { isReduced ? 0 : 0.32 }
+    /// An app that is opening: up and down, 0.3 s each way, until it is ready. Nil under Reduce motion: it stays still.
+    static var bob: Animation? { isReduced ? nil : .easeInOut(duration: 0.3).repeatForever(autoreverses: true) }
     static let curve = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
 }

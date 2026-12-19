@@ -250,26 +250,29 @@ struct SettingsSwitch: View {
     }
 }
 
-/// From nothing to all, with the percentage beside it.
+/// From nothing to all, with the percentage beside it, or what `text` makes of it.
 struct SettingsSlider: View {
     var label: String
     @Binding var value: Double
+    var text: (Double) -> String = { $0.formatted(.percent.precision(.fractionLength(0))) }
     var theme: Theme
 
     var body: some View {
-        let percent = value.formatted(.percent.precision(.fractionLength(0)))
+        let percent = text(value)
         switch theme.kit {
         case .standard:
             LabeledContent(label) {
                 HStack {
-                    Slider(value: $value, in: 0 ... 1).labelsHidden().frame(width: 190).accessibilityLabel(label)
+                    Slider(value: $value, in: 0 ... 1).labelsHidden().frame(width: 190).accessibilityLabel(label).accessibilityValue(percent)
                     Text(percent).monospacedDigit().foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
                 }
             }
         case .liquid:
             SettingsLine(label: label, theme: theme) {
                 LiquidSlider(value: $value, theme: theme)
-                    .accessibilityRepresentation { Slider(value: $value, in: 0 ... 1).labelsHidden().accessibilityLabel(label) }
+                    .accessibilityRepresentation {
+                        Slider(value: $value, in: 0 ... 1).labelsHidden().accessibilityLabel(label).accessibilityValue(percent)
+                    }
                 Text(percent).font(theme.font(14, .semibold, digits: true)).frame(width: 46, alignment: .trailing)
             }
         }
