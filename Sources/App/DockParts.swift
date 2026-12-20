@@ -6,11 +6,21 @@ import AppKit
 import BarModel
 import SwiftUI
 
-/// A tile as it is drawn. `icon` nil: an app that isn't on this Mac any more.
+/// A tile as it is drawn. `icon` nil: an app, a folder or a file that isn't there any more.
 struct DockShown: Identifiable {
+    enum Face {
+        case icon
+        /// An app folder: its first apps on a plate, in its colour if it has one.
+        case group([NSImage], RGBA?)
+        /// A Finder folder with a colour of its own.
+        case folder(RGBA)
+    }
+
     var tile: DockTile
     var icon: NSImage?
     var name: String
+    var badge: String? = nil
+    var face = Face.icon
     var id: String { tile.id }
 }
 
@@ -20,6 +30,8 @@ struct DockDrag: Equatable {
     var id: String
     var at: CGPoint
     var slot: Int?
+    /// The tile it would go into a folder with.
+    var into: String? = nil
 }
 
 /// Sizes from the icon's, as `PanelMeasures` are from the kit.
@@ -56,6 +68,9 @@ struct DockView: View {
     /// How far the tiles are moved along, from 0 to `layout.overflow`.
     var scroll: CGFloat = 0
     var drag: DockDrag? = nil
+    /// Files would be pinned before this tile.
+    var mark: Int? = nil
+    var naming = true
 
     var body: some View {
         let measures = theme.dock(icon: layout.icon, height: layout.capsule.height)
@@ -78,7 +93,8 @@ struct DockView: View {
             }
             if let drag, let one = shown.first(where: { $0.id == drag.id }) {
                 // Over the rest, outside the tiles' moving along and their clipping, so that it shows off the dock too.
-                DockIcon(theme: theme, icon: one.icon, size: layout.icon)
+                DockFace(theme: theme, one: one, size: layout.icon)
+                    .scaleEffect(drag.into == nil ? 1 : 0.7)
                     .opacity(drag.slot == nil ? 0.5 : 1)
                     .position(x: drag.at.x, y: drag.at.y)
             }
@@ -87,14 +103,12 @@ struct DockView: View {
         .animation(Motion.spring, value: shown.map(\.id))
         .animation(Motion.spring, value: lifted)
         .animation(Motion.spring, value: drag?.slot)
+        .animation(Motion.spring, value: drag?.into)
+        .animation(Motion.spring, value: mark)
     }
 
     /// Which square each tile sits in: while one is held, the others leave its room, at `slot` or where it was.
-    private func square(_ index: Int, held from: Int?) -> CGRect {
-        guard let from, let drag else { return layout.tiles[index] }
-        let room = drag.slot.map { $0 > from ? $0 - 1 : $0 } ?? from, other = index < from ? index : index - 1
-        return layout.tiles[min(other < room ? other : other + 1, layout.tiles.count - 1)]
-    }
+    private func square(_ index: Int, held from: Int?) -> CGRect { Dock.square(index, held: from, slot: drag?.slot, in: layout) }
 
     /// Each where the layout puts it, with its mark under it in the padding.
     private func tiles(_ measures: DockMeasures) -> some View {
@@ -105,20 +119,88 @@ struct DockView: View {
                 Group {
                     // The held tile is drawn over the rest, in `body`.
                     if index != held {
-                        DockIcon(theme: theme, icon: one.icon, size: square.width)
+                        // What a held app would go into a folder with.
+                        if one.id == drag?.into {
+                            RoundedRectangle(cornerRadius: square.width * 0.26, style: .continuous).fill(Color(theme.accent).opacity(0.28))
+                                .overlay { RoundedRectangle(cornerRadius: square.width * 0.26, style: .continuous).strokeBorder(Color(theme.accent), lineWidth: 2) }
+                                .frame(width: square.width * 1.12, height: square.width * 1.12)
+                                .position(x: square.midX, y: square.midY)
+                        }
+                        DockFace(theme: theme, one: one, size: square.width)
+                            .scaleEffect(one.id == drag?.into ? 0.8 : 1)
                             .modifier(Bob(on: one.tile.opening, height: measures.lift))
                             .position(x: square.midX, y: square.midY - up)
                         DockMark(theme: theme, tile: one.tile, measures: measures)
                             .position(x: square.midX, y: square.maxY + square.minY / 2)
-                        if up > 0 {
+                        if up > 0, naming {
                             DockName(theme: theme, name: one.name)
                                 .position(x: square.midX, y: square.minY - up - DockName.gap - DockName.height / 2)
                         }
                     }
                 }
-                .transition(.opacity.combined(with: .scale))
+                // Out of its own place: each of these is as large as the dock, whose middle it would come from.
+                .transition(.opacity.combined(with: .scale(scale: 0, anchor: UnitPoint(x: square.midX / layout.capsule.width, y: square.midY / layout.capsule.height))))
+            }
+            if let mark, !layout.tiles.isEmpty {
+                let gap = layout.icon / 6, next = layout.tiles.indices.contains(mark) ? layout.tiles[mark].minX : (layout.tiles.last?.maxX ?? 0) + gap
+                Capsule().fill(Color(theme.accent)).frame(width: 3, height: layout.icon * 0.9).position(x: next - gap / 2, y: layout.capsule.height / 2)
             }
         }
+    }
+}
+
+/// What a tile shows, and the badge on its corner.
+private struct DockFace: View {
+    var theme: Theme
+    var one: DockShown
+    var size: CGFloat
+
+    var body: some View {
+        face.frame(width: size, height: size)
+            .overlay(alignment: .topTrailing) { if let badge = one.badge { DockBadge(text: badge, icon: size).offset(x: size * 0.03, y: -size * 0.01) } }
+    }
+
+    @ViewBuilder private var face: some View {
+        switch one.face {
+        case .icon: DockIcon(theme: theme, icon: one.icon, size: size)
+        case let .group(icons, colour):
+            let shape = RoundedRectangle(cornerRadius: size * 0.2, style: .continuous), side = size * 0.31, plate = colour.map { Color($0) } ?? Color(theme.text).opacity(0.18)
+            ZStack {
+                shape.fill(plate)
+                shape.strokeBorder(Color(theme.text).opacity(0.22), lineWidth: 1)
+                VStack(spacing: size * 0.04) {
+                    ForEach([0, 2], id: \.self) { row in
+                        HStack(spacing: size * 0.04) {
+                            ForEach(row ..< row + 2, id: \.self) { index in
+                                if icons.indices.contains(index) { Image(nsImage: icons[index]).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: side, height: side) }
+                                else { Color.clear.frame(width: side, height: side) }
+                            }
+                        }
+                    }
+                }
+            }
+            // As much smaller than its square as macOS's icons are drawn.
+            .padding(size * 0.1)
+        case let .folder(colour):
+            Image(systemName: "folder.fill").resizable().aspectRatio(contentMode: .fit)
+                .foregroundStyle(LinearGradient(colors: [Color(colour.mixed(with: RGBA(0xFFFFFF), 0.28)), Color(colour)], startPoint: .top, endPoint: .bottom))
+                .padding(.horizontal, size * 0.03)
+        }
+    }
+}
+
+/// Red in every theme, as the person knows it.
+private struct DockBadge: View {
+    var text: String
+    var icon: CGFloat
+
+    var body: some View {
+        let height = max(icon * 0.36, 12)
+        Text(text).font(.system(size: height * 0.66, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(.white)
+            .lineLimit(1).fixedSize().padding(.horizontal, height * 0.28)
+            .frame(minWidth: height).frame(height: height)
+            .background(Capsule().fill(Color(RGBA(0xE03131))))
+            .accessibilityLabel("Badge \(text)")
     }
 }
 

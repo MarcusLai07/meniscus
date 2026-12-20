@@ -129,6 +129,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         // MENISCUS_LIGHTS=always shows the lights widget with nothing in use, to see where it goes.
         surface.alwaysShowLights = ProcessInfo.processInfo.environment["MENISCUS_LIGHTS"] == "always"
         surface.onAction = { [weak self] action, snapshot in self?.handle(action, on: snapshot) }
+        // The dock's own closes as one of the bar's opens.
+        surface.onPanelOpened = { [weak self] in self?.dock?.closePanels() }
         // Later, when what closed it has begun.
         surface.onPanelClosed = { [weak self] in
             self?.revealPictures = [:]
@@ -313,6 +315,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.music?.dockMoved()
         }
         dock.onBringsForward = { [weak self] in self?.closePanels() }
+        dock.onPanel = { [weak self] in self?.closePanels() }
         dock.theme = surface.theme
         dock.size = Dock.size(stored: defaults.object(forKey: "dockSize") as? Double)
         dock.hides = defaults.bool(forKey: "dockHides")
@@ -626,6 +629,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if settings.isOpen { refreshSettings() }
         case .nothing:
             closePanels()
+            dock?.closePanels()
         case .music:
             openMusic(on: snapshot)
         case .settings:
@@ -666,6 +670,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// since the bar is where it was asked for.
     private func openMusic(on snapshot: BarSnapshot) {
         guard let music else { return }
+        dock?.closePanels()
         if music.look == .off { music.model.act(.look(.pill)) }
         if music.look == .card { return music.model.act(.browse) }
         guard let anchor = surface.musicAnchor(on: snapshot.display.id), !music.model.browsing else { return }
@@ -688,6 +693,7 @@ final class AppController: NSObject, NSApplicationDelegate {
               bar.titles.count > 1
         else { return }
         closePanels()
+        dock?.closePanels()
         let menu = AppMenusMenu(bar: bar, after: cover.titles.count, actuator: actuator)
         appMenus = menu
         menu.onSearch = { [weak self] in

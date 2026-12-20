@@ -168,6 +168,7 @@ final class Surface {
         self.clock = clock
         panel.onKind = { [weak self] kind in
             if kind != .calendar { self?.clock.rest() }
+            if kind != nil { self?.onPanelOpened() }
         }
         panel.onClose = { [weak self] in
             self?.layout(animated: false)
@@ -216,6 +217,7 @@ final class Surface {
     /// The icons of the arrow that opened them, as there may be several.
     private var opened: Set<ItemID> = []
 
+    var onPanelOpened: () -> Void = {}
     var onPanelClosed: () -> Void = {}
 
     /// The display whose overflow macOS has open for our reveal bar.

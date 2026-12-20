@@ -102,7 +102,8 @@ Decided (2026-12-13):
 
 Approved 2026-12-17 ([docs/DOCK.md](docs/DOCK.md), [research/022](research/022-a-dock-of-our-own.md),
 [research/023](research/023-a-dock-on-the-screen.md)). The first of its three releases is built (2026-12-19): the capsule, tiles,
-hiding, the right-click menu, the Trash, the real Dock hidden, and Settings › Dock.
+hiding, the right-click menu, the Trash, the real Dock hidden, and Settings › Dock. The second and third came
+together in 0.6.0 (2026-12-20): windows kept clear, previews and badges; folders, files and notices.
 Ganella and CoolDock are the references, as StableBar is for the bar: what they do, never their code.
 
 - **Meniscus draws a dock and hides the macOS Dock while its own is on.** One capsule, lifted off the bottom
@@ -114,8 +115,8 @@ Ganella and CoolDock are the references, as StableBar is for the bar: what they 
   another dock app running or one that quit and left it so, is used as it is: nothing is written, kept or put back
   (2026-12-18). If that app shows it again on quitting, it is taken then and put back as usual (2026-12-19).
 - **Always shown, with other apps' windows kept clear of it**, or hidden until the pointer reaches the bottom
-  edge. Keeping clear means moving other apps' windows through Accessibility, which the app hadn't done before.
-  Until the second release only Meniscus's own Timeline and music card keep clear; other windows go under it.
+  edge. Keeping clear means moving other apps' windows through Accessibility, which the app hadn't done before: only
+  after the mouse is let go, only when one ends under the capsule, and with its height given back when the dock goes.
 - Pinned apps, then running apps that aren't pinned, then folders and the Trash. No magnification.
 - Window previews when the pointer rests on a tile, badges read from the real Dock, folders that open as a
   panel, and six notices above the dock.

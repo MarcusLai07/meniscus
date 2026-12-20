@@ -67,9 +67,13 @@ A borderless, non-activating panel in an app with the policy `.prohibited`, as `
   each clicked once: filled with black at alpha 0 the click went through; at 0.002, 0.004, 0.008, 0.02 and 0.05 it was
   taken; with macOS's glass behind, every one was taken, alpha 0 included. So the capsule takes clicks wherever it is drawn,
   and only what is fully clear lets them through.
+- **SwiftUI is stricter about a control inside a window** (2026-12-20). A menu's own button at opacity 0.02, drawn over by one of
+  ours, never got a click, though it was there and enabled; at 0.05 neither, at 0.2 the menu opened. Settings' menus in Liquid
+  were dead for that. A `Menu` with a label of ours opens at every place on it.
 - **Full screen**: with `.fullScreenAuxiliary` the panel shows over a full-screen app. Taking that behaviour away while
   it was there didn't remove it, so "only when asked" isn't settled.
-- **Drops weren't tried.** A drag from Finder is for a person to do.
+- **Drops** weren't tried then. With a test window's own files (2026-12-20) a folder was pinned, a file moved into it, and one came
+  out of its panel. A drag made by a script has to keep moving: held still, the dock heard of it only after it was let go.
 - A script needs the app's own event loop for any of this: with a bare run loop, nothing arrived at all.
 
 ## C. What the tiles are read from

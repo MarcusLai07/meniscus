@@ -127,11 +127,11 @@ struct DockLayoutTests {
 struct DockClickTests {
     let builtIn = DisplayInfo(id: 1, frame: CGRect(x: 1920, y: 60, width: 1470, height: 956), barHeight: 32)
 
-    @Test("A click opens or brings forward, hides the app in front and opens the Trash; a folder waits")
+    @Test("A click opens or brings forward, hides the app in front and opens the Trash, a folder's panel or a file")
     func clicks() {
-        let folder = DockItem(kind: .folder, place: Data([1]))
-        let tiles = Dock.tiles(items: [.app("a"), .app("b"), folder], running: [RunningApp("b", front: true), RunningApp("c")])
-        #expect(tiles.map(Dock.click) == [.open("a"), .hide("b"), .open("c"), .nothing, .openTrash])
+        let folder = DockItem(kind: .folder, place: Data([1])), file = DockItem(kind: .file, place: Data([2])), group = DockItem(kind: .appFolder, name: "Work", holds: [.app("z")])
+        let tiles = Dock.tiles(items: [.app("a"), .app("b"), folder, file, group], running: [RunningApp("b", front: true), RunningApp("c")])
+        #expect(tiles.map(Dock.click) == [.open("a"), .hide("b"), .open("c"), .openFolder(folder), .openFile(file), .openFolder(group), .openTrash])
     }
 
     @Test("A click that opens or brings forward closes a bar panel; hiding the app in front and a folder don't (Question 16)")
@@ -139,7 +139,8 @@ struct DockClickTests {
         #expect(DockAction.open("a").bringsForward)
         #expect(DockAction.openTrash.bringsForward)
         #expect(!DockAction.hide("a").bringsForward)
-        #expect(!DockAction.nothing.bringsForward)
+        #expect(DockAction.openFile(DockItem(kind: .file)).bringsForward)
+        #expect(!DockAction.openFolder(DockItem(kind: .folder)).bringsForward)
     }
 
     @Test("The tile under the pointer: gaps are shared, the ends belong to none")

@@ -95,8 +95,7 @@ struct LiquidSegments<Value: Hashable>: View {
     }
 }
 
-/// One of a few in a menu: macOS's own, which can't be seen, over what it would look like here. So the menu, the keyboard and
-/// VoiceOver are as everywhere.
+/// One of a few in a menu: macOS's own, opened by a button that looks as everything here does.
 struct LiquidMenu<Value: Hashable>: View {
     var label: String
     @Binding var selection: Value
@@ -106,29 +105,39 @@ struct LiquidMenu<Value: Hashable>: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(options.first { $0.0 == selection }?.1 ?? "").font(theme.font(13.5, .semibold)).lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
-        }
-        .foregroundStyle(Color(theme.text))
-        .padding(.leading, 14).padding(.trailing, 11).frame(height: 32)
-        .background(Capsule().fill(Color(theme.text).opacity(0.09)))
-        .accessibilityHidden(true)
-        .overlay {
-            GeometryReader { proxy in
-                // As large as macOS has it, so that it lies under all of the capsule.
-                Picker(label, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.menu).labelsHidden()
-                    .controlSize(.extraLarge).focused($focused)
-                    .frame(width: proxy.size.width, height: proxy.size.height).clipped().contentShape(Rectangle())
-                    // Nothing at all would let the clicks through.
-                    .opacity(0.02)
+        let chosen = options.first { $0.0 == selection }?.1 ?? ""
+        // macOS's menu under a button of ours. Not its own button made nearly clear over it, as it was: at an opacity of 0.05
+        // and less SwiftUI sent it no clicks, and the menu never opened (found 2026-12-20; at 0.2 it did).
+        Menu {
+            // Each with its tick. A picker in a menu comes between two lines.
+            ForEach(options, id: \.0) { option in
+                Toggle(option.1, isOn: Binding(get: { option.0 == selection }, set: { _ in selection = option.0 }))
             }
+        } label: {
+            HStack(spacing: 6) {
+                Text(chosen).font(theme.font(13.5, .semibold)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
+            }
+            .foregroundStyle(Color(theme.text))
+            .padding(.leading, 14).padding(.trailing, 11).frame(height: 32)
+            .background(Capsule().fill(Color(theme.text).opacity(0.09)))
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button).buttonStyle(AsDrawn()).menuIndicator(.hidden)
+        .focused($focused).focusEffectDisabled()
+        .accessibilityRepresentation {
+            Picker(label, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.menu).labelsHidden()
         }
         .overlay { if focused { Capsule().inset(by: -3).strokeBorder(Color(theme.focus), lineWidth: 2) } }
         .compositingGroup().opacity(isEnabled ? 1 : 0.45)
         // A long name gives way.
         .fixedSize(horizontal: false, vertical: true)
     }
+}
+
+/// Without the plain style's own dimming: what it is on dims itself.
+private struct AsDrawn: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 /// A little vessel, full while it is on.

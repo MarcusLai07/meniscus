@@ -52,6 +52,28 @@ public enum Capture {
         }
     }
 
+    /// Pictures of other apps' windows for the dock's previews, no larger than `size` in points, each on the main thread as it
+    /// comes. None for a window that opened seconds ago, which isn't listed yet (research/022 D).
+    public static func windows(_ ids: [Int], within size: CGSize, each: @escaping @MainActor (Int, CGImage) -> Void) -> Task<Void, Never> {
+        Task {
+            guard allowed, let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else { return }
+            await withTaskGroup(of: Void.self) { group in
+                for window in content.windows where ids.contains(Int(window.windowID)) && window.frame.width > 0 && window.frame.height > 0 {
+                    group.addTask {
+                        // Twice the points, for a sharp picture on every display.
+                        let scale = min(size.width / window.frame.width, size.height / window.frame.height, 1) * 2
+                        let config = SCStreamConfiguration()
+                        (config.width, config.height) = (max(Int(window.frame.width * scale), 1), max(Int(window.frame.height * scale), 1))
+                        (config.showsCursor, config.ignoreShadowsSingleWindow) = (false, true)
+                        let filter = SCContentFilter(desktopIndependentWindow: window)
+                        guard !Task.isCancelled, let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config), !Task.isCancelled else { return }
+                        await each(Int(window.windowID), image)
+                    }
+                }
+            }
+        }
+    }
+
     /// The system's bar window on `display`, alone. Nil when that bar isn't on screen.
     private static func barPicture(on display: DisplayInfo) async throws -> (image: CGImage, scale: CGFloat)? {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)

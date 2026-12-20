@@ -56,7 +56,9 @@ final class Tile: NSPanel {
         )
     }
 
-    override var canBecomeKey: Bool { false }
+    /// For a panel with something to type in: the keyboard comes to it while the app in front stays there.
+    var takesKeys = false
+    override var canBecomeKey: Bool { takesKeys }
     override var canBecomeMain: Bool { false }
     // The system would push a window below the menu bar; ours belong on it.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }

@@ -1,7 +1,8 @@
 # The dock: design
 
 Status: **approved 2026-12-17**, with all three questions below answered. The three experiments ran the same day
-([research/022](../research/022-a-dock-of-our-own.md)). The first of its three releases is built (2026-12-19). The spec has it as [§2c](../SPEC.md).
+([research/022](../research/022-a-dock-of-our-own.md)). The first of its three releases came in 0.5.0
+(2026-12-20), the second and third together in 0.6.0 (2026-12-20). The spec has it as [§2c](../SPEC.md).
 
 **What and why.** Meniscus draws a dock of its own at the bottom of every display and hides the macOS Dock while it runs. You
 run two dock apps today, Ganella and CoolDock, and want only the parts of each you like, in one app. It works when you can
@@ -187,6 +188,10 @@ Codes are the rows of the pick-list. G and C say whose version you ticked. "My c
 - A window that an app opens or restores under the dock is moved up the same way; we hear of it about 100 ms after it
   opens. (My call.)
 - A window that is already under the dock when the dock turns on is left until it next moves. (My call.)
+- A window is under the dock only where the capsule is: beside it, a window may reach the bottom edge. One that was dragged there
+  moves up as it is; one that was resized or zoomed keeps its top and is shortened. (My call.)
+- A window that doesn't go where it was put, or that its app puts back within 3 s, is left there, and isn't asked again until
+  it moves. (My call.)
 - A window we shortened gets its height back when the dock goes away, by the hotkey, the switch or quitting, unless you
   have moved or resized it since. This is kept in memory only, so not after a crash. (My call.)
 - Moving works (research/022 C). It needs a watcher on every app, which Meniscus doesn't have yet, and the mouse button's
@@ -203,15 +208,21 @@ Codes are the rows of the pick-list. G and C say whose version you ticked. "My c
 - A click opens or brings forward. A click on the app in front hides it.
 - The icon under the pointer lifts a little, and its name shows above it.
 
-**Badges (B3, G)**: the count on the real Dock's item is shown on ours, read once a second. A real badge hasn't been seen
-yet: none was showing during the runs.
+**Badges (B3, G)**: the count on the real Dock's item is shown on ours, read once a second. Seen with a
+test app's badge (2026-12-20). From a thousand it says "999+". An app folder adds up its apps' numbers, or shows a dot
+when one of them has a badge that isn't a number. (My call.)
 
 **Previews (B4, C)**
 
 - When the pointer rests on a running app's tile, its windows appear above it as pictures, those on other desktops and
   hidden ones too, each with its name. A click goes to that window.
 - Each picture has buttons for halves, corners and full size, which place the window. This is CoolDock's window manager
-  from B7.
+  from B7. There are nine: four halves, four corners and full size, all below the bar and, while the dock is always shown, above
+  it. They place the window on the display it is on. (My call.)
+- Nothing is pictured while the pointer only passes over the dock: the windows show after 0.45 s on a tile, and from then on
+  each tile's at once. (My call.)
+- A click on a window on another desktop goes to that desktop. When a window can't be told from another of the same name and
+  place, its app comes forward. (My call.)
 - Pinning a window as a tile of its own is left for later. (My call.)
 - The first time, Meniscus asks for Screen Recording. Without it, the list shows names only.
 - A window that opened seconds ago has no picture yet and shows by name (research/022 D).
@@ -232,17 +243,25 @@ yet: none was showing during the runs.
 - A folder opens as a panel above its tile: a grid with search, sorting by name, kind, size and date, and a filter by kind.
   A Finder folder can be walked into, with the path shown, or opened in Finder.
 - A folder has a colour and can have an icon of your choosing.
+- An app dragged over another for a moment lights it up, and goes into a folder with it when let go; at a tile's edge it only moves
+  between. Taking out the last app, or "Take Apps Out" from the folder's menu, ends the folder, and its apps go back on the dock.
+  A running app keeps a tile of its own while it runs, as on the macOS Dock. (My call.)
+- The search takes the keyboard as a folder opens, and Return opens the first one left. Folders come among the rest, as in
+  Finder, and first when sorted by kind. A refused folder says so and still opens in Finder. (My call.)
 - The dock's panel is its own. Opening it closes a bar panel, and the other way round. (My call.)
 
 **Trash (C4)**: the last tile. It looks full or empty. A click opens it, the right-click menu empties it, and files dropped
 on it go to the Trash.
 
 **Drops** (my call, as the macOS Dock does): a file dropped on an app's tile opens in that app, on a Finder folder's tile
-moves into it, and on the Trash goes to the Trash.
+moves into it, and on the Trash goes to the Trash. Between the folders, right of the apps, a file or a folder is pinned, with a
+line where it would go. A file moved into a folder never replaces one there: it gets a number, as Finder's copies do. From
+another disk it is copied, and shows under its name only once it is whole. What couldn't be moved is said in a notice.
 
 **Notices (D1, G)**: a small piece above the dock's middle, for about two seconds: the volume changing, a sound device
 connecting, the sound output changing, Caps Lock, the input source, and the battery at 20%. While the dock is hidden they
-show at the bottom edge. (Where they show while hidden is my call.)
+show at the bottom edge. They show on the display the pointer is on, the next one takes the place of the last, and a device that
+connects and takes the sound is said once. macOS's own volume picture shows as before. (Where they show is my call.)
 
 **Permissions.** You said all those named in the pick-list are fine. Building it adds these, each asked by macOS the first
 time and yours to answer:

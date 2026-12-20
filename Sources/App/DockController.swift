@@ -2,9 +2,11 @@
 // beside the bar's `Surface` and never tied to it. The app runs one while the switch `dock` is on, and `--dock` one alone
 // (`DockAlone`).
 //
-// A click opens, brings forward or hides; the tile under the pointer lifts; a right click opens the tile's menu; tiles are
-// dragged along, in and off; files dropped on a tile open in its app or go to the Trash, and an app dropped between tiles is
-// pinned. It hides over a full-screen app, and with `hides` until the pointer reaches the bottom edge; ⌃⌥⌘D puts it away or
+// A click opens, brings forward or hides; the tile under the pointer lifts, and its app's windows show above it once the pointer
+// rests (`DockPreviews`); a right click opens the tile's menu; tiles are dragged along, in and off, and an app onto another makes
+// a folder of them; files dropped on a tile open in its app, move into its folder or go to the Trash, and between tiles they are
+// pinned. A folder opens above its tile (`DockFolderPanels`), notices come above the middle (`DockNoticeBoard`), and while the dock
+// is always shown other apps' windows are kept clear of it (`DockClearer`). It hides over a full-screen app, and with `hides` until the pointer reaches the bottom edge; ⌃⌥⌘D puts it away or
 // holds it up. Taking the real Dock, it hides the macOS Dock while it runs and puts it back as it was when it stops, or leaves
 // it as it is if something else hid it; a run that ended without stopping leaves it hidden until the next start.
 
@@ -22,6 +24,16 @@ final class DockController {
     private let talks: Bool
     // Full screen comes with the desktop changing; the slow reading is for what nothing announces.
     private let watch = DockWatch(), desktops = DesktopsWatch(every: 30)
+    private let clearer = DockClearer(), badgesWatch = DockBadges()
+    private let previews = DockPreviews(), folders = DockFolderPanels(), notices = DockNoticeBoard()
+    private var badges: [String: String] = [:]
+    /// Where each pinned folder and file is now, by its bookmark. Looked for off the main thread, every 10 s.
+    private var places: [Data: Place] = [:]
+    /// The display whose tiles the pointer was last on, and the one a folder was opened from.
+    private var pointed: UInt32?, opened: UInt32?
+    /// As last told to `clearer`; nil while windows needn't keep clear.
+    private var clears: [DockRoom]?
+    private var asked: (files: [URL], folder: URL, copies: Bool)?
     private var docks: [UInt32: DockWindow] = [:]
     private var looks: [String: (name: String, icon: NSImage)] = [:]
     private var said = "", saidShown = ""
@@ -66,7 +78,13 @@ final class DockController {
     /// on the real screen (plan, Task 12).
     private static let showAfter = 0.15, hideAfter = 0.5
 
-    var theme: Theme { didSet { if theme != oldValue { place() } } }
+    var theme: Theme {
+        didSet {
+            guard theme != oldValue else { return }
+            (previews.theme, folders.theme, notices.theme) = (theme, theme, theme)
+            place()
+        }
+    }
     var size: CGFloat = Dock.startSize { didSet { if size != oldValue { place() } } }
     /// Hidden until the edge. A change starts the hiding afresh: a dock put away by the hotkey isn't left away.
     var hides = false {
@@ -80,6 +98,8 @@ final class DockController {
     var onRoom: () -> Void = {}
     /// A click on the dock, or a choice in its menu, brought an app forward: the bar's panels close (plan, Question 16).
     var onBringsForward: () -> Void = {}
+    /// A folder opens above its tile: the bar's panels close too, and one of those that opens closes it (`closePanels`).
+    var onPanel: () -> Void = {}
     /// Each display's capsule top, as last told: all that `Dock.clear` uses, so that a tile more or less moves nothing.
     private var rooms: [UInt32: CGFloat] = [:]
     /// What `start` found of the real Dock. Nil until it starts, and without taking it.
@@ -95,6 +115,80 @@ final class DockController {
         self.talks = talks
         theme = defaults.theme
         if keepsList, let stored = defaults.data(forKey: "dockItems") { items = DockList.read(stored) }
+        (previews.theme, folders.theme, notices.theme) = (theme, theme, theme)
+        listen()
+    }
+
+    private struct Place: Equatable {
+        var url: URL?
+        var name: String
+        var icon: NSImage?
+        static func == (one: Place, other: Place) -> Bool { one.url == other.url && one.name == other.name }
+    }
+
+    /// What its parts ask and tell.
+    private func listen() {
+        previews.tile = { [weak self] id in
+            guard let self, let display = self.pointed, let shown = self.docks[display]?.model.shown.first(where: { $0.id == id }), case let .app(app) = shown.tile.what,
+                  shown.tile.running, let anchor = self.anchor(id, on: display, gap: 8) else { return nil }
+            return (app, shown.name, shown.icon, anchor)
+        }
+        previews.room = { [weak self] frame in self?.usable(around: frame) }
+        previews.goToDesktop = { [weak self] in self?.desktops.go(to: $0) }
+        previews.onGo = { [weak self] in self?.onBringsForward() }
+        previews.onFixed = { [weak self] in self?.notices.show(.trouble("That window can’t be placed")) }
+        folders.anchor = { [weak self] item in
+            guard let self, let display = self.opened, let tile = self.tiles.first(where: { $0.what == .item(item) }) else { return nil }
+            return self.anchor(tile.id, on: display, gap: 14)
+        }
+        folders.onRename = { [weak self] item, name in
+            var next = item
+            next.name = name
+            self?.change { DockList.replacing(item, with: next, in: $0) }
+            return next
+        }
+        folders.onTakeOut = { [weak self] item, app in
+            self?.change { DockList.taking(app, outOf: item, in: $0) }
+            let holds = item.holds?.filter { $0.app != app } ?? []
+            guard !holds.isEmpty else { return nil }
+            var next = item
+            next.holds = holds
+            return next
+        }
+        folders.onBringsForward = { [weak self] in self?.onBringsForward() }
+        let changed: () -> Void = { [weak self] in
+            guard let self else { return }
+            for dock in self.docks.values { dock.model.naming = self.previews.open == nil }
+            self.follow(now: false)
+        }
+        (previews.onChange, folders.onChange) = (changed, changed)
+        notices.place = { [weak self] in
+            guard let self, let id = self.underPointer() ?? self.docks.keys.min(), let dock = self.docks[id], let layout = dock.model.layout else { return nil }
+            // Over a panel of the dock's that is open there.
+            let panel = [self.previews.frame, self.folders.frame].compactMap { $0 }.filter { dock.display.frame.intersects($0) }.map(\.minY).min()
+            return (dock.display, (panel ?? (dock.shown ? layout.capsule.minY : dock.display.frame.maxY)) - 10)
+        }
+        badgesWatch.onChange = { [weak self] badges in
+            MainActor.assumeIsolated {
+                self?.badges = badges
+                self?.say("\(badges.count) badges")
+                self?.place()
+            }
+        }
+        clearer.onCleared = { [weak self] count in MainActor.assumeIsolated { self?.say("\(count) window kept clear") } }
+    }
+
+    /// The list changed by something that goes on using what it had: drawn right after.
+    private func change(_ change: ([DockItem]) -> [DockItem]) {
+        guard let list = items else { return }
+        items = change(list)
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.place() } }
+    }
+
+    /// The dock's own panels: one of the bar's opens.
+    func closePanels() {
+        previews.stop()
+        folders.close()
     }
 
     func start(takingRealDock: Bool) {
@@ -116,8 +210,11 @@ final class DockController {
         }
         desktops.onChange = { [weak self] tiles in
             MainActor.assumeIsolated {
-                self?.desktopTiles = tiles
-                self?.follow(now: true)
+                guard let self else { return }
+                // Over what was there: the desktop has changed under it.
+                if tiles.filter(\.showing).map(\.id) != self.desktopTiles.filter(\.showing).map(\.id) { self.closePanels() }
+                self.desktopTiles = tiles
+                self.follow(now: true)
             }
         }
         screens = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -141,19 +238,32 @@ final class DockController {
         ].compactMap { $0 }
         watch.start()
         desktops.start()
+        badgesWatch.start()
+        notices.start()
         readTrash()
-        trashTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.readTrash() } }
+        trashTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.readTrash()
+                self?.findPlaces()
+            }
+        }
     }
 
     /// Puts the real Dock back if this run hid it, and closes the windows.
     func stop() {
         guard started else { return }
         started = false
+        closePanels()
+        badgesWatch.stop()
+        notices.stop()
         takesRealDock = false
         bringingBack?.cancel()
         bringingBack = nil
         giveBackRealDock()
         realDock = nil
+        // After the real Dock, which matters more: this waits for other apps.
+        clears = nil
+        clearer.letGo(waiting: true)
         watch.stop()
         desktops.stop()
         if let screens { NotificationCenter.default.removeObserver(screens) }
@@ -178,7 +288,25 @@ final class DockController {
         return docks[display]?.model.layout
     }
 
+    /// What the bar and the dock leave of the display a window is on.
+    private func usable(around frame: CGRect) -> CGRect? {
+        let middle = CGPoint(x: frame.midX, y: frame.midY)
+        guard let dock = docks.values.first(where: { $0.display.frame.contains(middle) }) ?? docks.values.first(where: { $0.display.frame.intersects(frame) }) else { return nil }
+        let display = dock.display, top = display.barRect.maxY
+        return Dock.clear(CGRect(x: display.frame.minX, y: top, width: display.frame.width, height: display.frame.maxY - top), of: room(on: display.id))
+    }
+
+    /// Other apps' windows end above a dock that is always shown. Put away, or hiding until the edge, they get their room back; a
+    /// full-screen app takes its display's dock away for a while only, and its windows are on other desktops.
+    private func keepClear() {
+        let next = started && !hides && !hiding.putAway ? docks.values.sorted { $0.display.id < $1.display.id }.map { DockRoom(display: $0.display, layout: room(on: $0.display.id)) } : nil
+        guard next != clears else { return }
+        clears = next
+        if let next { clearer.keepClear(next) } else { clearer.letGo() }
+    }
+
     private func tellRoom() {
+        keepClear()
         let now = Dictionary(uniqueKeysWithValues: docks.keys.compactMap { id in room(on: id).map { (id, $0.capsule.minY) } })
         guard now != rooms else { return }
         rooms = now
@@ -217,6 +345,7 @@ final class DockController {
         Hotkey(hotkey) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.closePanels()
                 self.hiding.hotkey(fullScreen: self.underPointer().map(self.fullScreen) ?? false)
                 self.follow(now: true)
             }
@@ -318,6 +447,29 @@ final class DockController {
         }
     }
 
+    /// Where the pinned folders and files are: one can be renamed, moved, or on a disk that comes and goes. `only`: those not
+    /// known yet.
+    private func findPlaces(only new: Bool = false) {
+        let all = Set((items ?? []).compactMap(\.place)), ask = new ? all.filter { places[$0] == nil } : all
+        guard started, !ask.isEmpty else { return }
+        // Not asked again before the answer is here.
+        for place in ask where places[place] == nil { places[place] = Place(url: nil, name: "", icon: NSWorkspace.shared.icon(for: .folder)) }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let found = ask.map { ($0, DockPlaces.find($0)) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.started else { return }
+                    var changed = false
+                    for (place, now) in found where self.places[place] != Place(url: now.url, name: now.name) {
+                        self.places[place] = Place(url: now.url, name: now.name, icon: now.url.map { NSWorkspace.shared.icon(forFile: $0.path) })
+                        changed = true
+                    }
+                    if changed { self.place() }
+                }
+            }
+        }
+    }
+
     private func say(_ line: String) {
         if talks { print(line) }
     }
@@ -367,18 +519,41 @@ final class DockController {
             + "\(displays.count) displays, icons \(sizes.map(String.init).joined(separator: " and "))"
         if line != said { say(line) }
         said = line
+        findPlaces(only: true)
+        previews.tilesChanged()
+        folders.tilesChanged()
         // With the pointer's waits: an app that opens or quits doesn't cut them short.
         follow(now: false)
+    }
+
+    /// A tile's middle, for what opens above it.
+    private func anchor(_ id: String, on display: UInt32, gap: CGFloat) -> DockAnchor? {
+        guard let dock = docks[display], let layout = dock.model.layout, let index = tiles.firstIndex(where: { $0.id == id }), layout.tiles.indices.contains(index) else { return nil }
+        let x = min(max(layout.tiles[index].midX - dock.model.scroll, 0), layout.capsule.width)
+        return DockAnchor(display: dock.display, layout: layout, x: layout.capsule.minX + x, gap: theme.dock(icon: layout.icon, height: layout.capsule.height).lift + gap)
+    }
+
+    private func look(_ app: String) -> (name: String, icon: NSImage)? {
+        if looks[app] == nil, let look = DockWatch.look(app) { looks[app] = look }
+        return looks[app]
     }
 
     private func show(_ tile: DockTile) -> DockShown {
         switch tile.what {
         case let .app(app):
-            if looks[app] == nil, let look = DockWatch.look(app) { looks[app] = look }
+            let look = look(app)
             // A picture of its own, from Change Icon, in place of its icon.
             let own = pinned(app)?.icon.flatMap(NSImage.init(data:))
-            return DockShown(tile: tile, icon: own ?? looks[app]?.icon, name: looks[app]?.name ?? app)
-        case .item: return DockShown(tile: tile, icon: NSWorkspace.shared.icon(for: .folder), name: "Folder")
+            return DockShown(tile: tile, icon: own ?? look?.icon, name: look?.name ?? app, badge: badges[app])
+        case let .item(item):
+            let own = item.icon.flatMap(NSImage.init(data:)), colour = item.colour.flatMap(RGBA.init(hex:))
+            if item.kind == .appFolder {
+                let apps = (item.holds ?? []).compactMap(\.app), icons = (item.holds ?? []).compactMap { held in held.icon.flatMap(NSImage.init(data:)) ?? held.app.flatMap { look($0)?.icon } }
+                return DockShown(tile: tile, icon: own, name: item.name ?? DockList.groupName, badge: Dock.badge(of: badges, for: apps), face: own == nil ? .group(icons, colour) : .icon)
+            }
+            let place = item.place.flatMap { places[$0] }, name = place?.name ?? ""
+            let face = own == nil && item.kind == .folder && place?.url != nil ? colour.map(DockShown.Face.folder) ?? .icon : .icon
+            return DockShown(tile: tile, icon: own ?? place?.icon, name: name.isEmpty ? (item.kind == .folder ? "Folder" : "File") : name, face: face)
         case .trash: return DockShown(tile: tile, icon: NSImage(named: trashFull ? NSImage.trashFullName : NSImage.trashEmptyName), name: "Trash")
         }
     }
@@ -391,7 +566,8 @@ final class DockController {
     }
 
     private func wanted(_ id: UInt32) -> Bool {
-        hiding.shows(fullScreen: fullScreen(on: id), pointer: docks[id]?.pointer ?? .away, busy: busy)
+        // A panel of its own hangs over it.
+        hiding.shows(fullScreen: fullScreen(on: id), pointer: docks[id]?.pointer ?? .away, busy: busy || previews.isOpen && pointed == id || folders.isOpen && opened == id)
     }
 
     private func pointer() -> CGPoint {
@@ -474,17 +650,40 @@ final class DockController {
         let index = point.flatMap { tile(at: $0, on: id) }
         let lifted = index.flatMap { model.shown.indices.contains($0) ? model.shown[$0].id : nil }
         if model.lifted != lifted { model.lifted = lifted }
+        // Its windows, once it rests; not while a folder is open or a tile is held.
+        if let index, tiles.indices.contains(index), case .app = tiles[index].what, tiles[index].running, !folders.isOpen, held == nil, !busy {
+            pointed = id
+            previews.pointer(.tile(tiles[index].id))
+        } else {
+            previews.pointer(.away)
+        }
+    }
+
+    private func url(_ item: DockItem) -> URL? { item.place.flatMap { places[$0]?.url } }
+
+    private func open(_ item: DockItem, on id: UInt32, naming: Bool = false) {
+        opened = id
+        onPanel()
+        let name = item.kind == .appFolder ? item.name ?? DockList.groupName : item.place.flatMap { places[$0]?.name } ?? "Folder"
+        if naming { folders.open(item, name: name, url: url(item), naming: true) } else { folders.toggle(item, name: name, url: url(item)) }
+    }
+
+    private func openFile(_ item: DockItem) {
+        if let url = url(item) { DockPlaces.open(url) } else { notices.show(.trouble("That file can’t be found")) }
     }
 
     fileprivate func clicked(_ point: CGPoint, on id: UInt32) {
-        guard let index = tile(at: point, on: id), tiles.indices.contains(index) else { return }
+        previews.stop()
+        guard let index = tile(at: point, on: id), tiles.indices.contains(index) else { return folders.close() }
         let said: String, action = Dock.click(tiles[index])
         if action.bringsForward { onBringsForward() }
+        if case .openFolder = action {} else { folders.close() }
         switch action {
         case let .open(app): DockActions.open(app); said = "open"
         case let .hide(app): DockActions.hide(app); said = "hide"
         case .openTrash: DockActions.openTrash(); said = "open the Trash"
-        case .nothing: said = "nothing"
+        case let .openFolder(item): open(item, on: id); said = "open a folder"
+        case let .openFile(item): openFile(item); said = "open a file"
         }
         say("tile \(index + 1) of \(tiles.count): \(said)")
     }
@@ -517,15 +716,21 @@ final class DockController {
 
     fileprivate func menu(_ point: CGPoint, on id: UInt32) {
         guard let index = tile(at: point, on: id), tiles.indices.contains(index), let dock = docks[id], let layout = dock.model.layout else { return }
+        closePanels()
         let tile = tiles[index], entries = entries(for: tile)
-        var app: String?
-        if case let .app(one) = tile.what { app = one }
-        var rows = DockMenu.rows(for: tile, hasIcon: app.flatMap(pinned)?.icon != nil, newWindow: entries[.newWindow] != nil, openRecent: entries[.openRecent] != nil)
+        let item: DockItem? = switch tile.what {
+        case let .app(app): pinned(app)
+        case let .item(item): item
+        case .trash: nil
+        }
+        var rows = DockMenu.rows(for: tile, hasIcon: item?.icon != nil, newWindow: entries[.newWindow] != nil, openRecent: entries[.openRecent] != nil)
         // Without Finder's menus there is nothing to empty the Trash with.
         if entries[.emptyTrash] == nil, let last = rows.lastIndex(of: .emptyTrash) { rows.removeSubrange((last - 1)...) }
         guard !rows.isEmpty else { return }
-        let menu = DockMenus(rows: rows, entries: entries) { [weak self] row, entry in
-            MainActor.assumeIsolated { self?.chose(row, entry, tile: tile, index: index) }
+        let menu = DockMenus(rows: rows, entries: entries, colour: item?.colour) { [weak self] row, entry, colour in
+            MainActor.assumeIsolated {
+                if let self, case let .item(item) = tile.what { self.chose(row, colour, item: item, index: index, on: id) } else { self?.chose(row, entry, tile: tile, index: index) }
+            }
         }
         // Above the tile, its left edge at the tile's.
         let square = layout.tiles[index].offsetBy(dx: layout.capsule.minX - dock.model.scroll, dy: layout.capsule.minY)
@@ -557,7 +762,9 @@ final class DockController {
         case .changeIcon:
             // After the menu has closed: the panel takes the focus. From the run loop, not the main queue, which the panel
             // would hold up, and with it Ctrl-C and the timers.
-            RunLoop.main.perform(inModes: [.default]) { [weak self] in MainActor.assumeIsolated { self?.chooseIcon(for: app) } }
+            RunLoop.main.perform(inModes: [.default]) { [weak self] in
+                MainActor.assumeIsolated { self?.chooseIcon("Choose a picture for this app's tile.") { DockList.settingIcon($0, for: app, in: $1) } }
+            }
         case .showInFinder:
             DockActions.showInFinder(app)
             onBringsForward()
@@ -570,12 +777,57 @@ final class DockController {
             // Finder in front, so that its question shows.
             if let entry { DockActions.press(entry, bringingForward: "com.apple.finder") }
             readTrash(after: 5)
+        // A folder's.
+        case .openInFinder, .rename, .colour, .ungroup: break
+        }
+        say("tile \(index + 1) of \(tiles.count): \(row)")
+    }
+
+    /// For a folder or a file.
+    private func chose(_ row: DockMenuRow, _ colour: String?, item: DockItem, index: Int, on id: UInt32) {
+        func replace(_ change: (inout DockItem) -> Void) {
+            guard let list = items else { return }
+            var next = item
+            change(&next)
+            items = DockList.replacing(item, with: next, in: list)
+            place()
+        }
+        switch row {
+        case .open:
+            if item.kind == .file {
+                openFile(item)
+                onBringsForward()
+            } else {
+                // After the menu has closed, or the keyboard would go back with it.
+                DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.open(item, on: id) } }
+            }
+        case .openInFinder, .showInFinder:
+            if let url = url(item) { DockPlaces.showInFinder(url) } else { notices.show(.trouble("It can’t be found")) }
+            onBringsForward()
+        case .rename: DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.open(item, on: id, naming: true) } }
+        case .colour: replace { $0.colour = colour }
+        case .originalIcon: replace { $0.icon = nil }
+        case .changeIcon:
+            RunLoop.main.perform(inModes: [.default]) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.chooseIcon("Choose a picture for this tile.") { png, list in
+                        var next = item
+                        next.icon = png
+                        return DockList.replacing(item, with: next, in: list)
+                    }
+                }
+            }
+        case .remove, .ungroup:
+            guard let list = items else { return }
+            items = row == .remove ? DockList.replacing(item, with: nil, in: list) : DockList.ungrouping(item, in: list)
+            place()
+        case .newWindow, .openRecent, .keep, .hide, .quit, .forceQuit, .emptyTrash: break
         }
         say("tile \(index + 1) of \(tiles.count): \(row)")
     }
 
     /// A picture of the person's choosing, kept as a PNG 128 px square.
-    private func chooseIcon(for app: String) {
+    private func chooseIcon(_ message: String, _ change: (Data, [DockItem]) -> [DockItem]) {
         let previous = NSWorkspace.shared.frontmostApplication
         let policy = NSApp.activationPolicy()
         // A background-only process can't show a panel, and a plain `activate()` waits for the front app to give way.
@@ -583,7 +835,7 @@ final class DockController {
         NSApp.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
-        panel.message = "Choose a picture for this app's tile."
+        panel.message = message
         let answer = panel.runModal()
         if let previous, previous != .current, !previous.isTerminated {
             NSApp.yieldActivation(to: previous)
@@ -591,7 +843,7 @@ final class DockController {
         }
         NSApp.setActivationPolicy(policy)
         guard answer == .OK, let url = panel.url, let image = NSImage(contentsOf: url), let png = Self.png(image, side: 128), let list = items else { return }
-        items = DockList.settingIcon(png, for: app, in: list)
+        items = change(png, list)
         place()
     }
 
@@ -612,17 +864,22 @@ final class DockController {
     fileprivate func dragged(from: CGPoint, at point: CGPoint, on id: UInt32) {
         guard let dock = docks[id], let layout = dock.model.layout else { return }
         if held == nil {
-            // Only apps move: the Trash and folders stay.
-            guard let index = tile(at: from, on: id), tiles.indices.contains(index), case .app = tiles[index].what else { return }
+            // Only the Trash stays.
+            guard let index = tile(at: from, on: id), tiles.indices.contains(index), tiles[index].what != .trash else { return }
+            closePanels()
             // Held where it was pressed, not by its middle.
             let square = layout.tiles[index].offsetBy(dx: -dock.model.scroll, dy: 0)
             held = (id, tiles[index].id, CGVector(dx: square.midX - from.x, dy: square.midY - from.y))
             busy = true
             dock.model.lifted = nil
         }
-        guard let held, held.display == id else { return }
-        let middle = CGPoint(x: point.x + held.grab.dx, y: point.y + held.grab.dy)
-        dock.model.drag = DockDrag(id: held.id, at: middle, slot: Dock.slot(at: middle, in: layout, scroll: dock.model.scroll))
+        guard let held, held.display == id, let from = tiles.firstIndex(where: { $0.id == held.id }) else { return }
+        let hold = hold(from, held.grab, point, dock.model, layout)
+        dock.model.drag = DockDrag(id: held.id, at: CGPoint(x: point.x + held.grab.dx, y: point.y + held.grab.dy), slot: hold.slot, into: hold.into.map { tiles[$0].id })
+    }
+
+    private func hold(_ from: Int, _ grab: CGVector, _ point: CGPoint, _ model: DockModel, _ layout: DockLayout) -> DockHold {
+        Dock.hold(from, at: CGPoint(x: point.x + grab.dx, y: point.y + grab.dy), was: model.drag.map(\.slot) ?? from, tiles: tiles, in: layout, scroll: model.scroll)
     }
 
     fileprivate func letGo(at point: CGPoint, on id: UInt32) {
@@ -630,51 +887,74 @@ final class DockController {
         self.held = nil
         busy = false
         guard let dock = docks[id] else { return }
-        dock.model.drag = nil
+        defer { dock.model.drag = nil }
         // Gone meanwhile: nothing to move.
         guard let layout = dock.model.layout, let list = items, let from = tiles.firstIndex(where: { $0.id == held.id }) else { return }
-        let slot = Dock.slot(at: CGPoint(x: point.x + held.grab.dx, y: point.y + held.grab.dy), in: layout, scroll: dock.model.scroll)
-        items = Dock.dragged(from, to: slot, tiles: tiles, items: list)
-        say("tile \(from + 1) of \(tiles.count): \(slot.map { "let go at \($0)" } ?? "off the dock")")
+        let hold = hold(from, held.grab, point, dock.model, layout)
+        dock.model.drag = nil
+        if let into = hold.into, case let .app(app) = tiles[from].what {
+            items = group([app], into: into, in: list)
+            say("tile \(from + 1) of \(tiles.count): into a folder at \(into + 1)")
+        } else {
+            items = Dock.dragged(from, to: hold.slot, tiles: tiles, items: list)
+            say("tile \(from + 1) of \(tiles.count): \(hold.slot.map { "let go at \($0)" } ?? "off the dock")")
+        }
         place()
         follow(now: false)
     }
 
-    private enum Drop { case open(Int, String), trash(Int), pin(Int) }
-
-    /// What files let go at a point would do: on the Trash they go to it; apps between tiles are pinned there, and on an
-    /// app's tile do nothing, kept for folders; others on an app's tile open in it.
-    private func drop(_ files: [URL], at point: CGPoint, on id: UInt32) -> Drop? {
-        guard !files.isEmpty, let dock = docks[id], let layout = dock.model.layout else { return nil }
-        let index = tile(at: point, on: id).flatMap { tiles.indices.contains($0) ? $0 : nil }
-        if let index, case .trash = tiles[index].what { return .trash(index) }
-        if files.allSatisfy({ $0.pathExtension == "app" }) {
-            guard point.y >= 0, point.y < layout.capsule.height, Dock.between(point.x, in: layout, scroll: dock.model.scroll),
-                  let slot = Dock.slot(at: point, in: layout, scroll: dock.model.scroll) else { return nil }
-            return .pin(slot)
+    /// Into a folder with the app at a tile, or into the app folder there.
+    private func group(_ apps: [String], into index: Int, in list: [DockItem]) -> [DockItem] {
+        switch tiles[index].what {
+        case let .app(target): DockList.grouping(apps, onto: target, in: list)
+        case let .item(folder): DockList.adding(apps, to: folder, in: list)
+        case .trash: list
         }
-        guard let index, case let .app(app) = tiles[index].what else { return nil }
-        return .open(index, app)
+    }
+
+    private func drop(_ files: [URL], at point: CGPoint, on id: UInt32) -> DockDrop? {
+        guard !files.isEmpty, let dock = docks[id], let layout = dock.model.layout else { return nil }
+        return Dock.drop(apps: files.allSatisfy { $0.pathExtension == "app" }, on: tile(at: point, on: id), at: point, tiles: tiles, in: layout, scroll: dock.model.scroll)
     }
 
     fileprivate func filesOver(_ files: [URL], at point: CGPoint?, on id: UInt32) -> NSDragOperation {
         guard let model = docks[id]?.model else { return [] }
         let drop = point.flatMap { drop(files, at: $0, on: id) }
-        // The tile they would go to lifts.
-        var lifted: String?, operation: NSDragOperation = []
+        // The tile they would go to lifts, and a line shows where they would be pinned.
+        let lifted = drop?.tile.flatMap { model.shown.indices.contains($0) ? model.shown[$0].id : nil }
+        if model.lifted != lifted { model.lifted = lifted }
+        let first = tiles.firstIndex { if case .app = $0.what { false } else { true } } ?? tiles.count
+        var mark: Int?, operation: NSDragOperation = []
         switch drop {
-        case let .open(index, _): (lifted, operation) = (model.shown[index].id, .copy)
-        case let .trash(index): (lifted, operation) = (model.shown[index].id, .move)
-        case .pin: operation = .link
+        case .open: operation = .copy
+        case .trash: operation = .move
+        case let .move(index): operation = folder(at: index).map { copies(files, into: $0) ? .copy : .move } ?? []
+        case .group: operation = .link
+        case let .pin(slot): (mark, operation) = (min(slot, first), .link)
+        case let .place(slot): (mark, operation) = (first + slot, .link)
         case nil: break
         }
-        if model.lifted != lifted { model.lifted = lifted }
+        if model.mark != mark { model.mark = mark }
         return operation
+    }
+
+    /// Asked of the disks once for a drag over a folder, and not at every move of the pointer.
+    private func copies(_ files: [URL], into folder: URL) -> Bool {
+        if let asked, asked.files == files, asked.folder == folder { return asked.copies }
+        let copies = DockPlaces.copies(files, into: folder)
+        asked = (files, folder, copies)
+        return copies
+    }
+
+    private func folder(at index: Int) -> URL? {
+        if case let .item(item) = tiles[index].what { url(item) } else { nil }
     }
 
     fileprivate func filesDropped(_ files: [URL], at point: CGPoint, on id: UInt32) -> Bool {
         docks[id]?.model.lifted = nil
-        guard let drop = drop(files, at: point, on: id) else { return false }
+        docks[id]?.model.mark = nil
+        guard let drop = drop(files, at: point, on: id), let list = items else { return false }
+        func apps() -> [String] { files.map { Bundle(url: $0)?.bundleIdentifier ?? $0.path } }
         switch drop {
         case let .open(index, app):
             DockActions.open(files, with: app)
@@ -683,10 +963,28 @@ final class DockController {
             DockActions.trash(files)
             say("drop: \(files.count) files on tile \(index + 1) of \(tiles.count): to the Trash")
             readTrash(after: 1)
+        case let .move(index):
+            guard let folder = folder(at: index) else { return false }
+            let count = tiles.count
+            DockPlaces.move(files, into: folder) { [weak self] went, failed in
+                MainActor.assumeIsolated {
+                    self?.say("drop: \(went) files into tile \(index + 1) of \(count), \(failed) failed")
+                    if failed > 0 { self?.notices.show(.trouble(failed == 1 ? "One item couldn’t be moved" : "\(failed) items couldn’t be moved")) }
+                }
+            }
+        case let .group(index):
+            items = group(apps(), into: index, in: list)
+            say("drop: \(files.count) apps into a folder at \(index + 1)")
+            place()
         case let .pin(slot):
-            guard let list = items else { return false }
-            items = Dock.dropping(files.map { Bundle(url: $0)?.bundleIdentifier ?? $0.path }, at: slot, tiles: tiles, items: list)
+            items = Dock.dropping(apps(), at: slot, tiles: tiles, items: list)
             say("drop: \(files.count) apps at \(slot): pinned")
+            place()
+        case let .place(slot):
+            // One that is there already moves: its bookmark is another each time.
+            let new = files.compactMap { file in list.first { item in url(item)?.standardizedFileURL == file.standardizedFileURL } ?? DockPlaces.item(file) }
+            items = DockList.placing(new, at: slot, in: list)
+            say("drop: \(new.count) folders and files at \(slot): pinned")
             place()
         }
         return true
@@ -767,6 +1065,10 @@ private final class DockModel: ObservableObject {
     @Published var lifted: String?
     @Published var scroll: CGFloat = 0
     @Published var drag: DockDrag?
+    /// Where files would be pinned: before this tile.
+    @Published var mark: Int?
+    /// The lifted tile's name shows; not while its windows do.
+    @Published var naming = true
     /// Slid down out of the window, by `slide`.
     @Published var hidden = false
     @Published var slide: CGFloat = 0
@@ -777,7 +1079,7 @@ private struct DockHost: View {
 
     var body: some View {
         if let layout = model.layout {
-            DockView(theme: model.theme, layout: layout, shown: model.shown, lifted: model.lifted, scroll: model.scroll, drag: model.drag)
+            DockView(theme: model.theme, layout: layout, shown: model.shown, lifted: model.lifted, scroll: model.scroll, drag: model.drag, mark: model.mark, naming: model.naming)
                 .offset(x: model.place.minX, y: model.place.minY + (model.hidden ? model.slide : 0))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }

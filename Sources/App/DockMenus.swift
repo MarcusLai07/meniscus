@@ -5,16 +5,18 @@
 import AppKit
 import BarModel
 import Engine
+import SwiftUI
 
 @MainActor
 final class DockMenus: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
-    private let choose: (DockMenuRow, AXUIElement?) -> Void
+    private let choose: (DockMenuRow, AXUIElement?, _ colour: String?) -> Void
     /// Open Recent's entry, until its rows have been read.
     private var recent: AXUIElement?
 
-    /// `entries`: the entries of the app's own menus that New Window, Open Recent and Empty Trash stand for.
-    init(rows: [DockMenuRow?], entries: [DockMenuRow: AXUIElement], choose: @escaping (DockMenuRow, AXUIElement?) -> Void) {
+    /// `entries`: the entries of the app's own menus that New Window, Open Recent and Empty Trash stand for. `colour`: a folder's
+    /// now.
+    init(rows: [DockMenuRow?], entries: [DockMenuRow: AXUIElement], colour: String? = nil, choose: @escaping (DockMenuRow, AXUIElement?, _ colour: String?) -> Void) {
         self.choose = choose
         super.init()
         menu.autoenablesItems = false
@@ -41,8 +43,32 @@ final class DockMenus: NSObject, NSMenuDelegate {
                 item.submenu = submenu
                 recent = element
             }
+            if row == .colour {
+                item.action = nil
+                item.submenu = colours(colour)
+            }
             menu.addItem(item)
         }
+    }
+
+    private func colours(_ now: String?) -> NSMenu {
+        let submenu = NSMenu(title: Self.title(.colour))
+        submenu.autoenablesItems = false
+        for (name, hex) in [("None", nil)] + DockFolder.colours.map({ ($0.name, Optional($0.hex)) }) {
+            let item = NSMenuItem(title: name, action: #selector(chosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = Row(.colour, nil, colour: hex)
+            item.state = hex == now ? .on : .off
+            if let colour = hex.flatMap(RGBA.init(hex:)) {
+                item.image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+                    NSColor(Color(colour)).setFill()
+                    NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
+                    return true
+                }
+            }
+            submenu.addItem(item)
+        }
+        return submenu
     }
 
     /// Opens with its top-left corner at `point` (AppKit screen coordinates) and returns when it closes.
@@ -79,7 +105,7 @@ final class DockMenus: NSObject, NSMenuDelegate {
 
     @objc private func chosen(_ sender: NSMenuItem) {
         guard let row = sender.representedObject as? Row else { return }
-        choose(row.row, row.entry)
+        choose(row.row, row.entry, row.colour)
     }
 
     private static func title(_ row: DockMenuRow) -> String {
@@ -96,15 +122,20 @@ final class DockMenus: NSObject, NSMenuDelegate {
         case .quit: "Quit"
         case .forceQuit: "Force Quit"
         case .emptyTrash: "Empty Trash"
+        case .openInFinder: "Open in Finder"
+        case .rename: "Rename…"
+        case .colour: "Colour"
+        case .ungroup: "Take Apps Out"
         }
     }
 
     /// What a menu item stands for.
     private final class Row {
-        let row: DockMenuRow, entry: AXUIElement?
-        init(_ row: DockMenuRow, _ entry: AXUIElement?) {
+        let row: DockMenuRow, entry: AXUIElement?, colour: String?
+        init(_ row: DockMenuRow, _ entry: AXUIElement?, colour: String? = nil) {
             self.row = row
             self.entry = entry
+            self.colour = colour
         }
     }
 }

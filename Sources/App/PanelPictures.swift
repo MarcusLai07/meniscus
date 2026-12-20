@@ -713,6 +713,103 @@ enum PanelPictures {
             )
             save([strip(theme, shown(states), lifted: "app:sample.long"), strip(theme, shown(Dock.tiles(items: [.app("sample.0")], running: []), full: true))], "dock-states-\(kit)")
         }
+
+        // Badges; an app folder plain, with a colour and with a badge; a Finder folder plain and with a colour; a file. Then an app
+        // held over another, and where files would be pinned.
+        func furnished() -> [DockShown] {
+            var all = apps(6, running: [1, 3], front: 3)
+            for (index, badge) in [(0, "3"), (1, "28"), (2, "999+"), (4, "•")] { all[index].badge = badge }
+            let trash = all.removeLast()
+            func item(_ number: UInt8, _ kind: DockItem.Kind, _ name: String, _ face: DockShown.Face, _ icon: NSImage? = nil, badge: String? = nil) -> DockShown {
+                let what = DockItem(kind: kind, place: Data([number]), name: name)
+                return DockShown(tile: Dock.tiles(items: [what], running: [])[0], icon: icon, name: name, badge: badge, face: face)
+            }
+            let icons = (6 ..< 10).map(icon)
+            return all + [item(1, .appFolder, "Work", .group(icons, nil)), item(2, .appFolder, "Play", .group(Array(icons.prefix(3)), RGBA(0x3E7BFA)), badge: "7"),
+                          item(3, .folder, "Papers", .icon, NSWorkspace.shared.icon(for: .folder)), item(4, .folder, "Pictures", .folder(RGBA(0xF2762E))),
+                          item(5, .file, "Plan", .icon, NSWorkspace.shared.icon(for: .plainText)), item(6, .folder, "Away", .icon), trash]
+        }
+        // An app's windows, with pictures, one of them not there yet; by name only; and more than fit in a row.
+        func window(_ id: Int, _ title: String, _ size: CGSize) -> PreviewWindow { PreviewWindow(window: AppWindow(id: id, title: title, frame: CGRect(origin: .zero, size: size), onScreen: true), process: 0) }
+        func screen(_ colour: UInt32, _ size: CGSize) -> CGImage? {
+            let view = ZStack(alignment: .topLeading) {
+                Color(RGBA(0xF4F4F6))
+                Rectangle().fill(Color(RGBA(colour))).frame(height: size.height * 0.12)
+                VStack(alignment: .leading, spacing: size.height * 0.05) { ForEach(0 ..< 6, id: \.self) { row in Capsule().fill(Color(RGBA(0xC9CBD3))).frame(width: size.width * [0.8, 0.6, 0.72, 0.4, 0.66, 0.5][row], height: size.height * 0.035) } }
+                    .padding(.top, size.height * 0.22).padding(.leading, size.width * 0.07)
+            }
+            return ImageRenderer(content: view.frame(width: size.width, height: size.height)).cgImage
+        }
+        let sizes = [CGSize(width: 1200, height: 750), CGSize(width: 700, height: 900), CGSize(width: 1440, height: 520), CGSize(width: 900, height: 700)]
+        let windows = ["Harbour plan, second draft with everyone’s notes", "Tide tables", "Letters", "Untitled"].enumerated().map { window($0, $1, sizes[$0]) }
+        func previews(_ theme: Theme, _ windows: [PreviewWindow], pictured: Bool = true) -> (AnyView, CGSize) {
+            let columns = PreviewView.columns(windows.count, pictured: pictured, in: 1446), model = PreviewModel(theme: theme, name: "Harbour", icon: icon(2), windows: windows, pictured: pictured, columns: columns)
+            for one in windows.dropLast() { model.pictures[one.id] = screen(colours[one.id % colours.count], CGSize(width: one.window.frame.width / 5, height: one.window.frame.height / 5)) }
+            model.over = 1
+            let view = PreviewView(model: model)
+            return (AnyView(view), DropPanel.size(view, width: PreviewView.width(columns)))
+        }
+        let day = { (days: Double) in now.addingTimeInterval(-days * 86400) }
+        let files = [DockEntry(id: "/1", name: "Drafts", kind: .folder, date: day(1)), DockEntry(id: "/2", name: "Harbour plan, second draft with notes.txt", kind: .document, size: 8000, date: day(3)), DockEntry(id: "/3", name: "Lighthouse.png", kind: .image, size: 900_000, date: day(2)),
+                     DockEntry(id: "/4", name: "Tide.m4a", kind: .sound, size: 4_000_000, date: day(9)), DockEntry(id: "/5", name: "Crossing.mov", kind: .video, size: 90_000_000, date: day(5)), DockEntry(id: "/6", name: "Letters", kind: .folder, date: day(8)),
+                     DockEntry(id: "/7", name: "Archive.zip", kind: .other, size: 70_000, date: day(30))] + (8 ..< 24).map { DockEntry(id: "/\($0)", name: "Note \($0).txt", kind: .document, size: $0, date: day(Double($0))) }
+        func opened(_ theme: Theme, _ entries: [DockEntry], group: Bool = false, _ change: (FolderModel) -> Void = { _ in }) -> (AnyView, CGSize) {
+            let model = FolderModel(theme: theme, isGroup: group, name: group ? "Work" : "Papers", url: group ? nil : URL(fileURLWithPath: "/"))
+            (model.entries, model.state, model.sort) = (entries, .read, .name)
+            model.rows = min(max((entries.count + FolderView.columns - 1) / FolderView.columns, 2), 4)
+            model.icon = { entry in
+                group ? icon(Int(entry.id.filter(\.isNumber)) ?? 0) : NSWorkspace.shared.icon(for: [.folder: .folder, .document: .plainText, .image: .png, .sound: .mpeg4Audio, .video: .quickTimeMovie][entry.kind] ?? .zip)
+            }
+            model.over = entries.dropFirst(2).first?.id
+            change(model)
+            let view = FolderView(model: model)
+            return (AnyView(view), DropPanel.size(view, width: FolderView.width(theme)))
+        }
+        let held = (0 ..< 7).map { DockEntry(id: "sample.\($0)", name: names[$0], kind: .app, date: day(Double($0))) }
+        let notices: [DockNotice] = [.volume(0.62, muted: false), .volume(0.62, muted: true), .volume(1, muted: false), .connected("Harbour Headphones"), .output("Speakers"), .capsLock(true), .capsLock(false), .input("Greek"), .battery(20), .trouble("One item couldn’t be moved")]
+        func pieces(_ theme: Theme, _ name: String) {
+            func on(_ one: (AnyView, CGSize), _ what: String) {
+                draw(onWall(one.0.frame(width: one.1.width, height: one.1.height), theme), CGSize(width: one.1.width + 16, height: one.1.height + 16), folder, "dock-\(what)-\(name)")
+            }
+            save([strip(theme, furnished(), lifted: nil)], "dock-furnished-\(name)")
+            on(previews(theme, Array(windows.prefix(3))), "preview")
+            on(Self.dockPair(opened(theme, files), opened(theme, held, group: true)), "folders")
+            let all = VStack(spacing: 8) { ForEach(notices, id: \.self) { NoticeView(notice: $0, theme: theme).fixedSize() } }
+            on((AnyView(all), CGSize(width: 420, height: 452)), "notices")
+        }
+        for style in BarStyle.allCases {
+            for palette in ["meniscus", "classic", "synthwave"] { pieces(Theme(.named(palette), style: style), "\(style)-\(palette)") }
+            inBoth("ocean", style) { theme, clear in pieces(theme, "\(style)-ocean\(clear)") }
+        }
+        for theme in [Theme(.named("meniscus"), style: .liquid), Theme.classic] {
+            let kit = "\(theme.kit)", all = furnished(), layout = Dock.layout(tiles: all.count, size: Dock.startSize, on: display)
+            func on(_ one: (AnyView, CGSize), _ what: String) { draw(onWall(one.0.frame(width: one.1.width, height: one.1.height), theme), CGSize(width: one.1.width + 16, height: one.1.height + 16), folder, "dock-\(what)-\(kit)") }
+            on(previews(theme, Array(windows.prefix(2)), pictured: false), "preview-names")
+            on(previews(theme, (0 ..< 9).map { window($0, "Window \($0 + 1)", sizes[$0 % 4]) }), "preview-nine")
+            on(previews(theme, [windows[1]]), "preview-one")
+            on(opened(theme, files) { ($0.search, $0.over) = ("plan", nil) }, "folder-search")
+            on(opened(theme, files) { $0.steps += [.init(name: "Drafts"), .init(name: "Second half of the year"), .init(name: "December")]; $0.sort = .date; $0.kind = .document }, "folder-deep")
+            on(opened(theme, []) { $0.state = .refused }, "folder-refused")
+            on(opened(theme, []), "folder-empty")
+            var into = strip(theme, all, held: (0, CGPoint(x: layout.tiles[2].midX / layout.icon, y: 0.7)))
+            let drag = DockDrag(id: all[0].id, at: CGPoint(x: layout.tiles[2].midX, y: layout.tiles[2].midY), slot: 2, into: all[2].id)
+            into.view = AnyView(ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .top, endPoint: .bottom)
+                DockView(theme: theme, layout: layout, shown: all, drag: drag).offset(x: layout.capsule.minX, y: into.height - (display.frame.maxY - layout.capsule.minY))
+            }.frame(width: display.frame.width, height: into.height))
+            var mark = into
+            mark.view = AnyView(ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .top, endPoint: .bottom)
+                DockView(theme: theme, layout: layout, shown: all, mark: 7).offset(x: layout.capsule.minX, y: mark.height - (display.frame.maxY - layout.capsule.minY))
+            }.frame(width: display.frame.width, height: mark.height))
+            save([into, mark], "dock-into-\(kit)")
+        }
+    }
+
+    /// Two panels side by side.
+    private static func dockPair(_ one: (AnyView, CGSize), _ other: (AnyView, CGSize)) -> (AnyView, CGSize) {
+        let view = HStack(alignment: .top, spacing: 8) { one.0.frame(width: one.1.width, height: one.1.height); other.0.frame(width: other.1.width, height: other.1.height) }
+        return (AnyView(view), CGSize(width: one.1.width + other.1.width + 8, height: max(one.1.height, other.1.height)))
     }
 
     private static func timeline(_ theme: Theme, _ edge: TimelineEdge, _ now: Date, _ folder: URL, _ name: String) {

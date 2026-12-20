@@ -133,24 +133,27 @@ extension Dock {
 
 /// What a click on a tile does (docs/DOCK.md, "Tiles").
 public enum DockAction: Hashable, Sendable {
-    case open(String), hide(String), openTrash, nothing
+    case open(String), hide(String), openTrash
+    /// Its panel above the tile: a Finder folder's, or an app folder's.
+    case openFolder(DockItem)
+    case openFile(DockItem)
 
     /// Whether it brings an app forward, the Trash's Finder included: then a bar panel open over the screen closes, as it would
     /// for a click on that app (plan, Question 16).
     public var bringsForward: Bool {
         switch self {
-        case .open, .openTrash: true
-        case .hide, .nothing: false
+        case .open, .openTrash, .openFile: true
+        case .hide, .openFolder: false
         }
     }
 }
 
 extension Dock {
-    /// Opens an app or brings it forward, and hides the one in front. The Trash opens; a folder waits for the third release.
+    /// Opens an app or brings it forward, and hides the one in front. The Trash and a file open, and a folder's panel.
     public static func click(_ tile: DockTile) -> DockAction {
         switch tile.what {
         case let .app(app): tile.front ? .hide(app) : .open(app)
-        case .item: .nothing
+        case let .item(item): item.kind == .file ? .openFile(item) : .openFolder(item)
         case .trash: .openTrash
         }
     }
@@ -173,10 +176,16 @@ extension Dock {
     }
 
     /// The list after tile `from` lands at `slot`, or off the dock. A pinned app moves among the pinned and no further, and
-    /// off the dock it is unpinned. An app that only runs is pinned where it lands among the pinned. A drop where the tile
-    /// was, the Trash and a folder change nothing.
+    /// off the dock it is unpinned. An app that only runs is pinned where it lands among the pinned. Folders and files move among
+    /// themselves, and off the dock are gone from it. A drop where the tile was, and the Trash, change nothing.
     public static func dragged(_ from: Int, to slot: Int?, tiles: [DockTile], items: [DockItem]) -> [DockItem] {
-        guard tiles.indices.contains(from), case let .app(app) = tiles[from].what else { return items }
+        guard tiles.indices.contains(from) else { return items }
+        if case let .item(item) = tiles[from].what {
+            guard let slot else { return DockList.replacing(item, with: nil, in: items) }
+            guard slot != from, slot != from + 1 else { return items }
+            return DockList.placing([item], at: tiles.prefix(slot).filter { if case .item = $0.what { true } else { false } }.count, in: items)
+        }
+        guard case let .app(app) = tiles[from].what else { return items }
         let pinned = tiles[from].pinned
         guard let slot else { return pinned ? DockList.unpinning(app, in: items) : items }
         guard slot != from, slot != from + 1 else { return items }
@@ -192,7 +201,7 @@ extension Dock {
 
 extension Dock {
     /// Whether `x` is between tiles rather than on one: in the gaps, or the outer quarter of an icon on either side. An
-    /// app let go on the middle half of another is kept for the third release's folders (docs/DOCK.md, "Folders").
+    /// app let go on the middle half of another goes into a folder with it (docs/DOCK.md, "Folders").
     public static func between(_ x: CGFloat, in layout: DockLayout, scroll: CGFloat = 0) -> Bool {
         let x = x + scroll
         return !layout.tiles.contains { abs($0.midX - x) < $0.width / 4 }

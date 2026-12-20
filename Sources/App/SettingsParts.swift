@@ -240,12 +240,13 @@ struct SettingsSwitch: View {
                     if let tint { Drop().fill(Color(tint)).frame(width: 11, height: 15).opacity(isOn ? 1 : 0.45) }
                     Text(label).font(theme.font(tint == nil ? 14.5 : 14, .semibold)).foregroundStyle(Color(tint == nil || isOn ? theme.text : theme.quiet))
                         .lineLimit(tint == nil ? nil : 1).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
                     Spacer(minLength: 6)
                 }
-                vessel
+                // Told of where it is drawn, not beside its label.
+                vessel.accessibilityRepresentation { Toggle(label, isOn: $isOn).toggleStyle(.switch).labelsHidden().accessibilityLabel(label) }
             }
             .frame(minHeight: small ? nil : 26)
-            .accessibilityRepresentation { Toggle(label, isOn: $isOn).toggleStyle(.switch) }
         }
     }
 }

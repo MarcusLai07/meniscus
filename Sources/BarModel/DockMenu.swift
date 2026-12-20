@@ -3,6 +3,8 @@
 
 public enum DockMenuRow: Hashable, Sendable {
     case newWindow, openRecent, keep, remove, showInFinder, changeIcon, originalIcon, open, hide, quit, forceQuit, emptyTrash
+    /// For folders and files.
+    case openInFinder, rename, colour, ungroup
 }
 
 public enum DockMenu {
@@ -10,8 +12,13 @@ public enum DockMenu {
     /// follows Quit, which it stands in for with Option held.
     public static func rows(for tile: DockTile, hasIcon: Bool, newWindow: Bool, openRecent: Bool) -> [DockMenuRow?] {
         switch tile.what {
-        // Folders come with the third release.
-        case .item: return []
+        case let .item(item):
+            let picture: [DockMenuRow?] = hasIcon ? [.changeIcon, .originalIcon] : [.changeIcon]
+            switch item.kind {
+            case .folder: return [.open, .openInFinder, nil, .colour] + picture + [nil, .remove]
+            case .file, .app: return [.open, .showInFinder, nil] + picture + [nil, .remove]
+            case .appFolder: return [.open, nil, .rename, .colour] + picture + [nil, .ungroup, .remove]
+            }
         case .trash: return [.open, nil, .emptyTrash]
         case .app:
             var rows: [DockMenuRow?] = []

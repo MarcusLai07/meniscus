@@ -177,6 +177,9 @@ public final class DesktopsWatch {
         } != nil
     }
 
+    /// The windows on each desktop, by the desktop's id, as macOS last wrote them down: some seconds behind.
+    public static func windows() -> [Int: Set<Int>] { file().windows }
+
     private static func file() -> DesktopsFile {
         let domain = "com.apple.spaces" as CFString
         CFPreferencesAppSynchronize(domain)

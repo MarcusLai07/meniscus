@@ -466,7 +466,8 @@ dragged into another order. From then on that order is kept (`Wishes.order`):
 bar slides away. The app starts one while the switch `dock` is on and lets it go when it goes off; `--dock` starts one alone,
 which keeps its list in memory. Its rules are pure, in `BarModel`: the tiles and their order (`Dock.tiles`), sizes, shrinking
 and scrolling (`Dock.layout`), shown or hidden (`DockHiding`), clicks, drags and drops, the menu's rows (`DockMenu`), the stored
-list (`DockList`), and what to write to the real Dock (`DockSettings`).
+list (`DockList`), what to write to the real Dock (`DockSettings`), which windows must move and where (`DockClearing`), when a
+preview opens and closes (`DockResting`), what a folder shows (`DockFolder`), and what a notice says (`DockNotice`).
 
 - **Its windows.** One per display, at the real Dock's level, 20 (`Tile.dock`): over ordinary windows, under the bar's. The
   window reaches above the capsule for a lifted tile and its name, and down to the edge for the capsule to slide out of;
@@ -493,7 +494,24 @@ list (`DockList`), and what to write to the real Dock (`DockSettings`).
   While Settings waits for a key every hotkey is off (`HotkeysOff`, `PushSymbolicHotKeyMode`), so that one another app
   holds reaches the recorder; macOS turns them on again if Meniscus stops being in front.
 - **Keeping clear.** `room(on:)` is a display's layout while its dock is up and always shown. The Timeline and the music card
-  end above it (`Dock.clear`), and are placed again when its top moves. Other apps' windows wait for the second release.
+  end above it (`Dock.clear`), and are placed again when its top moves. Other apps' windows are `DockClearer`'s: `AppWindowsWatch`
+  has an observer on each app for windows that open, move and resize. One is looked at 0.2 s after it was last heard of and never
+  while a mouse button is down, put once, and not again until it moves itself, so a window that resists, or that its app puts back
+  within 3 s, isn't fought. An app that doesn't answer is asked five times more. Heights it took
+  are kept in memory and given back when the dock goes; on quitting the app waits for that, after the real Dock is back.
+- **Windows and previews.** `AppWindows` lists an app's windows from the window server, on every desktop, and finds the same window
+  in Accessibility by its name and place, which is all both know. Some apps give the two different names: then a place only one
+  has, or the beginning of the name, tells. When two can't be told apart it finds none. Asked off the main
+  thread, since an app may not answer. Pictures are taken by `Capture.windows` as a preview opens, at the size they are shown, and
+  after a window was placed.
+- **Badges** are the `AXStatusLabel` of the hidden Dock's items (`DockBadges`), read once a second off the main thread.
+- **Panels.** `DockPanel` is at the dock's level and none of the bar's. A preview never takes the keyboard. A folder's does, as a
+  non-activating panel: the app in front stays in front. One of the bar's opening closes it (`Surface.onPanelOpened`), and the other
+  way round.
+- **Folders and files** are kept as bookmarks and looked for off the main thread every 10 s, since one on a server may take its time.
+  Reading one is what makes macOS ask about Downloads, Documents and Desktop, so it is read only when it is opened.
+- **Notices** come from listeners of CoreAudio, the keyboard's flags, the input source and the power source (`NoticeWatch`); nothing is
+  polled.
 
 ## 5. Decisions and open questions
 

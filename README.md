@@ -25,7 +25,8 @@ desktop, with a card for each event; the clock counts down to the next one and h
 the [Visualizer](docs/VISUALIZER.md): light on the wallpaper, Aurora, Curtain or Tide, that moves to whatever the Mac plays.
 Beside the bar there is now a [dock](docs/DOCK.md) of its own, off until it is turned on in Settings › Dock: one capsule at the
 foot of every display with the pinned and running apps and the Trash, while the macOS Dock is hidden and its settings kept to be
-put back.
+put back. Resting on an app shows its windows above its tile, other apps' windows are kept clear of the dock, and it has badges,
+folders and files, and notices.
 
 ## Install
 

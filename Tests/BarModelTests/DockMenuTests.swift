@@ -25,11 +25,18 @@ struct DockMenuTests {
             == [.keep, .showInFinder, nil, .hide, .quit, .forceQuit])
     }
 
-    @Test("The Trash; a folder has none until the third release")
-    func trashAndFolder() {
-        let tiles = Dock.tiles(items: [DockItem(kind: .folder, place: Data([1]))], running: [])
-        #expect(DockMenu.rows(for: tiles[1], hasIcon: false, newWindow: false, openRecent: false) == [.open, nil, .emptyTrash])
-        #expect(DockMenu.rows(for: tiles[0], hasIcon: false, newWindow: false, openRecent: false) == [])
+    @Test("The Trash")
+    func trash() {
+        #expect(DockMenu.rows(for: Dock.tiles(items: [], running: [])[0], hasIcon: false, newWindow: false, openRecent: false) == [.open, nil, .emptyTrash])
+    }
+
+    @Test("A Finder folder, a file and an app folder")
+    func folders() {
+        let items = [DockItem(kind: .folder, place: Data([1])), DockItem(kind: .file, place: Data([2])), DockItem(kind: .appFolder, name: "Work", holds: [.app("a")])]
+        let rows = Dock.tiles(items: items, running: []).prefix(3).map { DockMenu.rows(for: $0, hasIcon: $0.what == .item(items[0]), newWindow: false, openRecent: false) }
+        #expect(rows[0] == [.open, .openInFinder, nil, .colour, .changeIcon, .originalIcon, nil, .remove])
+        #expect(rows[1] == [.open, .showInFinder, nil, .changeIcon, nil, .remove])
+        #expect(rows[2] == [.open, nil, .rename, .colour, .changeIcon, nil, .ungroup, .remove])
     }
 
     @Test("New Window and Empty Trash are found by their shortcuts, Open Recent by its name")
