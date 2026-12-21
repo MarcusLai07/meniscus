@@ -94,8 +94,16 @@ final class DockController {
             follow(now: true)
         }
     }
+    /// From the desktops beside it.
+    func goToDesktop(_ id: Int) { desktops.go(to: id) }
+
     /// The room a display's dock takes changed (`room(on:)`).
     var onRoom: () -> Void = {}
+    /// The widgets beside and beneath it (docs/DOCK.md, "Widgets at the dock").
+    let shelf = DockShelf()
+    /// The player opened from the song beside it, and on which display: the dock stays up under it.
+    var player: () -> (window: NSWindow, display: UInt32)? = { nil }
+    var shelfChoice = ShelfChoice() { didSet { if shelfChoice != oldValue { place() } } }
     /// A click on the dock, or a choice in its menu, brought an app forward: the bar's panels close (plan, Question 16).
     var onBringsForward: () -> Void = {}
     /// A folder opens above its tile: the bar's panels close too, and one of those that opens closes it (`closePanels`).
@@ -213,7 +221,10 @@ final class DockController {
                 guard let self else { return }
                 // Over what was there: the desktop has changed under it.
                 if tiles.filter(\.showing).map(\.id) != self.desktopTiles.filter(\.showing).map(\.id) { self.closePanels() }
+                let counts = { (tiles: [DesktopTile]) in self.docks.keys.sorted().map { DesktopsWatch.tiles(tiles, on: $0).count } }
+                let more = self.shelfChoice.desktops != nil && counts(tiles) != counts(self.desktopTiles)
                 self.desktopTiles = tiles
+                if more { self.place() } else { for id in self.docks.keys { self.shelf.update(desktops: DesktopsWatch.tiles(tiles, on: id), on: id) } }
                 self.follow(now: true)
             }
         }
@@ -232,7 +243,9 @@ final class DockController {
             NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in MainActor.assumeIsolated { self?.clickedElsewhere() } },
             // Ours, on the bar, its panels or the widgets; not on the dock.
             NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
-                if event.window?.level.rawValue != Tile.dock { MainActor.assumeIsolated { self?.clickedElsewhere() } }
+                MainActor.assumeIsolated {
+                    if event.window?.level.rawValue != Tile.dock, event.window == nil || event.window !== self?.player()?.window { self?.clickedElsewhere() }
+                }
                 return event
             },
         ].compactMap { $0 }
@@ -266,6 +279,7 @@ final class DockController {
         clearer.letGo(waiting: true)
         watch.stop()
         desktops.stop()
+        shelf.removeAll()
         if let screens { NotificationCenter.default.removeObserver(screens) }
         quits?.invalidate()
         (screens, quits) = (nil, nil)
@@ -288,18 +302,25 @@ final class DockController {
         return docks[display]?.model.layout
     }
 
+    /// What windows keep clear of: the dock's room, widened to the widgets beside and beneath it.
+    private func clearing(_ id: UInt32) -> DockLayout? {
+        guard var layout = room(on: id), let row = docks[id]?.row else { return room(on: id) }
+        layout.capsule = row.tube.map(row.span.union) ?? row.span
+        return layout
+    }
+
     /// What the bar and the dock leave of the display a window is on.
     private func usable(around frame: CGRect) -> CGRect? {
         let middle = CGPoint(x: frame.midX, y: frame.midY)
         guard let dock = docks.values.first(where: { $0.display.frame.contains(middle) }) ?? docks.values.first(where: { $0.display.frame.intersects(frame) }) else { return nil }
         let display = dock.display, top = display.barRect.maxY
-        return Dock.clear(CGRect(x: display.frame.minX, y: top, width: display.frame.width, height: display.frame.maxY - top), of: room(on: display.id))
+        return Dock.clear(CGRect(x: display.frame.minX, y: top, width: display.frame.width, height: display.frame.maxY - top), of: clearing(display.id))
     }
 
     /// Other apps' windows end above a dock that is always shown. Put away, or hiding until the edge, they get their room back; a
     /// full-screen app takes its display's dock away for a while only, and its windows are on other desktops.
     private func keepClear() {
-        let next = started && !hides && !hiding.putAway ? docks.values.sorted { $0.display.id < $1.display.id }.map { DockRoom(display: $0.display, layout: room(on: $0.display.id)) } : nil
+        let next = started && !hides && !hiding.putAway ? docks.values.sorted { $0.display.id < $1.display.id }.map { DockRoom(display: $0.display, layout: clearing($0.display.id)) } : nil
         guard next != clears else { return }
         clears = next
         if let next { clearer.keepClear(next) } else { clearer.letGo() }
@@ -483,10 +504,14 @@ final class DockController {
         for (id, dock) in docks where !displays.contains(where: { $0.id == id }) {
             dock.tile.hide()
             docks[id] = nil
+            shelf.remove(id)
         }
         var sizes: [Int] = []
+        let main = NSScreen.screens.first.map(Geometry.id(of:))
         for display in displays {
-            let layout = Dock.layout(tiles: shown.count, size: size, on: display)
+            let here = DesktopsWatch.tiles(desktopTiles, on: display.id)
+            let row = Dock.row(tiles: shown.count, size: size, on: display, shelf: shelfChoice.shelf(on: display.id, main: main, desktops: here.count))
+            let layout = row.dock
             let measures = theme.dock(icon: layout.icon, height: layout.capsule.height)
             // Room above for the lifted tile and its name, or a tile held off the dock; at the sides for the name of a tile at
             // either end; and below down to the edge, out of which the capsule slides when it hides. Clicks go through where
@@ -509,9 +534,11 @@ final class DockController {
             dock.events.capsule = place
             // A wheel's line moves one tile along.
             dock.events.line = layout.tiles.count > 1 ? layout.tiles[1].minX - layout.tiles[0].minX : layout.icon
+            dock.row = row
             if new { dock.set(wanted(display.id), animated: false) }
             dock.tile.move(to: frame, animated: dock.tile.isVisible)
             dock.tile.show()
+            shelf.place(display, row: row, theme: theme, desktops: here, shown: dock.shown)
             sizes.append(Int(layout.icon))
         }
         let apps = tiles.filter { if case .app = $0.what { true } else { false } }
@@ -567,7 +594,7 @@ final class DockController {
 
     private func wanted(_ id: UInt32) -> Bool {
         // A panel of its own hangs over it.
-        hiding.shows(fullScreen: fullScreen(on: id), pointer: docks[id]?.pointer ?? .away, busy: busy || previews.isOpen && pointed == id || folders.isOpen && opened == id)
+        hiding.shows(fullScreen: fullScreen(on: id), pointer: docks[id]?.pointer ?? .away, busy: busy || previews.isOpen && pointed == id || folders.isOpen && opened == id || player()?.display == id)
     }
 
     private func pointer() -> CGPoint {
@@ -616,7 +643,10 @@ final class DockController {
         for dock in docks.values {
             guard let layout = dock.model.layout else { continue }
             let lift = dock.model.theme.dock(icon: layout.icon, height: layout.capsule.height).lift
-            let pointer = Dock.pointer(at: point, in: layout, on: dock.display, shown: dock.shown, reach: lift)
+            // The widgets beside it keep it up too.
+            var row = layout
+            if let span = dock.row?.span { row.capsule = span }
+            let pointer = Dock.pointer(at: point, in: row, on: dock.display, shown: dock.shown, reach: lift)
             if pointer != dock.pointer {
                 dock.pointer = pointer
                 changed = true
@@ -1001,6 +1031,7 @@ final class DockController {
 private final class DockWindow {
     let tile: Tile, model = DockModel(), events: DockEvents
     var display = DisplayInfo(id: 0, frame: .zero, barHeight: 0)
+    var row: DockRow?
     var pointer = DockPointer.away
     /// Up, or on its way up.
     private(set) var shown = true
@@ -1050,6 +1081,7 @@ private final class DockWindow {
         var transaction = Transaction(animation: animated ? Motion.spring : nil)
         transaction.disablesAnimations = !animated
         withTransaction(transaction) { model.hidden = !shows }
+        owner?.shelf.show(shows, on: display.id, animated: animated)
         owner?.tellShown()
     }
 }

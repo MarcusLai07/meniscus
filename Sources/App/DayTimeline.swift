@@ -8,6 +8,8 @@ import SwiftUI
 
 enum TimelineEdge: String, CaseIterable {
     case off, left, right
+    /// A tube beneath the dock (docs/DOCK.md, "Widgets at the dock"), which the dock draws.
+    case dock
 }
 
 /// What the ruler and its card show.
@@ -264,7 +266,7 @@ final class DayTimeline {
     /// The space between the menu bar and the Dock, or ours, a little in from the edge.
     private func place() {
         leave()
-        guard edge != .off, let screen = NSScreen.screens.first(where: { $0.uuid == display }) ?? NSScreen.screens.first else { return ruler.hide() }
+        guard edge == .left || edge == .right, let screen = NSScreen.screens.first(where: { $0.uuid == display }) ?? NSScreen.screens.first else { return ruler.hide() }
         let room = Dock.clear(Geometry.global(screen.visibleFrame), of: dockRoom(Geometry.id(of: screen))).insetBy(dx: 6, dy: 8)
         let x = edge == .left ? room.minX : room.maxX - DayRulerView.width
         ruler.move(to: CGRect(x: x, y: room.minY, width: DayRulerView.width, height: room.height), animated: ruler.isVisible)

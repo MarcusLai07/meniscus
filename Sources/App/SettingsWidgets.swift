@@ -46,9 +46,9 @@ struct SettingsWidget<Lines: View>: View {
 /// A widget as it is chosen, on a small desktop. Without it, only the desktop.
 struct WidgetPicture: View {
     enum Widget: Equatable {
-        case music(MusicLook), workspaces(Bool), timeline(TimelineEdge), visualizer(VisualizerLook)
+        case music(MusicLook), workspaces(WorkspacesPlace), timeline(TimelineEdge), visualizer(VisualizerLook)
 
-        var isOff: Bool { [.music(.off), .workspaces(false), .timeline(.off), .visualizer(.off)].contains(self) }
+        var isOff: Bool { [.music(.off), .workspaces(.off), .timeline(.off), .visualizer(.off)].contains(self) }
     }
 
     static let size = CGSize(width: 104, height: 72)
@@ -62,14 +62,17 @@ struct WidgetPicture: View {
             switch widget {
             case .music(.card): card.offset(x: 12, y: 21)
             case .music(.pill): pill
-            case .workspaces(true): desktops
+            case .workspaces(.bar): desktops
+            case .music(.dock): atDock(x: 8) { piece(30) { HStack(spacing: 3) { RoundedRectangle(cornerRadius: 3, style: .continuous).fill(pour).frame(width: 9, height: 9); line(13, 2.4) } } }
+            case .workspaces(.dock): atDock(x: 34) { piece(26) { HStack(spacing: 2) { app(0x3E7BFA).frame(width: 7, height: 7).background(RoundedRectangle(cornerRadius: 3).strokeBorder(pour, lineWidth: 1).frame(width: 10, height: 10)); app(0x8A56D6).frame(width: 7, height: 7).opacity(0.75) } } }
+            case .timeline(.dock): timelineAtDock
             case .timeline(.left): day
             // The same on the other side, though its lines still start at the left.
             case .timeline(.right): day.scaleEffect(x: -1)
             case .visualizer(.aurora): aurora
             case .visualizer(.curtain): curtain
             case .visualizer(.tide): tide
-            case .music(.off), .workspaces(false), .timeline(.off), .visualizer(.off): EmptyView()
+            case .music(.off), .workspaces(.off), .timeline(.off), .visualizer(.off): EmptyView()
             }
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
@@ -129,6 +132,37 @@ struct WidgetPicture: View {
                 app(0x8A56D6).opacity(0.75)
                 Circle().fill(Color(theme.quiet)).frame(width: 4, height: 4)
             }
+        }
+    }
+
+    /// The dock at the bottom, `x` from the left, and a capsule of a widget beside it: on its right when `x` is small.
+    private func atDock(x: CGFloat, lift: CGFloat = 0, @ViewBuilder beside: () -> some View) -> some View {
+        let y = Self.size.height - 7 - 16 - lift
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+            dock.offset(x: x, y: y)
+            beside().offset(x: x < 20 ? x + 54 : x - 30, y: y)
+        }
+    }
+
+    private var dock: some View {
+        HStack(spacing: 3) { ForEach([0x3E7BFA, 0xE0662F, 0x8A56D6, 0x37A85B] as [UInt32], id: \.self) { app($0).frame(width: 8, height: 8) } }
+            .frame(width: 50, height: 16)
+            .background(Capsule().fill(Color(theme.panelFill)))
+    }
+
+    private func piece(_ width: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
+        content().frame(width: width, height: 16).background(Capsule().fill(Color(theme.panelFill)))
+    }
+
+    /// The dock lifted over a tube with what is left of the day as liquid.
+    private var timelineAtDock: some View {
+        ZStack(alignment: .topLeading) {
+            atDock(x: 27, lift: 10) { EmptyView() }
+            Capsule().fill(Color(theme.panelFill))
+                .overlay(alignment: .trailing) { Capsule().fill(pour).opacity(0.85).frame(width: 34) }
+                .clipShape(Capsule())
+                .frame(width: 64, height: 7).offset(x: 20, y: Self.size.height - 5 - 7)
         }
     }
 

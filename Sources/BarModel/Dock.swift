@@ -109,25 +109,7 @@ extension Dock {
     /// tiles and `s × 5 / 24` around them. When the tiles don't fit, `s` goes down to the largest whole number
     /// that does, and not below `smallest`; then they scroll. Starting measures, to be set by the pictures.
     public static func layout(tiles count: Int, size: CGFloat, on display: DisplayInfo) -> DockLayout {
-        let count = max(count, 0), room = display.frame.width - 2 * margin
-        func width(_ s: CGFloat) -> CGFloat {
-            CGFloat(count) * s + CGFloat(max(count - 1, 0)) * s / 6 + 2 * s * 5 / 24
-        }
-        var icon = min(max(size, sizes.lowerBound), sizes.upperBound)
-        if width(icon) > room {
-            icon.round(.down)
-            while icon > smallest, width(icon) > room { icon -= 1 }
-        }
-        let gap = icon / 6, padding = icon * 5 / 24
-        let extent = CGSize(width: min(width(icon), room), height: icon + 2 * padding)
-        let capsule = CGRect(
-            origin: CGPoint(x: display.frame.minX + (display.frame.width - extent.width) / 2, y: display.frame.maxY - lift - extent.height),
-            size: extent
-        )
-        let tiles = (0 ..< count).map {
-            CGRect(x: padding + CGFloat($0) * (icon + gap), y: padding, width: icon, height: icon)
-        }
-        return DockLayout(capsule: capsule, icon: icon, tiles: tiles, overflow: max(width(icon) - extent.width, 0))
+        row(tiles: count, size: size, on: display, shelf: .none).dock
     }
 }
 

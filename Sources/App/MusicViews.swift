@@ -190,7 +190,7 @@ struct MusicMenu: View {
     @ObservedObject var model: MusicModel
 
     var body: some View {
-        ForEach([(MusicLook.card, "Desktop Card"), (.pill, "Menu Bar Pill"), (.off, "Off")], id: \.0) { look, name in
+        ForEach([(MusicLook.card, "Desktop Card"), (.pill, "Menu Bar Pill"), (.dock, "Dock"), (.off, "Off")], id: \.0) { look, name in
             Button { model.act(.look(look)) } label: {
                 if model.look == look { Label(name, systemImage: "checkmark") } else { Text(name) }
             }
