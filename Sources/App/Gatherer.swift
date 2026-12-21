@@ -29,7 +29,7 @@ final class Gatherer {
     private var wishes = Wishes()
     private var moving = false
     private var lastMove = Date.distantPast
-    private var pointer = (place: CGPoint.zero, since: Date.distantPast)
+    private var pace = GatherPace()
     private var retry: Timer?
     private var fails: [ItemID: Int] = [:]
     private var moves: [(id: ItemID, time: Date)] = []
@@ -133,6 +133,7 @@ final class Gatherer {
         mover.dryRun = actuator.dryRun
         mover.perform(move, places: places, through: ourWindows()) { [weak self] outcome in
             guard let self else { return }
+            if outcome != .notTried { self.pace.dragged(leaving: NSEvent.mouseLocation, at: ProcessInfo.processInfo.systemUptime) }
             self.note(move.item, outcome)
             self.observer.paused = false
             self.readAgain()
@@ -173,17 +174,12 @@ final class Gatherer {
             || wishes.homes.keys.contains { !wishes.hidden.contains($0) && !stuck.contains($0) }
     }
 
-    /// No button down, no typing, and the mouse still for a moment, unless we have just moved it. The
-    /// system's own count of seconds since an event is refreshed only every half second or so
-    /// (010), so the pointer's place is compared instead.
+    /// Nobody using the Mac, as `GatherPace` says. The system's own count of seconds since an event is refreshed only
+    /// every half second or so, and counts our own drags (010), so the pointer's place is compared as well.
     private var isQuiet: Bool {
-        let place = NSEvent.mouseLocation
-        if place != pointer.place { pointer = (place, Date()) }
-        if isDown { return false }
-        if Date().timeIntervalSince(lastMove) < 1.5 { return true }
-        guard Date().timeIntervalSince(pointer.since) > 0.6 else { return false }
         let types: [CGEventType] = [.leftMouseUp, .rightMouseUp, .scrollWheel, .keyDown]
-        return types.allSatisfy { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) > 1.2 }
+        let since = types.map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? .infinity
+        return pace.isQuiet(pointer: NSEvent.mouseLocation, buttonDown: isDown, sinceInput: since, now: ProcessInfo.processInfo.systemUptime)
     }
 
     private var isDown: Bool {

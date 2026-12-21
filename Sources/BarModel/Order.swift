@@ -28,10 +28,11 @@ public struct Move: Hashable, Sendable {
 }
 
 public enum Order {
-    /// The items of a bar that have a place in the order, from left to right.
+    /// The items of a bar that have a place in the order, from left to right. macOS's live activities have none.
     public static func placed(_ snapshot: BarSnapshot) -> [Item] {
         snapshot.items.filter { item in
             if case .overflow = item.kind { return false }
+            if Wishes.isLiveActivity(item) { return false }
             return Arrange.onBar(item, snapshot.display.barRect)
         }
     }

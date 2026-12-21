@@ -787,6 +787,8 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     func id(_ name: String) -> ItemID {
         if name == "clock" { return ItemID(owner: agent, key: "com.apple.menuextra.clock") }
         if name.hasPrefix("twin") { return ItemID(owner: "twin", key: "#\(Int(name.dropFirst(4))! - 1)") }
+        if name == "override" { return ItemID(owner: "com.apple.accessibility.AXVisualSupportAgent", key: "#0") }
+        if name == "playing" { return ItemID(owner: agent, key: "live-activity-pill-com.apple.MediaRemoteUIService") }
         return ItemID(owner: name, key: "#0")
     }
 
@@ -887,6 +889,27 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         wishes.homes = [id("h"): id("a")]
         #expect(settle("c h b a clock", wishes).moves == 0)
         #expect(Order.settledHomes(bar("c h b a clock"), wishes: wishes) == [id("h")])
+    }
+
+    /// macOS 27.3's icon for apps that control the Mac opens its panel when pressed, and a drag starts with a press: the
+    /// panel came up by itself (2026-12-21). It stays shown where macOS puts it, and the hidden items gather around it.
+    @Test func macOSsWarningThatAppsControlTheMacIsNeverMovedOrHidden() {
+        let warning = bar("override").items[0]
+        #expect(!Wishes.canHide(warning))
+        #expect(!Order.canMove(warning, among: [warning]))
+        let wishes = Wishes(hidden: [id("h1"), id("h2"), id("h3"), id("override")])
+        #expect(Order.next(bar("override h1 h2 h3 a clock"), wishes: wishes)?.item != id("override"))
+        #expect(settle("override h1 h2 h3 a clock", wishes) == ("h1 h2 h3 override a clock", 3))
+    }
+
+    /// Its Now Playing pill comes and goes with the music, left of everything: hidden items gather after it, and it is
+    /// never pressed.
+    @Test func macOSsLiveActivitiesAreLeftOutOfTheOrder() {
+        let playing = bar("playing").items[0]
+        #expect(!Wishes.canHide(playing))
+        let wishes = Wishes(hidden: [id("h1"), id("h2")])
+        #expect(Order.next(bar("playing « h1 h2 a clock"), wishes: wishes) == nil)
+        #expect(settle("playing « h1 a h2 clock", wishes) == ("playing « h1 h2 a clock", 1))
     }
 
     @Test func withoutGatheringHiddenItemsAreArrangedToo() {

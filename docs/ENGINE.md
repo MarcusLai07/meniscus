@@ -426,7 +426,9 @@ themselves by holding ⌘ and dragging them on the bar.
   It moves whichever takes fewer drags: the hidden items, or the shown ones between them.
 - **Going home.** Hiding an item remembers the shown item to its right (`Wishes.homes`).
   Showing it again puts it back before that one, and then forgets it.
-- **Never moved:** Battery, Control Center, Clock and the overflow indicator; and items known
+- **Never moved:** Battery, Control Center, Clock and the overflow indicator; macOS 27.3's icon for apps that
+  control the Mac, which is never hidden either, as a press opens its panel and a drag starts with one (2026-12-21);
+  and its live activities, such as the Now Playing pill, which come and go and have no place in the order; and items known
   only by their place among several of one app's, because moving one would swap their names.
   If hidden, those keep a cover where they are.
 - **`Mover`** does one drag: our windows let it through, real mouse input is held back for
@@ -434,8 +436,11 @@ themselves by holding ⌘ and dragging them on the bar.
   once Accessibility shows the item in its new place. It checks again afterwards and tries a
   second time, more slowly.
 - **`Gatherer`** waits for a good moment: the bar with focus, in its place; no menu, panel,
-  settings window or Mission Control; no button down, no typing, and the pointer still for
-  0.6 s. Where hidden items show on a bar with a collapsed overflow, it opens that once,
+  settings window or Mission Control; no button down, no click, scroll or key, and the pointer
+  still, for 2 s (`GatherPace`). One drag follows another only while the pointer stays where the last one put it
+  back. Until 2026-12-21 any came within 1.5 s of the last, whatever the mouse did, and after a macOS update the
+  pointer was taken from someone using the Mac again and again. After eight drags in a minute, the
+  next waits for the minute to pass. Where hidden items show on a bar with a collapsed overflow, it opens that once,
   moves them, and closes it again (D3). It does so after every start and every change of what is hidden.
   Closing used to wait for a quiet moment too, and the opened overflow had no cover: with someone at the
   keyboard, macOS's » and a second arrow stood beside the notch meanwhile (2026-12-16). Now it is

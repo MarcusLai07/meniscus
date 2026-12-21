@@ -32,11 +32,20 @@ public struct Wishes: Codable, Hashable, Sendable {
         Self.canHide(item) && hidden.contains(item.id)
     }
 
-    /// Everything but what the pill already covers and the system's overflow indicator.
+    /// macOS's own warnings, which stay in sight and are never pressed: since macOS 27.3, the icon that says apps are
+    /// controlling the Mac, whose panel a drag would open.
+    public static let warnings: Set<String> = ["com.apple.accessibility.AXVisualSupportAgent"]
+
+    /// macOS's live activities, such as Now Playing: pills left of the items, which come and go with what they show.
+    public static func isLiveActivity(_ item: Item) -> Bool {
+        item.id.owner == "com.apple.MenuBarAgent" && item.id.key.hasPrefix("live-activity-")
+    }
+
+    /// Everything but what the pill already covers, the system's overflow indicator, its warnings and its live activities.
     public static func canHide(_ item: Item) -> Bool {
         if Plan.pillKinds.contains(item.kind) { return false }
         if case .overflow = item.kind { return false }
-        return true
+        return !warnings.contains(item.id.owner) && !isLiveActivity(item)
     }
 }
 
