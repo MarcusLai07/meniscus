@@ -6,6 +6,23 @@ import BarModel
 import Engine
 import SwiftUI
 
+/// Where the desktops show: on the bar, or in a capsule beside the dock (docs/DOCK.md, "Widgets at the dock").
+enum WorkspacesPlace: String, CaseIterable {
+    case off, bar, dock
+
+    /// `workspacesPlace`, or before there was one the switch `workspaces`, on unless it was turned off.
+    static func read(_ defaults: UserDefaults) -> WorkspacesPlace {
+        if let stored = defaults.string(forKey: "workspacesPlace").flatMap(WorkspacesPlace.init) { return stored }
+        return defaults.object(forKey: "workspaces") as? Bool ?? true ? .bar : .off
+    }
+
+    /// The switch too, for a copy from before the dock had widgets.
+    func write(_ defaults: UserDefaults) {
+        defaults.set(rawValue, forKey: "workspacesPlace")
+        defaults.set(self != .off, forKey: "workspaces")
+    }
+}
+
 enum WorkspacesAction {
     case go(Int)
     /// The tile of the desktop that shows already.

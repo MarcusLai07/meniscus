@@ -97,6 +97,8 @@ final class Music {
     var onPill: () -> Void = {}
     /// Open the panel under the pill, wherever that is.
     var onOpen: () -> Void = {}
+    /// The look was chosen in one of its menus: what it is stored as, which may not be where it can show now.
+    var onLook: () -> Void = {}
 
     private let defaults: UserDefaults
     let page: MusicPage
@@ -242,13 +244,14 @@ final class Music {
             // Asked for to type in, so the keyboard comes along; the app in front stays in front.
             window.makeKey()
             window.makeFirstResponder(page.web)
-        case .browse: model.browsing && look == .pill ? fold() : browse()
+        case .browse: model.browsing && look.hangs ? fold() : browse()
         case .fold: fold()
         case let .drag(moved): drag(moved)
         case .drop: drop()
         case let .look(look):
             defaults.set(look.rawValue, forKey: "musicLook")
             self.look = look
+            onLook()
         case .reload:
             remember()
             page.unload()
@@ -264,7 +267,7 @@ final class Music {
             if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(pane) }
         case .signIn:
             if soundOnly { fold(animated: false) }
-            if look == .pill, !model.browsing { onOpen() } else { browse() }
+            if look.hangs, !model.browsing { onOpen() } else { browse() }
             if model.browsing { account.offer() }
         case let .signInCopy(profile): account.copy(from: profile)
         case .signInBrowser: account.openBrowser()
@@ -408,7 +411,7 @@ final class Music {
 
     // MARK: Browsing
 
-    /// Opens the panel under the pill, or closes it.
+    /// Opens the panel under the pill, or above the capsule at the dock, or closes it.
     func toggle(under pill: CGRect, on display: DisplayInfo) {
         if model.browsing { return fold() }
         anchor = (pill, display)
@@ -417,7 +420,7 @@ final class Music {
 
     /// The pill made way for something while its panel is open: the panel goes along.
     func follow(_ pill: CGRect, on display: DisplayInfo) {
-        guard look == .pill, model.browsing, let old = anchor, old.display.id == display.id, old.pill.minX != pill.minX else { return }
+        guard look.hangs, model.browsing, let old = anchor, old.display.id == display.id, old.pill != pill else { return }
         anchor = (pill, display)
         hang()
     }
@@ -437,7 +440,7 @@ final class Music {
         guard look != .off else { return }
         soundOnly = true
         model.soundShown = true
-        if look == .pill, anchor == nil { onOpen() } else { browse() }
+        if look.hangs, anchor == nil { onOpen() } else { browse() }
         if !model.browsing { (soundOnly, model.soundShown) = (false, false) }
     }
 
@@ -450,7 +453,7 @@ final class Music {
         // From the sound alone to the whole site.
         if model.browsing, soundOnly { fold(animated: false) }
         guard !model.browsing, look != .off else { return }
-        if look == .pill, anchor == nil { return }
+        if look.hangs, anchor == nil { return }
         // Opening the page forgets what was wrong.
         let signedOut = model.trouble == .signedOut
         if !page.isLoaded || page.hasFailed, !soundOnly { page.openHome() }
@@ -460,7 +463,7 @@ final class Music {
         window.hasShadow = true
         // An ordinary window while it is open, so others can be put in front of it.
         window.level = look == .card ? .normal : NSWindow.Level(rawValue: 26)
-        if look == .pill {
+        if look.hangs {
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
             let frame = panelFrame()
             fit(frame.height)
@@ -595,6 +598,12 @@ final class Music {
         guard let anchor else { return .zero }
         let display = anchor.display.frame
         let top = anchor.display.barRect.maxY + 6
+        if look == .dock {
+            // Above the capsule, from its middle, up to the bar at most.
+            let bottom = anchor.pill.minY - 8, size = CGSize(width: openSize.width, height: min(openSize.height, bottom - top))
+            let x = min(max(anchor.pill.midX - size.width / 2, display.minX + 6), display.maxX - size.width - 6)
+            return CGRect(x: x.rounded(), y: (bottom - size.height).rounded(), width: size.width, height: size.height)
+        }
         let size = CGSize(width: openSize.width, height: min(openSize.height, display.maxY - top - 16))
         let x = min(max(anchor.pill.minX, display.minX + 6), display.maxX - size.width - 6)
         return CGRect(x: x.rounded(), y: max(top, anchor.pill.maxY + 4), width: size.width, height: size.height)

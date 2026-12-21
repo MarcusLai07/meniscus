@@ -69,7 +69,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         defaults.string(forKey: "appMenus").flatMap(AppMenus.init) ?? (defaults.object(forKey: "collapseMenus") as? Bool == false ? .all : .first)
     }
 
-    private var showWorkspaces: Bool { defaults.object(forKey: "workspaces") as? Bool ?? true }
+    private var workspacesPlace: WorkspacesPlace { .read(defaults) }
+
+    private func side(_ key: String, _ start: ShelfSide) -> ShelfSide { defaults.string(forKey: key).flatMap(ShelfSide.init) ?? start }
+
+    /// Where each widget shows now (docs/DOCK.md, "Widgets at the dock"): at the dock only while that is on; until then the
+    /// song and the desktops on the bar, and today at the left edge.
+    private var musicShown: MusicLook { musicLook == .dock && dock == nil ? .pill : musicLook }
+    private var timelineShown: TimelineEdge { timelineEdge == .dock && dock == nil ? .left : timelineEdge }
+    private var workspacesOnBar: Bool { workspacesPlace == .bar || workspacesPlace == .dock && dock == nil }
 
     private var timelineEdge: TimelineEdge { defaults.string(forKey: "timeline").flatMap(TimelineEdge.init) ?? .left }
 
@@ -154,8 +162,12 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.music?.toggle(under: pill, on: snapshot.display)
         }
         music.onOpen = { [weak self] in self?.openMusicAtPointer() }
+        music.onLook = { [weak self] in
+            self?.followShelf()
+            if self?.settings.isOpen == true { self?.refreshSettings() }
+        }
         surface.onMusicMoved = { [weak self] snapshot, pill in self?.music?.follow(pill, on: snapshot.display) }
-        music.look = musicLook
+        music.look = musicShown
         desktops.onChange = { [weak self] tiles in self?.surface.update(desktops: tiles) }
         desktops.onStuck = { NSSound.beep() }
         surface.onWorkspaces = { [weak self] in self?.handle($0) }
@@ -267,20 +279,21 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func readPreferences() {
         surface.theme = defaults.theme
         music?.theme = surface.theme
-        music?.look = musicLook
+        music?.look = musicShown
         surface.menus = appMenusShown
         surface.wishes = wishes
         followDesktops()
         followTimeline()
         followVisualizer()
         followDock()
+        followShelf()
         gatherer.gather = gatherHidden
         gatherer.update(wishes: wishes)
     }
 
     /// Reads the desktops only while the widget is on.
     private func followDesktops() {
-        if showWorkspaces { return desktops.start() }
+        if workspacesOnBar { return desktops.start() }
         desktops.stop()
         surface.update(desktops: [])
     }
@@ -288,7 +301,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func followTimeline() {
         timeline.theme = surface.theme
         timeline.display = defaults.string(forKey: "timelineDisplay")
-        timeline.edge = timelineEdge
+        timeline.edge = timelineShown
+    }
+
+    /// What is at the dock, and where the rest shows meanwhile.
+    private func followShelf() {
+        music?.look = musicShown
+        followDesktops()
+        followTimeline()
+        guard let dock else { return }
+        let display = NSScreen.screens.first { $0.uuid == defaults.string(forKey: "timelineDisplay") } ?? NSScreen.screens.first
+        dock.shelfChoice = ShelfChoice(desktops: workspacesPlace == .dock ? side("workspacesSide", .left) : nil,
+                                       music: musicLook == .dock ? side("musicSide", .right) : nil,
+                                       timeline: timelineEdge == .dock ? display.map(Geometry.id(of:)) : nil)
     }
 
     private func followVisualizer() {
@@ -306,6 +331,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             dock?.stop()
             dock = nil
             refusedHotkey = nil
+            followShelf()
             return
         }
         // MENISCUS_DOCK_TALKS=1 prints its counts, as `--dock` does.
@@ -323,7 +349,24 @@ final class AppController: NSObject, NSApplicationDelegate {
         if dock.hotkey != hotkey, hotkey != refusedHotkey, !dock.use(hotkey) { refusedHotkey = hotkey }
         guard self.dock == nil else { return }
         self.dock = dock
+        dock.shelf.music = music?.model
+        dock.shelf.timeline = (timeline.model, clock)
+        dock.shelf.onMusic = { [weak self] frame, display in
+            self?.surface.closePanel()
+            self?.music?.toggle(under: frame, on: display)
+        }
+        dock.shelf.onMusicMoved = { [weak self] frame, display in self?.music?.follow(frame, on: display) }
+        dock.player = { [weak self] in
+            guard let music = self?.music, music.look == .dock, music.model.browsing, let (_, display) = self?.dock?.shelf.musicPlace else { return nil }
+            return (music.window, display.id)
+        }
+        dock.shelf.onWorkspaces = { [weak self, weak dock] action in
+            guard case let .go(id) = action else { return self?.handle(action) ?? () }
+            self?.closePanels()
+            dock?.goToDesktop(id)
+        }
         dock.start(takingRealDock: true)
+        followShelf()
     }
 
     /// Settings › Dock from the settings and the dock now, keeping what the page is in the middle of.
@@ -394,7 +437,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func set(timeline edge: TimelineEdge) {
         defaults.set(edge.rawValue, forKey: "timeline")
-        followTimeline()
+        followShelf()
         if settings.isOpen { refreshSettings() }
     }
 
@@ -409,8 +452,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             closePanels()
             DesktopsWatch.openMissionControl()
         case .hide:
-            defaults.set(false, forKey: "workspaces")
-            followDesktops()
+            WorkspacesPlace.off.write(defaults)
+            followShelf()
             if settings.isOpen { refreshSettings() }
         case .settings: openSettings()
         case .quit: NSApp.terminate(nil)
@@ -658,7 +701,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// The panel under the music pill goes when another of our panels opens.
     private func foldMusic() {
-        if music?.look == .pill { music?.fold() }
+        if music?.look.hangs == true { music?.fold() }
     }
 
     private func closePanels() {
@@ -673,6 +716,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         dock?.closePanels()
         if music.look == .off { music.model.act(.look(.pill)) }
         if music.look == .card { return music.model.act(.browse) }
+        if music.look == .dock {
+            guard let (frame, display) = dock?.shelf.musicPlace, !music.model.browsing else { return }
+            surface.closePanel()
+            return music.toggle(under: frame, on: display)
+        }
         guard let anchor = surface.musicAnchor(on: snapshot.display.id), !music.model.browsing else { return }
         surface.closePanel()
         music.toggle(under: anchor, on: snapshot.display)
@@ -912,16 +960,26 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.music?.model.act(.look(look))
             self?.refreshSettings()
         }
-        model.setWorkspaces = { [weak self] on in
+        model.setWorkspaces = { [weak self] place in
             guard let self else { return }
-            self.defaults.set(on, forKey: "workspaces")
-            self.followDesktops()
+            place.write(self.defaults)
+            self.followShelf()
             self.refreshSettings()
+        }
+        model.setMusicSide = { [weak self] side in
+            self?.defaults.set(side.rawValue, forKey: "musicSide")
+            self?.followShelf()
+            self?.refreshSettings()
+        }
+        model.setWorkspacesSide = { [weak self] side in
+            self?.defaults.set(side.rawValue, forKey: "workspacesSide")
+            self?.followShelf()
+            self?.refreshSettings()
         }
         model.setTimeline = { [weak self] in self?.set(timeline: $0) }
         model.setTimelineDisplay = { [weak self] id in
             self?.defaults.set(id, forKey: "timelineDisplay")
-            self?.followTimeline()
+            self?.followShelf()
             self?.refreshSettings()
         }
         model.setVisualizer = { [weak self] look in
@@ -1005,8 +1063,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         let screens = NSScreen.screens.map { DisplayChoice(id: $0.uuid, name: $0.localizedName) }
         let display = defaults.string(forKey: "timelineDisplay")
         settings.model.state = SettingsState(items: rows, menus: appMenusShown, gatherHidden: gatherHidden,
-                                             captureAllowed: Capture.allowed, music: musicLook, workspaces: showWorkspaces,
-                                             timeline: timelineEdge,
+                                             captureAllowed: Capture.allowed, music: musicLook, workspaces: workspacesPlace,
+                                             timeline: timelineEdge, musicSide: side("musicSide", .right), workspacesSide: side("workspacesSide", .left),
+                                             dockOn: dock != nil,
                                              timelineDisplay: screens.first { $0.id == display }?.id ?? screens.first?.id ?? "", displays: screens,
                                              visualizer: visualizerLook, hindrance: visualizer.hindrance, login: LoginItem.now, look: defaults.look,
                                              dock: dockSettings(from: settings.model.state.dock))

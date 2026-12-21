@@ -125,7 +125,12 @@ Ganella and CoolDock are the references, as StableBar is for the bar: what they 
   the real Dock hidden; then windows kept clear, previews and badges; then folders and notices.
 - **One process still** (§4): a controller of its own beside the bar's, not a helper app.
 
-Later pages, not decided here: bar widgets that can live in the dock, new widgets, and profiles, an AI
+- **Widgets at the dock** (2026-12-21, [docs/DOCK.md](docs/DOCK.md#widgets-at-the-dock)): Workspaces and Music can each
+  stand in a capsule of their own beside it, left or right, and the Timeline in a tube beneath it, each chosen in
+  Settings › Widgets. They hide with it, give way before its icons shrink, and go back to the bar or the left edge
+  while the dock is off.
+
+Later pages, not decided here: new widgets, and profiles, an AI
 assistant and hiding from screen sharing. The last three go against "few settings, one process".
 
 ## 3. Inventory of what Menubar does today

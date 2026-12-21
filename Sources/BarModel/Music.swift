@@ -8,6 +8,11 @@ import Foundation
 /// Where the player shows. One at a time: there is one page, so one place to browse it.
 public enum MusicLook: String, CaseIterable, Codable, Sendable {
     case off, card, pill
+    /// A capsule beside the dock (docs/DOCK.md, "Widgets at the dock").
+    case dock
+
+    /// Its player hangs from what was clicked: under the pill, or above the capsule at the dock.
+    public var hangs: Bool { self == .pill || self == .dock }
 }
 
 public struct Song: Codable, Hashable, Sendable {

@@ -89,7 +89,9 @@ enum MusicAlone {
         }
         let saved = store.string(forKey: "musicLook").flatMap(MusicLook.init)
         let look = arguments.first.flatMap(MusicLook.init) ?? saved ?? .card
-        music.look = look == .off ? .card : look
+        // Without a dock of ours, the dock's song is the card.
+        music.look = look == .off || look == .dock ? .card : look
+        music.onLook = { if music.look == .dock { music.look = .card } }
         print("YouTube Music alone: \(music.look.rawValue). Right-click it to change or quit, or press Ctrl-C.")
     }
 

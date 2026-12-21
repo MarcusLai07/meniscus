@@ -341,3 +341,34 @@ The stored list changes a format that doesn't exist yet, so there's no old forma
   folders and the Trash on it.
 
 </details>
+
+## Widgets at the dock
+
+Status: **built 2026-12-21, not yet released**. Shaped the same day on a canvas of three looks
+([Widgets around the dock](https://claude.ai/artifact/QfHQkrYr1axAqAibz8P42x)); you picked **A · Apart**, to keep the menu bar
+from filling up and to have more to arrange at the dock, and asked to build it before writing more, as using it may say
+otherwise.
+
+**What it does.** Workspaces and Music can each sit in a capsule of their own beside the dock, as high as it and in its look,
+and the Timeline in a tube beneath the whole row. Each is chosen per widget in Settings › Widgets, next to where it can be
+already: Music *Off, Desktop card, Menu bar pill, Dock*; Workspaces *Off, Menu bar, Dock*; Timeline *Off, Left edge, Right
+edge, Under the dock*. Music and Workspaces each choose a side, left or right; Workspaces starts on the left, Music on the right.
+
+**Answered with the looks (2026-12-21).**
+
+- They hide with the dock, by the hotkey, at the bottom edge or for a full-screen app. With the dock off they are where they
+  would be without it: the song and the desktops on the bar, today at the left edge.
+- Each display's dock has that display's desktops. Music is at the main display's only, as there is one player. The tube is
+  under the dock of the display chosen for the Timeline, and only that dock rises over it.
+- Without room, the widgets give way first: Music becomes its cover, with the song's progress round it, then the desktops
+  become dots; only then do the icons get smaller. Past the smallest icons, the tiles scroll as before.
+
+**How.** `Dock.row` (`BarModel/DockShelf.swift`) lays the row out from the dock's icon size `s`: a desktop is `s × 7/6` wide,
+or `s / 2` as a dot; the song `s × 35/6`, or square as its cover; `s / 4` between pieces. The row is centred on the display.
+The tube is 28 pt high, 8 pt off the edge and 10 pt under the row, so windows stop 122 pt above the edge with it and 86 without.
+The pointer anywhere along the row keeps a hiding dock up. `DockShelf` (App) draws each piece in a window of its own at the
+dock's level, which slides down with it. Clicking the song opens its player above its capsule; pointing at an event in the tube
+shows it in a card above the row, and a click opens Calendar there.
+
+**Left for later.** Two widgets on one side sit with the desktops nearer the dock; dragging one past the other is not built.
+The song doesn't follow the main display when that changes while it plays.

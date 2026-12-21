@@ -44,8 +44,13 @@ struct SettingsState: Equatable {
     var gatherHidden = true
     var captureAllowed = false
     var music = MusicLook.off
-    var workspaces = true
+    var workspaces = WorkspacesPlace.bar
     var timeline = TimelineEdge.left
+    /// Which side of the dock Music and the desktops are, when they are there.
+    var musicSide = ShelfSide.right
+    var workspacesSide = ShelfSide.left
+    /// Whether the dock is on, for what is chosen to be at it.
+    var dockOn = false
     /// The display the timeline is on, by UUID, and those that are connected.
     var timelineDisplay = ""
     var displays: [DisplayChoice] = []
@@ -70,7 +75,9 @@ final class SettingsModel: ObservableObject {
     var setMenus: (AppMenus) -> Void = { _ in }
     var setGather: (Bool) -> Void = { _ in }
     var setMusic: (MusicLook) -> Void = { _ in }
-    var setWorkspaces: (Bool) -> Void = { _ in }
+    var setWorkspaces: (WorkspacesPlace) -> Void = { _ in }
+    var setMusicSide: (ShelfSide) -> Void = { _ in }
+    var setWorkspacesSide: (ShelfSide) -> Void = { _ in }
     var setTimeline: (TimelineEdge) -> Void = { _ in }
     var setTimelineDisplay: (String) -> Void = { _ in }
     var setVisualizer: (VisualizerLook) -> Void = { _ in }
@@ -135,26 +142,34 @@ private struct WidgetsPage: View {
             SettingsWidget(
                 title: "YouTube Music",
                 note: "The card sits on the desktop and unfolds to browse. The pill sits in the first free gap on the bar and "
-                    + "opens below it; on a full bar it shrinks, then waits for room. Off stops the music and keeps you signed in.",
+                    + "opens below it; on a full bar it shrinks, then waits for room. At the dock it has a capsule beside it and opens "
+                    + "above. Off stops the music and keeps you signed in.",
                 picture: .music(state.music), theme: theme
             ) {
                 SettingsChoice(label: "Show the player", selection: Binding(get: { model.state.music }, set: model.setMusic),
-                               options: [(.off, "Off"), (.card, "Desktop card"), (.pill, "Menu bar pill")], kind: .card, theme: theme)
+                               options: [(.off, "Off"), (.card, "Desktop card"), (.pill, "Menu bar pill"), (.dock, "Dock")], kind: .card, theme: theme)
+                if state.music == .dock { dockSide(Binding(get: { model.state.musicSide }, set: model.setMusicSide), instead: "on the bar") }
             }
             SettingsWidget(
                 title: "Workspaces",
                 note: "Each desktop is a tile with the icons of its apps; click one to go there. It uses the “Switch to Desktop” "
-                    + "shortcuts in System Settings › Keyboard that are on, or else moves one desktop at a time.",
-                picture: .workspaces(state.workspaces), theme: theme, toggle: ("Show desktops on the bar", Binding(get: { model.state.workspaces }, set: model.setWorkspaces))
-            )
+                    + "shortcuts in System Settings › Keyboard that are on, or else moves one desktop at a time. At the dock, each "
+                    + "display's dock has its own desktops.",
+                picture: .workspaces(state.workspaces), theme: theme
+            ) {
+                SettingsChoice(label: "Show desktops", selection: Binding(get: { model.state.workspaces }, set: model.setWorkspaces),
+                               options: [(.off, "Off"), (.bar, "Menu bar"), (.dock, "Dock")], kind: .card, theme: theme)
+                if state.workspaces == .dock { dockSide(Binding(get: { model.state.workspacesSide }, set: model.setWorkspacesSide), instead: "on the bar") }
+            }
             SettingsWidget(
                 title: "Timeline",
-                note: "Today’s hours down an edge of the desktop, with your events and a line for now. Point at an event to see "
-                    + "what it is and join its call. It shows the calendars you choose under Clock.",
+                note: "Today’s hours down an edge of the desktop, or along under the dock, with your events and a line for now. Point "
+                    + "at an event to see what it is and join its call. It shows the calendars you choose under Clock.",
                 picture: .timeline(state.timeline), theme: theme
             ) {
                 SettingsChoice(label: "Show today", selection: Binding(get: { model.state.timeline }, set: model.setTimeline),
-                               options: [(.off, "Off"), (.left, "Left edge"), (.right, "Right edge")], kind: .card, theme: theme)
+                               options: [(.off, "Off"), (.left, "Left edge"), (.right, "Right edge"), (.dock, "Under the dock")], kind: .card, theme: theme)
+                if state.timeline == .dock, !state.dockOn { SettingsNote(text: "Until the dock is on, it is at the left edge.", theme: theme) }
                 if state.displays.count > 1, state.timeline != .off {
                     SettingsChoice(label: "Display", selection: Binding(get: { model.state.timelineDisplay }, set: model.setTimelineDisplay),
                                    options: state.displays.map { ($0.id, $0.name) }, theme: theme)
@@ -179,6 +194,12 @@ private struct WidgetsPage: View {
                 }
             }
         }
+    }
+
+    /// Which side of the dock, and where it is until the dock is on.
+    @ViewBuilder private func dockSide(_ side: Binding<ShelfSide>, instead: String) -> some View {
+        SettingsChoice(label: "Side of the dock", selection: side, options: [(.left, "Left"), (.right, "Right")], kind: .few, theme: theme)
+        if !model.state.dockOn { SettingsNote(text: "Until the dock is on, it is \(instead).", theme: theme) }
     }
 }
 

@@ -306,8 +306,11 @@ enum PanelPictures {
         (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
         (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
         whole(.widgets, 1000, "liquid-widgets-whole")
-        (settings.state.music, settings.state.visualizer, settings.state.hindrance, settings.state.workspaces, settings.state.timeline) = (.card, .aurora, nil, false, .off)
+        (settings.state.music, settings.state.visualizer, settings.state.hindrance, settings.state.workspaces, settings.state.timeline) = (.card, .aurora, nil, .off, .off)
         whole(.widgets, 800, "liquid-widgets-other")
+        // All three at the dock, with the dock still off.
+        (settings.state.music, settings.state.workspaces, settings.state.timeline, settings.state.dockOn) = (.dock, .dock, .dock, false)
+        whole(.widgets, 1200, "liquid-widgets-dock")
         whole(.dock, height, "liquid-dock")
         settings.state.dock = dockOn
         whole(.dock, height, "liquid-dock-on")
@@ -712,6 +715,44 @@ enum PanelPictures {
                 running: [RunningApp("sample.1"), RunningApp("sample.2", front: true), RunningApp("sample.3", opening: true)]
             )
             save([strip(theme, shown(states), lifted: "app:sample.long"), strip(theme, shown(Dock.tiles(items: [.app("sample.0")], running: []), full: true))], "dock-states-\(kit)")
+        }
+
+        // Widgets at the dock (docs/DOCK.md, "Widgets at the dock"): the desktops left and the song right, with today beneath; then
+        // with more apps, the song small, then the desktops too, then the icons smaller.
+        func row(_ theme: Theme, _ shown: [DockShown], _ shelf: Shelf) -> (view: AnyView, height: CGFloat) {
+            let row = Dock.row(tiles: shown.count, size: Dock.startSize, on: display, shelf: shelf), layout = row.dock
+            let height = (display.frame.maxY - layout.capsule.minY + theme.dock(icon: layout.icon, height: layout.capsule.height).above + 12).rounded(.up)
+            let top = display.frame.maxY - height, look = ShelfLook(), desktops = WorkspacesModel(), music = MusicModel()
+            (look.theme, look.icon) = (theme, layout.icon)
+            look.smallMusic = row.pieces.contains { $0.widget == .music && $0.small }
+            look.smallDesktops = row.pieces.contains { $0.widget.kind == .desktops(0) && $0.small }
+            desktops.apply(samples(), theme: theme, width: .infinity)
+            music.theme = theme
+            music.playback = Playback(song: Song(title: "Slow tide", artist: "Paper Harbour", length: 220), playing: false, position: 83, at: now)
+            let clock = ClockModel(access: .allowed, sample: AgendaEvent.samples(now)), day = DayTimelineModel()
+            day.theme = theme
+            let view = ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .top, endPoint: .bottom)
+                DockView(theme: theme, layout: layout, shown: shown).offset(x: layout.capsule.minX, y: layout.capsule.minY - top)
+                ForEach(row.pieces, id: \.frame.minX) { piece in
+                    Group {
+                        if piece.widget == .music { ShelfMusicView(model: music, look: look) {} } else { ShelfDesktopsView(model: desktops, look: look) }
+                    }
+                    .frame(width: piece.frame.width, height: piece.frame.height).offset(x: piece.frame.minX, y: piece.frame.minY - top)
+                }
+                if let tube = row.tube {
+                    ShelfTubeView(model: day, clock: clock, look: look).frame(width: tube.width, height: tube.height).offset(x: tube.minX, y: tube.minY - top)
+                }
+            }
+            .environment(\.moment, now)
+            return (AnyView(view.frame(width: display.frame.width, height: height)), height)
+        }
+        let both = Shelf(left: [.desktops(3)], right: [.music], tube: true)
+        for theme in [Theme(.named("meniscus"), style: .liquid), Theme(.named("dracula"), style: .liquid), Theme.classic] {
+            let name = theme.kit == .liquid ? "liquid-\(theme == Theme(.named("meniscus"), style: .liquid) ? "meniscus" : "dracula")" : "classic"
+            save([16, 18, 22, 28].map { row(theme, apps($0, running: [1, 3], front: 3), both) }, "dock-widgets-\(name)")
+            save([row(theme, apps(12), Shelf(left: [.desktops(3), .music], right: [], tube: false)), row(theme, apps(12), Shelf(left: [], right: [], tube: true))],
+                 "dock-widgets-sides-\(name)")
         }
 
         // Badges; an app folder plain, with a colour and with a badge; a Finder folder plain and with a colour; a file. Then an app
