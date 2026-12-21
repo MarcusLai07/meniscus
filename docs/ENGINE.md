@@ -409,9 +409,12 @@ joined to the icons that show, opens the reveal bar. macOS keeps the order, so o
 themselves by holding ⌘ and dragging them on the bar.
 
 - **One arrow.** macOS's own « for what has no room on a notched bar comes just before the hidden icons, and
-  stood there alone once they were covered. The cover takes it in. The reveal bar starts with a « instead:
-  it opens macOS's overflow, lists what that lets out in the same reveal bar, and closes the overflow
-  again when the reveal bar, or the menu opened from it, closes. Meanwhile the bar looks as it did: the
+  stood there alone once they were covered. The cover takes it in. Since 2026-12-21 the reveal bar opens
+  macOS's overflow by itself as it opens on the bar that has the focus, where Accessibility can do it
+  without a click; before, it started with a « that had to be pressed. It does so only as it opens: if macOS
+  closes it again, or it hasn't opened 1.5 s later, the « is back. The « is left only on a bar
+  without the focus, where it would take a real click. What the overflow lets out is listed in the same
+  reveal bar, and the overflow closes again when the reveal bar, or the menu opened from it, closes. Meanwhile the bar looks as it did: the
   icons come out of the notch under the menus cover, which stays where it is, and a narrow one between it
   and the notch. Run live
   2026-12-16: eight icons listed instead of five, a menu and a panel opened from the new ones; the panel
@@ -427,7 +430,8 @@ themselves by holding ⌘ and dragging them on the bar.
 - **Going home.** Hiding an item remembers the shown item to its right (`Wishes.homes`).
   Showing it again puts it back before that one, and then forgets it.
 - **Never moved:** Battery, Control Center, Clock and the overflow indicator; macOS 27.3's icon for apps that
-  control the Mac, which is never hidden either, as a press opens its panel and a drag starts with one (2026-12-21);
+  control the Mac, as a press opens its panel and a drag starts with one (2026-12-21). It may be hidden where it stands:
+  the hidden items gather beside it, and shown ones between are moved past it;
   and its live activities, such as the Now Playing pill, which come and go and have no place in the order; and items known
   only by their place among several of one app's, because moving one would swap their names.
   If hidden, those keep a cover where they are.
@@ -569,6 +573,14 @@ SPEC §2b chose drawn copies before their cost was known.
 It keeps every item live, and gathering the hidden ones closes the gaps, which was the main
 reason for copies. What it gives up is shown icons in the theme's colours; the reveal bar's
 pictures still have them.
+
+- **One look in the reveal bar.** With Screen Recording allowed every item is a picture of itself,
+  tinted in the theme's ink. Pictures are kept from one opening to the next and taken again each time;
+  one that hasn't come yet has its place kept empty, as wide as an icon's, so nothing changes colour
+  when it comes. Each picture is trimmed to what is drawn (`Ink.drawn`) and has 7 pt either side, as an
+  app's icon or a symbol has, so they are spaced alike, whatever room each app took on the bar. Only an item the picture finds empty shows its app's icon, in grey. Until
+  2026-12-21 it opened with the apps' icons in colour and swapped them for pictures, at another width,
+  every time. Without Screen Recording it is the apps' icons, in colour, as before.
 
 ## 6. Stages
 

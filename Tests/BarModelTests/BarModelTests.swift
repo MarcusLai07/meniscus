@@ -892,14 +892,26 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     }
 
     /// macOS 27.3's icon for apps that control the Mac opens its panel when pressed, and a drag starts with a press: the
-    /// panel came up by itself (2026-12-21). It stays shown where macOS puts it, and the hidden items gather around it.
-    @Test func macOSsWarningThatAppsControlTheMacIsNeverMovedOrHidden() {
+    /// panel came up by itself (2026-12-21). It is never dragged. Shown, the hidden items gather beside it; hidden, it is
+    /// covered where it stands, and the others gather around it, shown ones moving past it where they must.
+    @Test func macOSsWarningThatAppsControlTheMacIsNeverMovedButMayBeHiddenWhereItIs() {
         let warning = bar("override").items[0]
-        #expect(!Wishes.canHide(warning))
+        #expect(Wishes.canHide(warning))
         #expect(!Order.canMove(warning, among: [warning]))
-        let wishes = Wishes(hidden: [id("h1"), id("h2"), id("h3"), id("override")])
-        #expect(Order.next(bar("override h1 h2 h3 a clock"), wishes: wishes)?.item != id("override"))
-        #expect(settle("override h1 h2 h3 a clock", wishes) == ("h1 h2 h3 override a clock", 3))
+        let shown = Wishes(hidden: [id("h1"), id("h2"), id("h3")])
+        #expect(settle("override h1 h2 h3 a clock", shown) == ("h1 h2 h3 override a clock", 3))
+        let hidden = Wishes(hidden: [id("h1"), id("h2"), id("h3"), id("override")])
+        #expect(settle("override h1 h2 h3 a clock", hidden) == ("override h1 h2 h3 a clock", 0))
+        #expect(settle("h1 a override h2 clock", hidden) == ("h1 h2 override a clock", 2))
+        #expect(settle("h1 a b override clock", hidden) == ("h1 override a b clock", 2))
+        // All under one cover.
+        let runs = Arrange.hiddenRuns(bar("override h1 h2 h3 a clock"), wishes: hidden, theme: .classic)
+        #expect(runs.map { $0.items.map(\.id) } == [[id("override"), id("h1"), id("h2"), id("h3")]])
+        // Shown again, it can't go home past what moved past it: that counts as home, and nothing waits for it.
+        let back = Wishes(hidden: [id("h1")], homes: [id("override"): id("a")])
+        #expect(Order.settledHomes(bar("h1 override b a clock"), wishes: back) == [id("override")])
+        // A shown item before it that won't move stays, and nothing loops.
+        #expect(settle("h1 b override clock", hidden, stuck: [id("b")]) == ("h1 b override clock", 0))
     }
 
     /// Its Now Playing pill comes and goes with the music, left of everything: hidden items gather after it, and it is
@@ -966,6 +978,16 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Ink.strength([0, 0, 0, 0, 102, 102, 102, 102]) == 0.4)
         #expect(tint([[102, 102, 102, 102], [52, 52, 52, 52], [102, 0, 0, 102]], strength: 0.4)
             == [[0, 255, 0, 255], [0, 130, 0, 130], [255, 0, 0, 255]])
+    }
+
+    /// The reveal bar lays icons out by what is drawn, not by the room each app took on the bar (2026-12-21).
+    @Test func whereSomethingIsDrawnFromLeftToRight() {
+        let clear: [UInt8] = [0, 0, 0, 0], faint: [UInt8] = [10, 10, 10, 10], ink: [UInt8] = [255, 255, 255, 255]
+        // Two rows of six: drawn in columns 1 to 3, in one row or the other.
+        let rows = [clear, ink, clear, clear, clear, faint] + [clear, clear, clear, ink, clear, clear]
+        #expect(Ink.drawn(rows.flatMap { $0 }, width: 6) == 1 ..< 4)
+        #expect(Ink.drawn([clear, faint].flatMap { $0 }, width: 2) == nil)
+        #expect(Ink.drawn([], width: 0) == nil)
     }
 }
 

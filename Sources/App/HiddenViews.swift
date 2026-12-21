@@ -3,6 +3,7 @@
 
 import AppKit
 import BarModel
+import Engine
 import SwiftUI
 
 // MARK: Covers over hidden items
@@ -80,18 +81,25 @@ struct HiddenCoverView: View {
 struct RevealEntry: Identifiable {
     var id: ItemID
     var name: String
-    var picture: CGImage?
+    var picture: Capture.Glyph?
     var icon: NSImage?
-    /// The item's width on the bar, which its picture keeps.
+    /// The item's width on the bar.
     var width: CGFloat
     /// A symbol instead of either.
     var symbol: String?
+    /// Its picture is on its way: until then its place is kept, empty and as wide as an icon's, so nothing changes look when
+    /// it comes, and the width hardly.
+    var waiting = false
+    /// Where pictures are the rule, an app's icon without one is grey, so it stands out less among them.
+    var grey = false
 }
 
 struct RevealView: View {
     static let padding: CGFloat = 7
     static let spacing: CGFloat = 2
-    static let iconWidth: CGFloat = 32
+    /// Beside each icon, picture or symbol, so all are spaced alike.
+    static let room: CGFloat = 7
+    static let iconWidth: CGFloat = 20 + 2 * room
     private static let nothing = "Nothing hidden here"
 
     var theme: Theme
@@ -100,7 +108,7 @@ struct RevealView: View {
     var press: (ItemID) -> Void
 
     static func size(_ entries: [RevealEntry], _ theme: Theme, barHeight: CGFloat) -> CGSize {
-        let widths = entries.map { $0.picture == nil ? iconWidth : $0.width }
+        let widths = entries.map { $0.picture.map { $0.width + 2 * room } ?? iconWidth }
         let width = widths.reduce(0, +) + spacing * CGFloat(max(entries.count - 1, 0)) + 2 * theme.panel.sides
         return CGSize(width: max(width, entries.isEmpty ? theme.width(of: nothing, 11) + 4 + 2 * theme.panel.sides : 44).rounded(.up), height: barHeight + 2 * padding)
     }
@@ -124,11 +132,14 @@ struct RevealView: View {
 
     @ViewBuilder private func label(_ entry: RevealEntry) -> some View {
         if let picture = entry.picture {
-            Image(decorative: picture, scale: CGFloat(picture.width) / max(entry.width, 1))
-                .frame(width: entry.width, height: barHeight)
+            Image(decorative: picture.image, scale: CGFloat(picture.image.width) / max(picture.width, 1))
+                .frame(width: picture.width + 2 * Self.room, height: barHeight)
+        } else if entry.waiting {
+            Color.clear.frame(width: Self.iconWidth, height: barHeight)
         } else if let icon = entry.icon {
             Image(nsImage: icon).resizable().interpolation(.high)
                 .frame(width: 20, height: 20)
+                .grayscale(entry.grey ? 1 : 0).opacity(entry.grey ? 0.8 : 1)
                 .frame(width: Self.iconWidth, height: barHeight)
         } else {
             Image(systemName: entry.symbol ?? "questionmark.square.dashed")

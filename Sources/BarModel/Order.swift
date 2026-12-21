@@ -41,7 +41,7 @@ public enum Order {
     /// among its app's items (`#n`) when the app has several: moving one past another would
     /// swap their names, and with them what is hidden.
     public static func canMove(_ item: Item, among items: [Item]) -> Bool {
-        guard Wishes.canHide(item) else { return false }
+        guard Wishes.canHide(item), !Wishes.warnings.contains(item.id.owner) else { return false }
         guard item.id.key.hasPrefix("#") else { return true }
         return items.filter { $0.id.owner == item.id.owner && $0.id.key.hasPrefix("#") }.count == 1
     }
@@ -64,16 +64,17 @@ public enum Order {
             if !move.isDone(in: items.map(\.id)) { return move }
         }
 
+        // A hidden warning stays where it is, and the others gather around it.
         guard let firstShown = items.firstIndex(where: { !wishes.isHidden($0) }),
-              let lastHidden = items.lastIndex(where: { wishes.isHidden($0) && movable($0) }),
+              let lastHidden = items.lastIndex(where: { wishes.isHidden($0) && (movable($0) || Wishes.warnings.contains($0.id.owner)) }),
               lastHidden > firstShown else { return nil }
         let strays = items[firstShown...].filter { wishes.isHidden($0) && movable($0) }
         let inTheWay = items[..<lastHidden].filter { !wishes.isHidden($0) }
-        // Fewer drags when one shown item was put among many hidden ones.
-        if inTheWay.count < strays.count, inTheWay.allSatisfy(movable) {
+        // Fewer drags when one shown item was put among many hidden ones; the only way past a warning.
+        if inTheWay.count < strays.count || strays.isEmpty, inTheWay.allSatisfy(movable) {
             return Move(inTheWay.last!.id, .after, items[lastHidden].id)
         }
-        return Move(strays.first!.id, .before, items[firstShown].id)
+        return strays.first.map { Move($0.id, .before, items[firstShown].id) }
     }
 
     /// The next of the fewest moves that put items in an order. The most that are in order already
@@ -128,11 +129,13 @@ public enum Order {
     /// Items shown again that need nothing more: back home, or with a home that is gone.
     public static func settledHomes(_ snapshot: BarSnapshot, wishes: Wishes, stuck: Set<ItemID> = []) -> Set<ItemID> {
         let items = placed(snapshot)
-        return Set(items.filter { !wishes.isHidden($0) && wishes.homes[$0.id] != nil }.map(\.id).filter { id in
-            guard !stuck.contains(id), !wishes.order.contains(id) else { return true }
+        // One that can't be moved is where it can be.
+        return Set(items.filter { !wishes.isHidden($0) && wishes.homes[$0.id] != nil }.filter { item in
+            let id = item.id
+            guard !stuck.contains(id), !wishes.order.contains(id), canMove(item, among: items) else { return true }
             guard let anchor = home(of: id, in: items, wishes: wishes) else { return snapshot.overflow != .collapsed }
             return Move(id, .before, anchor).isDone(in: items.map(\.id))
-        })
+        }.map(\.id))
     }
 
     /// The item to go back before. A neighbour hidden since stands for the one it sat before.
