@@ -43,9 +43,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// How many icons the reveal bar lists.
     private var revealed = 0
     /// Their pictures, while it is open.
-    private var revealPictures: [ItemID: CGImage] = [:]
+    private var revealPictures: [ItemID: Capture.Glyph] = [:]
     /// macOS's overflow, open so that the reveal bar can list what it holds, until that closes.
     private var letOut: (display: UInt32, since: Date, seen: Bool, closing: Bool)? { didSet { coverLetOut() } }
+    /// The overflow didn't open by itself for this reveal bar: it has the « again.
+    private var overflowStuck = false
     /// The bar was read once, with whatever an earlier run left open.
     private var tidied = false
 
@@ -133,7 +135,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         surface.onPanelOpened = { [weak self] in self?.dock?.closePanels() }
         // Later, when what closed it has begun.
         surface.onPanelClosed = { [weak self] in
-            self?.revealPictures = [:]
+            self?.overflowStuck = false
             DispatchQueue.main.async { self?.followOverflow() }
         }
         surface.onMenus = { [weak self] snapshot, cover in self?.openMenus(on: snapshot, cover: cover) }
@@ -649,6 +651,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard look != before else { return }
         defaults.look = look
         surface.theme = defaults.theme
+        // The pictures are tinted in the theme's ink.
+        if surface.theme.text != before.theme.text { revealPictures = [:] }
         music?.theme = surface.theme
         dock?.theme = surface.theme
         followTimeline()
@@ -716,20 +720,47 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Hidden items (2b–2d)
 
-    /// The reveal bar under a cover: every item hidden on that bar, with app icons at once and
-    /// pictures when the capture comes back.
+    /// The reveal bar under a cover: every item hidden on that bar, each in one look. With Screen Recording allowed that is a
+    /// picture of it, kept from the last time or taken now, its place kept empty until it comes; an app's icon without one is
+    /// grey. Without, the apps' icons. What macOS has no room for it lets out at once, where that needs no click.
     private func reveal(on snapshot: BarSnapshot, under run: HiddenRun) {
         let id = snapshot.display.id
-        let runs = surface.hiddenRuns(on: id), items = runs.flatMap(\.items).sorted { $0.frame.minX < $1.frame.minX }, more = snapshot.overflow == .collapsed ? runs.compactMap(\.more).first : nil
+        let runs = surface.hiddenRuns(on: id), items = runs.flatMap(\.items).sorted { $0.frame.minX < $1.frame.minX }
+        let collapsed = snapshot.overflow == .collapsed ? runs.compactMap(\.more).first : nil
+        // Only as it opens: once macOS has closed it again, for an app that came to the front, the « is back.
+        let opening = surface.revealOpen != id
+        if opening { overflowStuck = false }
+        let lettingOut = collapsed != nil && opening && !overflowStuck && letOut == nil && snapshot.focused
+            && snapshot.overflowArrow?.source == .read
+        if lettingOut {
+            openOverflow(on: id, clicking: false)
+            // Still shut a moment later: the « after all.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self, self.surface.revealOpen == id, let since = self.letOut?.since, self.letOut?.display == id, self.letOut?.seen == false
+                else { return }
+                self.overflowStuck = true
+                // Shut for sure, and forgotten, so the « can try again.
+                self.actuator.setOverflow(open: false) { [weak self] _ in
+                    guard let self, self.letOut?.since == since else { return }
+                    self.letOut = nil
+                    guard self.surface.revealOpen == id, let snapshot = self.observer.snapshots.first(where: { $0.display.id == id }),
+                          let run = self.surface.hiddenRuns(on: id).first else { return }
+                    self.reveal(on: snapshot, under: run)
+                }
+            }
+        }
+        let more = lettingOut || letOut?.display == id && overflowStuck == false && letOut?.seen == false ? nil : collapsed
         let press: (ItemID) -> Void = { [weak self] item in
             if item == more?.id { self?.openOverflow(on: id) } else { self?.pressHidden(item, on: id) }
         }
+        let pictured = Capture.allowed
         // What macOS has no room for is left of all the others.
         let entries = [more].compactMap { $0 }.map {
             RevealEntry(id: $0.id, name: "Icons that have no room on the bar", picture: nil, icon: nil, width: RevealView.iconWidth, symbol: "chevron.left.2")
         } + items.map { item -> RevealEntry in
-            let face = Self.face(of: item)
-            return RevealEntry(id: item.id, name: name(of: item).joined, picture: revealPictures[item.id], icon: face.icon, width: item.frame.width, symbol: face.symbol)
+            let face = Self.face(of: item), picture = revealPictures[item.id]
+            return RevealEntry(id: item.id, name: name(of: item).joined, picture: picture, icon: face.icon, width: item.frame.width, symbol: face.symbol,
+                               waiting: pictured && picture == nil, grey: pictured)
         }
         revealed = items.count
         surface.showReveal(entries, on: snapshot, under: run, press: press)
@@ -737,14 +768,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + (letOut == nil ? 0 : 0.6)) { [weak self] in
             guard let self, self.surface.revealOpen == id else { return }
             let frames = Dictionary(self.surface.hiddenRuns(on: id).flatMap(\.items).map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
-            Capture.pictures(of: frames, on: snapshot.display, ink: self.surface.theme.text) { [weak self] pictures in
-                guard let self, !pictures.isEmpty, self.surface.revealOpen == id else { return }
+            Capture.glyphs(of: frames, on: snapshot.display, ink: self.surface.theme.text) { [weak self] pictures in
+                guard let self, self.surface.revealOpen == id else { return }
                 self.revealPictures.merge(pictures) { $1 }
                 // Others have been let out meanwhile, and have their own turn.
                 guard self.revealed == items.count else { return }
+                // One that got none keeps its icon: the place kept for it goes.
                 let pictured = entries.map { entry -> RevealEntry in
                     var entry = entry
                     entry.picture = self.revealPictures[entry.id]
+                    entry.waiting = false
                     return entry
                 }
                 self.surface.showReveal(pictured, on: snapshot, under: run, press: press)
@@ -754,11 +787,14 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// Has macOS let out the icons that have no room, for the reveal bar to list them too. They stay
     /// covered, and go back when the reveal bar closes.
-    private func openOverflow(on display: UInt32) {
+    /// `clicking`: also where it takes a real click, which the reveal bar does only for its «.
+    private func openOverflow(on display: UInt32, clicking: Bool = true) {
         guard letOut == nil, let snapshot = observer.snapshots.first(where: { $0.display.id == display }),
               let arrow = snapshot.overflowArrow else { return }
+        let read = snapshot.focused && arrow.source == .read
+        guard read || clicking else { return }
         letOut = (display, Date(), false, false)
-        if snapshot.focused, arrow.source == .read { return actuator.setOverflow(open: true) }
+        if read { return actuator.setOverflow(open: true) }
         // Nothing can be read off a bar without focus, so one real click has to do. It takes the focus there.
         actuator.click(on: arrow.frame, through: surface.allWindows)
         for delay in [0.3, 0.5, 0.8] {

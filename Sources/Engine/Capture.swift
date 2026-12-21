@@ -19,15 +19,34 @@ public enum Capture {
         _ = CGRequestScreenCaptureAccess()
     }
 
+    /// What is drawn of an item, trimmed at the sides to where something is, and how wide that is in points.
+    public struct Glyph: Sendable {
+        public let image: CGImage
+        public let width: CGFloat
+    }
+
     /// One picture of `display`'s bar, cut into the given frames (global, top-left origin);
     /// plain icons are drawn in `ink`. Calls back on the main thread, with nothing when it
     /// isn't allowed or fails.
     public static func pictures(of frames: [ItemID: CGRect], on display: DisplayInfo, ink: RGBA,
                                 completion: @escaping ([ItemID: CGImage]) -> Void)
     {
+        take(frames, on: display, ink: ink, trim: false) { completion($0.mapValues(\.image)) }
+    }
+
+    /// The same, each trimmed to what is drawn: the reveal bar spaces them alike.
+    public static func glyphs(of frames: [ItemID: CGRect], on display: DisplayInfo, ink: RGBA,
+                              completion: @escaping ([ItemID: Glyph]) -> Void)
+    {
+        take(frames, on: display, ink: ink, trim: true, completion: completion)
+    }
+
+    private static func take(_ frames: [ItemID: CGRect], on display: DisplayInfo, ink: RGBA, trim: Bool,
+                             completion: @escaping ([ItemID: Glyph]) -> Void)
+    {
         guard allowed, !frames.isEmpty else { return completion([:]) }
         Task {
-            var out: [ItemID: CGImage] = [:]
+            var out: [ItemID: Glyph] = [:]
             do {
                 if let (image, scale) = try await barPicture(on: display), let whole = Pixels(image) {
                     let strength = Ink.strength(whole.bytes)
@@ -40,8 +59,13 @@ public enum Capture {
                         guard let piece = image.cropping(to: rect), var pixels = Pixels(piece) else { continue }
                         // Nothing drawn there: the app's icon says more than an empty picture.
                         guard Ink.strength(pixels.bytes) > 0.05 else { continue }
+                        // As drawn on the bar, before the tint makes what is half clear on a bar without focus whole.
+                        let columns = trim ? Ink.drawn(pixels.bytes, width: pixels.width) : 0 ..< pixels.width
                         Ink.tint(&pixels.bytes, ink: ink, strength: strength)
-                        out[id] = pixels.image
+                        guard let tinted = pixels.image else { continue }
+                        guard let columns, let cut = tinted.cropping(to: CGRect(x: columns.lowerBound, y: 0, width: columns.count, height: pixels.height))
+                        else { continue }
+                        out[id] = Glyph(image: cut, width: CGFloat(cut.width) / scale)
                     }
                 }
             } catch {

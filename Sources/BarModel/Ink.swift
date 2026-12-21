@@ -43,6 +43,18 @@ public enum Ink {
         }
     }
 
+    /// The columns of an RGBA picture `width` pixels wide where something is drawn, from the first to the last; nil where
+    /// nothing is. What is almost clear doesn't count: a shadow's edge, or the bar showing through.
+    public static func drawn(_ pixels: [UInt8], width: Int, from alpha: UInt8 = 24) -> Range<Int>? {
+        guard width > 0 else { return nil }
+        var first = width, last = -1
+        for index in stride(from: 3, to: pixels.count, by: 4) where pixels[index] >= alpha {
+            let column = index / 4 % width
+            (first, last) = (min(first, column), max(last, column))
+        }
+        return last < 0 ? nil : first ..< last + 1
+    }
+
     /// The strongest alpha in a picture of a whole bar, from 0 to 1.
     public static func strength(_ pixels: [UInt8]) -> Double {
         var strongest: UInt8 = 0
