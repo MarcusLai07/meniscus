@@ -130,7 +130,10 @@ Ganella and CoolDock are the references, as StableBar is for the bar: what they 
   Settings › Widgets. They hide with it, give way before its icons shrink, and go back to the bar or the left edge
   while the dock is off.
 
-Later pages, not decided here: new widgets, and profiles, an AI
+- **Ten small widgets** (2026-12-22, [docs/WIDGETS.md](docs/WIDGETS.md)): one tile each in a tray beside the dock, or a small
+  piece on the bar, with a card on a click. All are off at first. Smart home, a pet and business were taken out.
+
+Later pages, not decided here: profiles, an AI
 assistant and hiding from screen sharing. The last three go against "few settings, one process".
 
 ## 3. Inventory of what Menubar does today

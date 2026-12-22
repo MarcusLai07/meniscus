@@ -7,23 +7,6 @@ import BarModel
 import Engine
 import SwiftUI
 
-/// What Settings puts at the dock.
-struct ShelfChoice: Equatable {
-    var desktops: ShelfSide?
-    var music: ShelfSide?
-    /// The display the Timeline's tube is under.
-    var timeline: UInt32?
-
-    /// What is at one display's dock: the song only at the main display's, as there is one player.
-    func shelf(on display: UInt32, main: UInt32?, desktops count: Int) -> Shelf {
-        var shelf = Shelf.none
-        if let side = desktops, count > 0 { side == .left ? shelf.left.append(.desktops(count)) : shelf.right.append(.desktops(count)) }
-        if let side = music, display == main { side == .left ? shelf.left.append(.music) : shelf.right.append(.music) }
-        shelf.tube = timeline == display
-        return shelf
-    }
-}
-
 /// How the pieces of one display are drawn, from the dock's own measures.
 final class ShelfLook: ObservableObject {
     @Published var theme = Theme.classic
@@ -38,16 +21,19 @@ final class ShelfLook: ObservableObject {
 @MainActor
 final class DockShelf {
     var music: MusicModel?
+    var widgets: WidgetCenter?
     var timeline: (model: DayTimelineModel, clock: ClockModel)?
     /// The song was clicked: its player opens above this capsule.
     var onMusic: (CGRect, DisplayInfo) -> Void = { _, _ in }
     /// The song's capsule moved, with the player perhaps open above it.
     var onMusicMoved: (CGRect, DisplayInfo) -> Void = { _, _ in }
     var onWorkspaces: (WorkspacesAction) -> Void = { _ in }
+    /// A display's row was placed: a widget's card may hang from another place.
+    var onPlaced: () -> Void = {}
 
     private final class Pieces {
         let look = ShelfLook()
-        let desktops = WorkspacesModel()
+        let desktops = WorkspacesModel(), tray = TrayModel()
         var tiles: [ShelfWidget: Tile] = [:]
         var tube: Tile?
         var row: DockRow?
@@ -84,6 +70,7 @@ final class DockShelf {
         var kept: Set<ShelfWidget> = []
         for piece in row.pieces {
             let key = piece.widget.kind
+            if case let .tray(tiles) = piece.widget, tiles != pieces.tray.tiles { withAnimation(Motion.spring) { pieces.tray.tiles = tiles } }
             kept.insert(key)
             let tile = pieces.tiles[key] ?? make(key, pieces, display.id)
             pieces.tiles[key] = tile
@@ -110,6 +97,7 @@ final class DockShelf {
             pieces.tube = nil
             if hovered?.display == display.id { pointed(nil, on: display.id) }
         }
+        onPlaced()
     }
 
     private func make(_ widget: ShelfWidget, _ pieces: Pieces, _ id: UInt32) -> Tile {
@@ -125,8 +113,21 @@ final class DockShelf {
                     self.onMusic(frame, display)
                 }
             }
+        case .tray:
+            guard let widgets else { break }
+            tile.fill { [look = pieces.look, model = pieces.tray] in ShelfTrayView(model: model, center: widgets, look: look, display: id) }
         }
         return tile
+    }
+
+    /// Where a widget's card opens: over its tile, while that has room and the dock is up.
+    func anchor(_ kind: WidgetKind, on id: UInt32) -> DockAnchor? {
+        guard let pieces = displays[id], let row = pieces.row else { return nil }
+        for piece in row.pieces {
+            guard case let .tray(tiles) = piece.widget, let index = tiles.firstIndex(where: { $0.kind == kind }) else { continue }
+            return DockAnchor(display: pieces.display, layout: row.dock, x: piece.frame.minX + Tray.frames(tiles, icon: row.dock.icon)[index].midX, gap: 10)
+        }
+        return nil
     }
 
     /// Up or down with the dock.
@@ -182,8 +183,11 @@ final class DockShelf {
 extension ShelfWidget {
     /// The same widget whatever its count.
     var kind: ShelfWidget {
-        if case .desktops = self { return .desktops(0) }
-        return self
+        switch self {
+        case .desktops: .desktops(0)
+        case .music: .music
+        case .tray: .tray([])
+        }
     }
 }
 
@@ -211,7 +215,7 @@ private final class ShelfPointer: NSView {
 // MARK: The pieces
 
 /// A capsule as the dock's, as high, slid down with it.
-private struct ShelfCapsule<Content: View>: View {
+struct ShelfCapsule<Content: View>: View {
     @ObservedObject var look: ShelfLook
     @ViewBuilder var content: Content
 

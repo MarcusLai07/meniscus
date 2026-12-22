@@ -8,6 +8,8 @@ public enum ShelfWidget: Hashable, Sendable {
     /// The display's desktops, so many. None read: no piece.
     case desktops(Int)
     case music
+    /// The other widgets, a tile each (docs/WIDGETS.md). None: no piece.
+    case tray([TrayTile])
 }
 
 public enum ShelfSide: String, CaseIterable, Codable, Sendable {
@@ -29,11 +31,37 @@ public struct Shelf: Hashable, Sendable {
     public static let none = Shelf(left: [], right: [], tube: false)
 }
 
+/// What Settings puts at the dock.
+public struct ShelfChoice: Equatable, Sendable {
+    public var desktops: ShelfSide?
+    public var music: ShelfSide?
+    /// The display the Timeline's tube is under.
+    public var timeline: UInt32?
+    /// The tiles of the other widgets (docs/WIDGETS.md), at every display's dock.
+    public var tray: [TrayTile] = []
+    public var traySide = ShelfSide.right
+
+    public init(desktops: ShelfSide? = nil, music: ShelfSide? = nil, timeline: UInt32? = nil, tray: [TrayTile] = [], traySide: ShelfSide = .right) {
+        (self.desktops, self.music, self.timeline, self.tray, self.traySide) = (desktops, music, timeline, tray, traySide)
+    }
+
+    /// What is at one display's dock: the song only at the main display's, as there is one player.
+    public func shelf(on display: UInt32, main: UInt32?, desktops count: Int) -> Shelf {
+        var shelf = Shelf.none
+        // Next to the dock on either side.
+        if traySide == .left { shelf.left.append(.tray(tray)) } else { shelf.right.append(.tray(tray)) }
+        if let side = desktops, count > 0 { side == .left ? shelf.left.append(.desktops(count)) : shelf.right.append(.desktops(count)) }
+        if let side = music, display == main { side == .left ? shelf.left.append(.music) : shelf.right.append(.music) }
+        shelf.tube = timeline == display
+        return shelf
+    }
+}
+
 public struct ShelfPiece: Hashable, Sendable {
     public var widget: ShelfWidget
     /// Global, from the top left, as high as the dock's capsule.
     public var frame: CGRect
-    /// Made small to leave the apps their room: Music as its cover, the desktops as dots.
+    /// Made small to leave the apps their room: Music as its cover, the desktops as dots. The tray has lost tiles instead.
     public var small: Bool
 }
 
@@ -52,21 +80,29 @@ extension Dock {
     public static let tube: (height: CGFloat, below: CGFloat, gap: CGFloat) = (28, 8, 10)
 
     /// The row is centred on the display, with the pieces nearest the dock first at either side, `s / 4` apart, and lifted over
-    /// the tube when there is one. When the row doesn't fit, Music becomes its cover first, then the desktops dots, and only then
-    /// do the icons get smaller, as `layout` has it, the pieces with them. Past the smallest icons the tiles scroll.
+    /// the tube when there is one. When the row doesn't fit, Music becomes its cover first, then the desktops dots, then the
+    /// tray loses tiles from its right end but for one, and only then do the icons get smaller, as `layout` has it, the pieces with them. Past the smallest icons the tiles scroll.
     public static func row(tiles count: Int, size: CGFloat, on display: DisplayInfo, shelf: Shelf) -> DockRow {
         let count = max(count, 0), room = display.frame.width - 2 * margin
-        let left = shelf.left.filter(\.shown), right = shelf.right.filter(\.shown), all = left + right
+        var left = shelf.left.filter(\.shown), right = shelf.right.filter(\.shown)
+        var all: [ShelfWidget] { left + right }
         func dock(_ s: CGFloat) -> CGFloat { CGFloat(count) * s + CGFloat(max(count - 1, 0)) * s / 6 + 2 * s * 5 / 24 }
         // Step 0: all whole; 1: Music small; 2: the desktops too.
         func small(_ widget: ShelfWidget, _ step: Int) -> Bool {
-            if case .music = widget { step >= 1 } else { step >= 2 }
+            switch widget {
+            case .music: step >= 1
+            case .desktops: step >= 2
+            case .tray: false
+            }
         }
         func pieces(_ s: CGFloat, _ step: Int) -> CGFloat {
             all.reduce(0) { $0 + $1.width(s, small: small($1, step)) + s / 4 }
         }
         var icon = min(max(size, sizes.lowerBound), sizes.upperBound), step = 0
         while step < 2, !all.isEmpty, dock(icon) + pieces(icon, step) > room { step += 1 }
+        while dock(icon) + pieces(icon, step) > room, all.contains(where: { $0.fewer != nil }) {
+            (left, right) = (left.map { $0.fewer ?? $0 }, right.map { $0.fewer ?? $0 })
+        }
         if dock(icon) + pieces(icon, step) > room {
             icon.round(.down)
             while icon > smallest, dock(icon) + pieces(icon, step) > room { icon -= 1 }
@@ -97,7 +133,18 @@ extension Dock {
 
 extension ShelfWidget {
     var shown: Bool {
-        if case let .desktops(count) = self { count > 0 } else { true }
+        switch self {
+        case let .desktops(count): count > 0
+        case .music: true
+        case let .tray(tiles): !tiles.isEmpty
+        }
+    }
+
+    /// A tray with its wide tiles as squares, or then with a tile less; nil when there is none to lose.
+    var fewer: ShelfWidget? {
+        guard case let .tray(tiles) = self else { return nil }
+        if tiles.contains(where: { $0.wide != nil }) { return .tray(tiles.map { TrayTile($0.kind, live: $0.live) }) }
+        return tiles.count > 1 ? .tray(Array(tiles.dropLast())) : nil
     }
 
     /// With the dock's icons `s` wide: a desktop as a tile a little wider than an icon, or as a dot; the song with its words, or
@@ -107,6 +154,7 @@ extension ShelfWidget {
         switch self {
         case let .desktops(count): return 2 * padding + CGFloat(count) * (small ? s / 2 : s * 7 / 6) + CGFloat(max(count - 1, 0)) * s / 6
         case .music: return small ? s + 2 * padding : s * 35 / 6
+        case let .tray(tiles): return Tray.width(tiles, icon: s)
         }
     }
 }

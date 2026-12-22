@@ -30,6 +30,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private lazy var clock = ClockModel(defaults: defaults)
     private lazy var settings = SettingsWindow(clock: clock)
     private var music: Music?
+    private lazy var widgets = WidgetCenter(defaults: defaults, clock: clock)
     private lazy var timeline = DayTimeline(clock: clock)
     private lazy var visualizer = Visualizer()
     /// Told of windows by `windows`, so it looks by itself only now and then.
@@ -110,9 +111,14 @@ final class AppController: NSObject, NSApplicationDelegate {
             return VisualizerAlone.start(Array(CommandLine.arguments.dropFirst(index + 1)), defaults: defaults)
         }
         if let index = CommandLine.arguments.firstIndex(of: "--panels") {
-            PanelPictures.save(to: CommandLine.arguments.dropFirst(index + 1).first ?? ".")
+            let folder = CommandLine.arguments.dropFirst(index + 1).first ?? "."
+            // `--only system,calls`: just those widgets' pictures.
+            if let only = CommandLine.arguments.firstIndex(of: "--only") {
+                PanelPictures.saveWidgets(to: folder, CommandLine.arguments.dropFirst(only + 1).first?.split(separator: ",").compactMap { WidgetKind(rawValue: String($0)) } ?? [])
+            } else { PanelPictures.save(to: folder) }
             return NSApp.terminate(nil)
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--check") { return checkWidget(CommandLine.arguments.dropFirst(index + 1).first) }
         if CommandLine.arguments.contains("--update") { return Updates.printLatest() }
         // Without Accessibility the dock can't start: a Dock that a crashed run left hidden comes back first, whatever the switch.
         if !AXIsProcessTrusted() { DockController.putBackLeftover(defaults) }
@@ -140,7 +146,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         surface.alwaysShowLights = ProcessInfo.processInfo.environment["MENISCUS_LIGHTS"] == "always"
         surface.onAction = { [weak self] action, snapshot in self?.handle(action, on: snapshot) }
         // The dock's own closes as one of the bar's opens.
-        surface.onPanelOpened = { [weak self] in self?.dock?.closePanels() }
+        surface.onPanelOpened = { [weak self] in
+            self?.dock?.closePanels()
+            self?.widgets.close()
+        }
         // Later, when what closed it has begun.
         surface.onPanelClosed = { [weak self] in
             self?.overflowStuck = false
@@ -161,6 +170,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         music.onSettings = { [weak self] in self?.openSettings() }
         surface.onMusic = { [weak self] snapshot, pill in
             self?.surface.closePanel()
+            self?.widgets.close()
             self?.music?.toggle(under: pill, on: snapshot.display)
         }
         music.onOpen = { [weak self] in self?.openMusicAtPointer() }
@@ -170,6 +180,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         surface.onMusicMoved = { [weak self] snapshot, pill in self?.music?.follow(pill, on: snapshot.display) }
         music.look = musicShown
+        listenToWidgets()
         desktops.onChange = { [weak self] tiles in self?.surface.update(desktops: tiles) }
         desktops.onStuck = { NSSound.beep() }
         surface.onWorkspaces = { [weak self] in self?.handle($0) }
@@ -185,6 +196,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         // A Dock hidden by a run that ended without stopping comes back, unless the dock carries on with it.
         if !defaults.bool(forKey: "dock") { DockController.putBackLeftover(defaults) }
         followDock()
+        widgets.read()
+        Microphone.shared.takeUpLeftover()
         privacy.onChange = { [weak self] state in self?.surface.update(lights: state) }
         selection.onChange = { [weak self] pid, index in self?.selectionChanged(pid: pid, index: index) }
         // Control-F2 moves the keyboard into the bar and ⇧⌘/ opens Help's search; either way
@@ -289,6 +302,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         followVisualizer()
         followDock()
         followShelf()
+        widgets.read()
         gatherer.gather = gatherHidden
         gatherer.update(wishes: wishes)
     }
@@ -311,11 +325,54 @@ final class AppController: NSObject, NSApplicationDelegate {
         music?.look = musicShown
         followDesktops()
         followTimeline()
+        widgets.theme = surface.theme
+        widgets.isDockOn = dock != nil
         guard let dock else { return }
         let display = NSScreen.screens.first { $0.uuid == defaults.string(forKey: "timelineDisplay") } ?? NSScreen.screens.first
         dock.shelfChoice = ShelfChoice(desktops: workspacesPlace == .dock ? side("workspacesSide", .left) : nil,
                                        music: musicLook == .dock ? side("musicSide", .right) : nil,
-                                       timeline: timelineEdge == .dock ? display.map(Geometry.id(of:)) : nil)
+                                       timeline: timelineEdge == .dock ? display.map(Geometry.id(of:)) : nil,
+                                       tray: widgets.tray, traySide: widgets.side)
+    }
+
+    /// What the widgets of the tray ask and tell (docs/WIDGETS.md).
+    private func listenToWidgets() {
+        surface.widgets = widgets
+        surface.onWidgetsMoved = { [weak self] in DispatchQueue.main.async { self?.widgets.settle() } }
+        widgets.onTray = { [weak self] in self?.followShelf() }
+        widgets.onStrip = { [weak self] in
+            guard let self else { return }
+            self.surface.strip = self.widgets.strip
+        }
+        widgets.spot = { [weak self] kind, display in
+            self?.dock?.shelf.anchor(kind, on: display).map(WidgetSpot.dock) ?? self?.surface.widgetFrame(kind, on: display)
+        }
+        widgets.onOpen = { [weak self] in
+            self?.dock?.closePanels()
+            self?.closePanels()
+        }
+        widgets.onCard = { [weak self] in self?.dock?.cardChanged() }
+        widgets.onSettings { [weak self] kind in
+            self?.settings.model.widget = kind
+            self?.settings.model.page = .widgets
+            self?.openSettings()
+        }
+        settings.model.widgets = widgets
+    }
+
+    /// `--check KIND`: tries one widget's connection, prints how it went in counts, and quits. Draws nothing and asks nothing.
+    private func checkWidget(_ name: String?) {
+        let kinds = WidgetKind.allCases.filter { name == nil || $0.rawValue == name }
+        guard !kinds.isEmpty else {
+            print("widgets: \(WidgetKind.allCases.map(\.rawValue).joined(separator: " "))")
+            return NSApp.terminate(nil)
+        }
+        Task { @MainActor in
+            for kind in kinds {
+                for line in await kind.type.check(WidgetHost(defaults: defaults, clock: clock)) { print("\(kind.rawValue): \(line)") }
+            }
+            NSApp.terminate(nil)
+        }
     }
 
     private func followVisualizer() {
@@ -352,9 +409,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard self.dock == nil else { return }
         self.dock = dock
         dock.shelf.music = music?.model
+        dock.shelf.widgets = widgets
+        dock.shelf.onPlaced = { [weak self] in DispatchQueue.main.async { self?.widgets.settle() } }
+        // One that hangs from the bar has no need of the dock.
+        dock.card = { [weak self, weak dock] in
+            guard let open = self?.widgets.open, dock?.shelf.anchor(open.kind, on: open.display) != nil else { return nil }
+            return open.display
+        }
         dock.shelf.timeline = (timeline.model, clock)
         dock.shelf.onMusic = { [weak self] frame, display in
             self?.surface.closePanel()
+            self?.widgets.close()
             self?.music?.toggle(under: frame, on: display)
         }
         dock.shelf.onMusicMoved = { [weak self] frame, display in self?.music?.follow(frame, on: display) }
@@ -600,6 +665,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         DockAlone.stop()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         music?.stop()
+        widgets.stop()
         visualizer.look = .off
         selection.stop()
         gatherer.stop()
@@ -698,6 +764,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if surface.theme.text != before.theme.text { revealPictures = [:] }
         music?.theme = surface.theme
         dock?.theme = surface.theme
+        widgets.theme = surface.theme
         followTimeline()
         followVisualizer()
         settings.model.state.look = look
@@ -709,6 +776,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func closePanels() {
+        widgets.close()
         surface.closePanel()
         foldMusic()
     }
@@ -718,6 +786,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func openMusic(on snapshot: BarSnapshot) {
         guard let music else { return }
         dock?.closePanels()
+        widgets.close()
         if music.look == .off { music.model.act(.look(.pill)) }
         if music.look == .card { return music.model.act(.browse) }
         if music.look == .dock {

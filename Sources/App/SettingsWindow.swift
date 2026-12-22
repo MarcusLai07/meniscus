@@ -68,7 +68,10 @@ final class SettingsModel: ObservableObject {
     var opened = Look()
     /// As if Reduce transparency were on, for a picture.
     var isSolid = false
-    @Published var page = SettingsPage.look
+    @Published var page = SettingsPage.look { didSet { if page != oldValue, page != .widgets { widget = nil } } }
+    /// The tray's (docs/WIDGETS.md), and whose own page is open.
+    var widgets: WidgetCenter?
+    @Published var widget: WidgetKind?
     var setHidden: (ItemID, Bool) -> Void = { _, _ in }
     /// The shown items in their new order, from left to right.
     var arrange: ([ItemID]) -> Void = { _ in }
@@ -120,7 +123,9 @@ struct SettingsView: View {
                 case .look: LookPage(model: model, theme: theme)
                 case .icons: IconsPage(model: model, theme: theme)
                 case .clock: ClockPage(clock: clock, theme: theme)
-                case .widgets: WidgetsPage(model: model, theme: theme)
+                case .widgets:
+                    if let center = model.widgets, let kind = model.widget { WidgetPage(center: center, widget: center.widget(kind), theme: theme) { model.widget = nil } }
+                    else { WidgetsPage(model: model, theme: theme) }
                 case .dock: DockPage(model: model, theme: theme)
                 case .general: GeneralPage(model: model, updates: updates, theme: theme)
                 }
@@ -139,6 +144,7 @@ private struct WidgetsPage: View {
     var body: some View {
         let state = model.state
         SettingsPageBody(theme: theme) {
+            if let center = model.widgets { TraySettings(center: center, chosen: $model.widget, theme: theme) }
             SettingsWidget(
                 title: "YouTube Music",
                 note: "The card sits on the desktop and unfolds to browse. The pill sits in the first free gap on the bar and "
@@ -226,6 +232,7 @@ private struct LookPage: View {
                     SettingsColour(label: "Background", colour: colour(\.base), theme: theme)
                     SettingsColour(label: "Accent", colour: colour(\.accent), theme: theme)
                 }
+                SettingsSwitch(label: "Battery and load in green, yellow and red", isOn: Binding(get: { look.levels }, set: { on in change { $0.levels = on } }), theme: theme)
             } trailing: {
                 if above { name(look) }
             }

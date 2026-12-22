@@ -19,7 +19,7 @@ extension UserDefaults {
 
     private var isTrying: Bool { Self.trial != nil }
 
-    /// The look, as it is saved: `theme`, `barStyle`, `opacity`, `textSize`, `textBold`, and two colours for a look of one's own.
+    /// The look, as it is saved: `theme`, `barStyle`, `opacity`, `textSize`, `textBold`, `levelColours`, and two colours for a look of one's own.
     var look: Look {
         get {
             var look = Look(palette: string(forKey: "theme") ?? "classic", style: string(forKey: "barStyle").flatMap(BarStyle.init))
@@ -28,6 +28,7 @@ extension UserDefaults {
             // `timelineOpacity` was the Timeline's alone.
             look.opacity = ["opacity", "timelineOpacity"].lazy.compactMap { self.object(forKey: $0) as? Double }.first ?? Self.usualOpacity
             look.text = TextLook(size: string(forKey: "textSize").flatMap(TextLook.Size.init) ?? .large, isBold: object(forKey: "textBold") as? Bool ?? true)
+            look.levels = object(forKey: "levelColours") as? Bool ?? true
             return Self.trial.flatMap { Look.trial($0, over: look) } ?? look
         }
         set {
@@ -39,6 +40,7 @@ extension UserDefaults {
             set(newValue.opacity, forKey: "opacity")
             set(newValue.text.size.rawValue, forKey: "textSize")
             set(newValue.text.isBold, forKey: "textBold")
+            set(newValue.levels, forKey: "levelColours")
         }
     }
 }

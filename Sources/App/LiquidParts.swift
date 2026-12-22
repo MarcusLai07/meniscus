@@ -245,9 +245,10 @@ struct LiquidBattery: View {
         return Text(sample == nil ? "" : "\(percent)").font(theme.font(percent > 99 ? 10 : 11, .heavy, digits: true)).frame(width: Self.size.width, height: Self.size.height)
     }
 
-    /// Green while it charges, red when it is nearly empty, else the theme's own.
+    /// Green while it charges; else as good as the charge is, or the theme's own until it is nearly empty.
     private var colours: (liquid: [Color], ink: Color) {
         if sample?.charging == true { return ([0x30D158, 0x5BE37F, 0x9BF2B0].map { Color(RGBA($0)) }, .black) }
+        if theme.levels, let sample { return (LevelColour.along(LevelScale.charge.strain(Double(sample.percent) / 100), fallsShort: true).map { Color($0) }, Color(LevelColour.ink)) }
         if let sample, sample.percent <= 20 { return ([0xFF453A, 0xFF6B5E, 0xFF8A5E].map { Color(RGBA($0)) }, .black) }
         return (theme.liquid.map { Color($0) }, Color(theme.onLiquid))
     }

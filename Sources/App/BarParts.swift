@@ -177,10 +177,11 @@ struct BatteryGlyph: View {
             .frame(width: Self.body.width, height: Self.body.height)
     }
 
-    /// Green while it charges, red when it is nearly empty, else the theme's neon.
+    /// Green while it charges; else as good as the charge is, or the theme's neon until it is nearly empty.
     private var fill: [RGBA] {
         guard let sample else { return [theme.accent, theme.accent] }
         if sample.charging { return [RGBA(0x30D158), RGBA(0x7CF29A)] }
+        if theme.levels { return Array(LevelColour.along(LevelScale.charge.strain(Double(sample.percent) / 100), fallsShort: true).suffix(2)) }
         return sample.percent <= 20 ? [RGBA(0xFF453A), RGBA(0xFF6B5E)] : [theme.glow[0], theme.glow[1]]
     }
 }

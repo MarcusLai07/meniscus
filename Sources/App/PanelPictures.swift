@@ -10,10 +10,11 @@ import SwiftUI
 @MainActor
 enum PanelPictures {
     /// The moment they all show: a Thursday morning. The same at every run, so that two can be compared (scripts/same-pictures.sh).
-    private static let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 10, minute: 9, second: 26))!
+    static let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 10, minute: 9, second: 26))!
 
     static func save(to path: String) {
         let folder = URL(fileURLWithPath: path), noon = Calendar.current.date(bySettingHour: 13, minute: 20, second: 0, of: now) ?? now
+        MainActor.assumeIsolated { saveWidgets(to: path) }
         func sample(_ percent: Int, charging: Bool = false, plugged: Bool = false) -> BatterySample {
             BatterySample(time: now, percent: percent, watts: 9.4, charging: charging, pluggedIn: charging || plugged, minutesLeft: 214)
         }
@@ -169,6 +170,23 @@ enum PanelPictures {
             ("rest", PowerReading(system: 7.2, adapter: .init(watts: 7.7), battery: 0, charging: false, temperature: 34, cycles: 75), sample(100, plugged: true), []),
             ("slept", PowerReading(system: 8.1, adapter: nil, battery: -8.1, charging: false, temperature: 30, cycles: 75), sample(55), history.filter { abs(now.timeIntervalSince($0.time) - 12000) > 7200 }),
             ("low", PowerReading(system: 8.1, adapter: nil, battery: -8.1, charging: false, temperature: 30, cycles: 75), sample(8), history.map { var one = $0; one.percent = max(8, one.percent - 47); return one })]
+        // Green, yellow and red, in both kits: every panel side by side, and the pill's battery under them.
+        for (kit, plain) in [("liquid", sea), ("pale", Look(palette: "custom", style: .liquid, base: RGBA(0xFAF4E8), accent: RGBA(0x2A6FDB)).theme), ("classic", Theme.classic)] {
+            var theme = plain
+            theme.levels = true
+            let row = VStack(spacing: 14) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(powers, id: \.0) { one in BatteryView(theme: theme, latest: one.2, history: one.3, sample: (one.1, one.0 == "low" ? 78 : 100)) {}.frame(width: theme.panel.battery) }
+                }
+                HStack(spacing: 14) {
+                    ForEach([100, 80, 60, 45, 30, 20, 8], id: \.self) { BatteryGlyph(sample: sample($0), theme: theme).padding(8).background(Island(theme: theme)) }
+                    BatteryGlyph(sample: sample(30, charging: true), theme: theme).padding(8).background(Island(theme: theme))
+                    BatteryGlyph(sample: sample(80, plugged: true), theme: theme).padding(8).background(Island(theme: theme))
+                }
+                .foregroundStyle(Color(theme.text))
+            }
+            draw(row.padding(16).background(Color(RGBA(0x2A3A5F))), CGSize(width: theme.panel.battery * 6 + 120, height: 640), folder, "levels-battery-\(kit)")
+        }
         for (name, power, latest, past) in powers {
             let panel = BatteryView(theme: sea, latest: latest, history: past, sample: (power, 100)) {}
             draw(panel, DropPanel.size(panel, width: sea.panel.battery), folder, "liquid-battery-panel-\(name)")
@@ -990,7 +1008,7 @@ enum PanelPictures {
         draw(all, CGSize(width: (each + 6) * CGFloat(columns) - 6, height: (opened.size.height + 65) * CGFloat(rows) - 6), folder, name)
     }
 
-    private static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
+    static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
         // Or every window drawn before would still follow what the next ones show.
         autoreleasepool { picture(content, size, folder, name) }
     }

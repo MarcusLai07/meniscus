@@ -196,6 +196,8 @@ public struct Look: Hashable, Sendable {
     /// How solid the bar's pieces and the Timeline are: 0 lets all of what is behind them through, 1 nothing.
     public var opacity: Double { didSet { opacity = Self.step(opacity) } }
     public var text: TextLook
+    /// What has a good end and a bad one is red, yellow and green, and not in the palette's colours.
+    public var levels = false
 
     public init(palette: String = "classic", style: BarStyle? = nil, base: RGBA = RGBA(0x17132A), accent: RGBA = RGBA(0xFF5CAA),
                 opacity: Double = 1, text: TextLook = TextLook()) {
@@ -245,6 +247,7 @@ public struct Look: Hashable, Sendable {
     public var theme: Theme {
         var theme = Theme(colours, style: style, opacity: opacity)
         theme.textLook = text
+        theme.levels = levels
         return theme
     }
 }
@@ -283,6 +286,8 @@ public struct Theme: Hashable, Sendable, Identifiable {
     public var padding: CGFloat = 6
     /// The smallest gap between two shapes.
     public var gap: CGFloat = 4
+    /// `Look.levels`.
+    public var levels = false
 
     public init(_ palette: Palette, style chosen: BarStyle? = nil, opacity: Double = 1) {
         let style = chosen ?? palette.style
