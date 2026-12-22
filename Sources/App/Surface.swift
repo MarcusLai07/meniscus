@@ -37,6 +37,19 @@ final class Surface {
 
     /// The YouTube Music pill (docs/MUSIC.md), while that is how the person wants it.
     var music: MusicModel?
+    /// The widgets of docs/WIDGETS.md, those that are on the bar.
+    var widgets: WidgetCenter?
+    var strip: [WidgetStrip.Part] = [] { didSet { if strip != oldValue { layout(animated: true) } } }
+    /// They may have another place.
+    var onWidgetsMoved: () -> Void = {}
+
+    /// Where one of them is, for its card.
+    func widgetFrame(_ kind: WidgetKind, on display: UInt32) -> WidgetSpot? {
+        guard let bar = bars[display], let rect = bar.stripFrame, let info = bar.snapshot?.display,
+              let span = WidgetStrip.span(of: kind, strip, in: rect.width) else { return nil }
+        return .bar(CGRect(x: rect.minX + span.lowerBound, y: rect.minY, width: span.upperBound - span.lowerBound, height: rect.height), info)
+    }
+
     /// The pill was clicked on a bar: the song, or anything in its menu.
     var onMusic: (BarSnapshot, CGRect) -> Void = { _, _ in }
 
@@ -104,6 +117,9 @@ final class Surface {
         let music = Tile(level: 26, clickThrough: false)
         let musicSeat = SeatModel()
         var musicFrame: CGRect?
+        let strip = Tile(level: 26, clickThrough: false)
+        let stripModel = StripModel(), stripSeat = SeatModel()
+        var stripFrame: CGRect?
         var memory = Arrange.Memory()
         var snapshot: BarSnapshot?
         /// The theme, as far as this bar can show it.
@@ -123,7 +139,7 @@ final class Surface {
             desktops.fill { [desktopsModel] in WorkspacesView(model: desktopsModel) }
         }
 
-        var windows: [NSWindow] { [backdrop, pill, cover, widget, desktops, music] + hidden.map(\.tile) }
+        var windows: [NSWindow] { [backdrop, pill, cover, widget, desktops, music, strip] + hidden.map(\.tile) }
         /// The same for the bar's other desktops, and where its display was.
         let standIns = StandIns()
         var stoodOn: CGRect?
@@ -139,7 +155,7 @@ final class Surface {
         func landed(on place: CGRect, dy: CGFloat) {
             if place != stoodOn || WindowWatch.barsHide { standIns.close() }
             stoodOn = place
-            standIns.landed([backdrop, cover] + hidden.map(\.tile) + [pill, widget, desktops, music], on: place, dy: dy,
+            standIns.landed([backdrop, cover] + hidden.map(\.tile) + [pill, widget, desktops, music, strip], on: place, dy: dy,
                             stays: !comesAndGoes && !WindowWatch.barsHide)
         }
     }
@@ -241,6 +257,14 @@ final class Surface {
         panel.close()
     }
 
+    /// The bar's own and a widget's card, on one display or on any: what they belong to goes out of sight.
+    private func closePanels(of display: UInt32? = nil) {
+        if display == nil || panel.owner == display { panel.close() }
+        MainActor.assumeIsolated {
+            if let open = widgets?.open, display == nil || open.display == display { widgets?.close() }
+        }
+    }
+
     func update(snapshots: [BarSnapshot]) {
         self.snapshots = snapshots
         layout(animated: true)
@@ -254,7 +278,7 @@ final class Surface {
     func update(windows: WindowState) {
         self.windows = windows
         windowsKnown = true
-        if windows.missionControl { panel.close() }
+        if windows.missionControl { closePanels() }
         settling?.cancel()
         if windows.backed != backed {
             let work = DispatchWorkItem { [weak self] in
@@ -342,7 +366,7 @@ final class Surface {
     private func layout(animated: Bool) {
         let shown = Set(snapshots.map(\.display.id))
         for (id, bar) in bars where !shown.contains(id) {
-            if panel.owner == id { panel.close() }
+            closePanels(of: id)
             bar.hide()
             bars[id] = nil
         }
@@ -357,7 +381,7 @@ final class Surface {
             // The system's bar window says where this bar is. Without one, the bar is away.
             let barNow = Layout.barPlace(of: display.frame, bars: windows.bars, displays: snapshots.map(\.display.frame))
             if windowsKnown, !windows.missionControl, barNow == .passing {
-                if panel.owner == display.id { panel.close() }
+                closePanels(of: display.id)
                 bar.comesAndGoes = false
                 continue
             }
@@ -545,13 +569,13 @@ final class Surface {
         var state = LightsState(theme: bar.theme, microphone: lights.microphone, camera: lights.camera)
         if alwaysShowLights, !state.microphone, !state.camera { (state.microphone, state.camera) = (true, true) }
         let tiles = desktops.isEmpty ? [] : DesktopsWatch.tiles(desktops, on: snapshot.display.id)
-        var rects: [CGRect?] = [nil, nil, nil]
+        var rects: [CGRect?] = [nil, nil, nil, nil]
         if let menusEnd = Arrange.menusEnd(snapshot, cover: cover, theme: bar.theme) {
             let free = Arrange.freeSpans(snapshot, theme: bar.theme, menusEnd: menusEnd, pill: pill, others: windows.others)
             let shown = music?.look == .pill ? music : nil
             // Most wanted first.
             let widgets = [state.microphone || state.camera ? [LightsView.width(state)] : [], DesktopStrip.widths(tiles),
-                           shown.map { MusicPillView.widths($0.line, bar.theme) } ?? []]
+                           shown.map { MusicPillView.widths($0.line, bar.theme) } ?? [], WidgetStrip.widths(strip)]
             // Without a cover while there should be one, the menus are still being read.
             let sure = menus.drawn == nil || cover != nil
             if sure { bar.memory.homes.settle(edge: menusEnd + bar.theme.gap, longer: bar.memory.homes.start == nil ? Self.longerNames(than: cover?.titles.first?.name) : 0) }
@@ -560,7 +584,7 @@ final class Surface {
             if sure { bar.memory.homes.learn(widgets, at: rects, first: 1) }
         }
         var widgets = Widgets(lights: state, tiles: tiles)
-        for (id, rect) in zip([BarPieces.ID.lights, .desktops, .song], rects) { widgets.rects[id] = rect }
+        for (id, rect) in zip([BarPieces.ID.lights, .desktops, .song, .widgets], rects) { widgets.rects[id] = rect }
         return widgets
     }
 
@@ -601,6 +625,22 @@ final class Surface {
         } else {
             bar.music.hide()
             bar.musicSeat.apply(Seat(), seen: false)
+        }
+        let stripMoved = bar.stripFrame != widgets.rects[.widgets]
+        bar.stripFrame = widgets.rects[.widgets]
+        if stripMoved { onWidgetsMoved() }
+        if let rect = widgets.rects[.widgets], let center = self.widgets {
+            let seat = seating.seats[.widgets] ?? Seat(), parts = WidgetStrip.shown(strip, in: rect.width)
+            bar.stripSeat.apply(seat)
+            if bar.stripModel.theme != bar.theme { bar.stripModel.theme = bar.theme }
+            if bar.stripModel.parts != parts { bar.stripModel.parts = parts }
+            if bar.strip.twin == nil {
+                bar.strip.fill { [model = bar.stripModel, seat = bar.stripSeat, id = snapshot.display.id] in WidgetStrip(center: center, model: model, place: seat, display: id) }
+            }
+            bar.strip.move(piece: rect.offsetBy(dx: 0, dy: dy), in: seat, animated: animated)
+            bar.strip.show()
+        } else {
+            bar.strip.hide()
         }
     }
 

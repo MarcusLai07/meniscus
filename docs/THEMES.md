@@ -387,3 +387,23 @@ The plan cuts these into tasks.
 - How Settings shows the styles to choose from, as long as each has a small picture, as in the draft.
 
 </details>
+
+## Colours by level
+
+What has a good end and a bad one is green, yellow and red, in every theme, unless it is turned off under Settings › Look. Then it is
+in the theme's own colours, as before. `Look.levels` says so, `BarModel/Levels.swift` where each begins and ends, and
+`App/LevelViews.swift` draws it.
+
+| What | Green to | Red from |
+| --- | --- | --- |
+| The charge | 70% and more | 15% and less |
+| The battery's health | 88% and more | 65% and less |
+| CPU, graphics | 45% | 95% |
+| A disk | 75% full | 97% full |
+| The chip, the battery | 60°, 30° C | 100°, 42° C |
+| What the Mac draws | 45% of its highest lately, or of 40 W | 95% of it |
+
+- A graph has each moment in the colour of its own value. A bar or a vessel runs up to the colour it stands at.
+- Memory follows macOS's own pressure, normal, warning or critical, and not how full it is: a Mac at ease fills most of it.
+- The adapter is green until the battery has to help it. What charges the battery is green.
+- The network has no bad end and keeps the theme's colours. The number beside each says the same as its colour.

@@ -16,15 +16,17 @@ struct TwoTone<Surface: Shape, Content: View>: View {
     var surface: Surface
     /// Where how it stood is a guess. It is fainter there, but not as far down as the words, which have to read.
     var guess: PastShape?
+    /// Nil for the theme's own liquid.
+    var fill: LinearGradient?
     @ViewBuilder var content: Content
 
     var body: some View {
         ZStack {
             content.foregroundStyle(Color(theme.text))
             ZStack {
-                theme.pour
+                fill ?? theme.pour
                 if let guess { guess.fill(LinearGradient(colors: [Color(theme.panelFill).opacity(0.6), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.52))) }
-                content.foregroundStyle(Color(theme.onLiquid)).accessibilityHidden(true)
+                content.foregroundStyle(Color(fill == nil ? theme.onLiquid : LevelColour.ink)).accessibilityHidden(true)
             }
             .mask(surface)
         }
@@ -37,11 +39,12 @@ struct LiquidTube: View {
     var theme: Theme
     /// Nil for the liquid itself.
     var wash: [RGBA]?
+    var fill: LinearGradient?
 
     var body: some View {
         ZStack {
             Capsule().fill(theme.vessel)
-            LinearGradient(colors: (wash ?? theme.liquid).map { Color($0) }, startPoint: .leading, endPoint: .trailing).mask(Lying(level: level))
+            (fill ?? LinearGradient(colors: (wash ?? theme.liquid).map { Color($0) }, startPoint: .leading, endPoint: .trailing)).mask(Lying(level: level))
         }
         .clipShape(Capsule())
     }
@@ -207,6 +210,8 @@ struct LiquidPast: View {
     var top: Double?
     var span: TimeInterval
     var columns: Int
+    /// Which of its values are good and which are bad, if they are.
+    var scale: LevelScale?
     var theme: Theme
     var strength = 1.0
     @Environment(\.moment) private var moment
@@ -214,9 +219,10 @@ struct LiquidPast: View {
     var body: some View {
         let now = moment ?? Date(), most = top ?? max(points.filter { $0.time >= now.addingTimeInterval(-span) }.map(\.value).max() ?? 1, 1) * 1.1
         let past = Past(points, until: now, span: span, top: most, columns: columns)
+        let fill = theme.pour(past, scale, top: most) ?? theme.pour
         ZStack {
-            theme.pour.opacity(strength * 0.3).mask(PastShape(past: past, known: false))
-            theme.pour.opacity(strength).mask(PastShape(past: past, known: true))
+            fill.opacity(strength * 0.3).mask(PastShape(past: past, known: false))
+            fill.opacity(strength).mask(PastShape(past: past, known: true))
         }
         .accessibilityHidden(true)
     }
@@ -237,7 +243,7 @@ struct ChargeTank: View {
         let past = Past(history.map { ($0.time, Double($0.percent)) }, until: moment ?? Date(), span: span, top: 100, columns: 48, latest: latest.map { Double($0.percent) })
         ZStack {
             theme.vessel
-            TwoTone(theme: theme, surface: PastShape(past: past), guess: PastShape(past: past, known: false)) {
+            TwoTone(theme: theme, surface: PastShape(past: past), guess: PastShape(past: past, known: false), fill: theme.pour(past, .charge, top: 1)) {
                 HStack(alignment: .bottom, spacing: 8) {
                     Text(latest.map { "\($0.percent)%" } ?? "–").font(theme.font(56, .heavy, digits: true)).tracking(-2).minimumScaleFactor(0.7).frame(height: 68).padding(.vertical, -7)
                     Spacer(minLength: 0)
@@ -263,9 +269,10 @@ struct PowerVessels: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             vessel(stops.adapter)
-            pipe(stops.plugged ? true : nil, theme.glow[0])
+            pipe(stops.plugged ? true : nil, theme.level(stops.adapter.strain) ?? theme.glow[0])
             vessel(stops.mac)
-            pipe(stops.charges, theme.glow[1])
+            // What goes into the battery is good; what comes out is as good as what is left.
+            pipe(stops.charges, theme.level(stops.charges == true ? 0 : stops.battery.strain) ?? theme.glow[1])
             vessel(stops.battery)
         }
         .accessibilityElement(children: .combine)
@@ -275,7 +282,7 @@ struct PowerVessels: View {
         VStack(spacing: 1) {
             ZStack {
                 Circle().fill(theme.vessel)
-                TwoTone(theme: theme, surface: Level(level: stop.level, climb: 2.5)) {
+                TwoTone(theme: theme, surface: Level(level: stop.level, climb: 2.5), fill: theme.pour(stop.strain, fallsShort: stop.name == "Battery")) {
                     Image(systemName: stop.symbol).symbolRenderingMode(.monochrome).font(.system(size: 22, weight: .semibold)).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 Circle().strokeBorder(theme.rim, lineWidth: 1)
@@ -313,7 +320,7 @@ struct ReadingCard: View {
                 Spacer(minLength: 0)
                 if let note = reading.brief ?? reading.note { Text(note).font(theme.font(11.5, digits: true)).foregroundStyle(Color(theme.secondaryText)) }
             }
-            LiquidTube(level: reading.level ?? 0, theme: theme).frame(height: 7).padding(.top, 5).accessibilityHidden(true)
+            LiquidTube(level: reading.level ?? 0, theme: theme, fill: theme.pour(reading.strain, fallsShort: reading.fallsShort)).frame(height: 7).padding(.top, 5).accessibilityHidden(true)
         }
         .lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 12)

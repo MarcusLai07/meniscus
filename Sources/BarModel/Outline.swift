@@ -129,7 +129,7 @@ public enum Outline {
 /// Every piece on one bar with its sides, which follow from all of them together. For Liquid.
 public struct BarPieces: Equatable, Sendable {
     public enum ID: Hashable, Sendable {
-        case menus, desktops, lights, song, pill
+        case menus, desktops, lights, song, widgets, pill
         /// With its shape's `id`.
         case icons(String)
     }

@@ -28,9 +28,9 @@ struct BatteryView: View {
                 UsageGauge(now: power?.system, peak: peak, history: history, span: Self.span, theme: theme)
                 Readings([
                     Reading(symbol: "thermometer.medium", title: "Battery temperature", value: power?.temperature.map { Units.degrees($0) }, note: hottest(), brief: hottest(brief: true),
-                            level: power?.temperature.map { min(max($0 / 50, 0), 1) }),
+                            level: power?.temperature.map { min(max($0 / 50, 0), 1) }, strain: power?.temperature.map(LevelScale.battery.strain)),
                     Reading(symbol: "heart.fill", title: "Battery health", value: health.map { "\($0)%" }, note: power?.cycles.map { "\($0) cycles" },
-                            level: health.map { Double($0) / 100 }),
+                            level: health.map { Double($0) / 100 }, strain: health.map { LevelScale.health.strain(Double($0) / 100) }, fallsShort: true),
                 ], theme: theme)
                 PanelButton(title: "Battery Settings…", theme: theme, action: openSettings).padding(.top, theme.panel.gap - theme.panel.gauges + 2)
             }

@@ -40,6 +40,14 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <string>The panel under the clock lists your events and what comes next. Nothing is changed, and nothing leaves this Mac.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>The Visualizer’s light moves to what your Mac plays, and the equalizer shapes the music player’s own sound. Nothing is recorded or kept.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>The Tools widget records a voice memo when you start one, and stops when you do. The recording stays on this Mac.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>The Mail and Notes widgets read what those apps show and do what you click, only while they are open. Nothing leaves this Mac.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>The Reminders widget lists what is due, ticks it off and adds what you type. Nothing leaves this Mac.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>The Photos widget shows the album you choose. Nothing is changed, and nothing leaves this Mac.</string>
 </dict>
 </plist>
 PLIST

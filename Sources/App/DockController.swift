@@ -103,6 +103,10 @@ final class DockController {
     let shelf = DockShelf()
     /// The player opened from the song beside it, and on which display: the dock stays up under it.
     var player: () -> (window: NSWindow, display: UInt32)? = { nil }
+    /// The display a widget's card is open on, above its tile.
+    var card: () -> UInt32? = { nil }
+    /// It opened or closed.
+    func cardChanged() { follow(now: false) }
     var shelfChoice = ShelfChoice() { didSet { if shelfChoice != oldValue { place() } } }
     /// A click on the dock, or a choice in its menu, brought an app forward: the bar's panels close (plan, Question 16).
     var onBringsForward: () -> Void = {}
@@ -594,7 +598,7 @@ final class DockController {
 
     private func wanted(_ id: UInt32) -> Bool {
         // A panel of its own hangs over it.
-        hiding.shows(fullScreen: fullScreen(on: id), pointer: docks[id]?.pointer ?? .away, busy: busy || previews.isOpen && pointed == id || folders.isOpen && opened == id || player()?.display == id)
+        hiding.shows(fullScreen: fullScreen(on: id), pointer: docks[id]?.pointer ?? .away, busy: busy || previews.isOpen && pointed == id || folders.isOpen && opened == id || player()?.display == id || card() == id)
     }
 
     private func pointer() -> CGPoint {

@@ -344,7 +344,7 @@ The stored list changes a format that doesn't exist yet, so there's no old forma
 
 ## Widgets at the dock
 
-Status: **built 2026-12-21, not yet released**. Shaped the same day on a canvas of three looks
+Status: **released 2026-12-21 as 0.7.0**. Shaped the same day on a canvas of three looks
 ([Widgets around the dock](https://claude.ai/artifact/QfHQkrYr1axAqAibz8P42x)); you picked **A · Apart**, to keep the menu bar
 from filling up and to have more to arrange at the dock, and asked to build it before writing more, as using it may say
 otherwise.
