@@ -23,22 +23,6 @@ public enum WidgetKind: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// Under its name in Settings.
-    public var line: String {
-        switch self {
-        case .mail: "Unread, with a preview"
-        case .calls: "Time, mute, what is next"
-        case .agents: "Questions, usage, builds"
-        case .system: "CPU, memory, heat"
-        case .weather: "Now, today and the week"
-        case .tools: "Microphone, colour, screenshots"
-        case .reminders: "Today, ticked off here"
-        case .notes: "One pinned, the latest below"
-        case .photos: "One album, turning"
-        case .windows: "Switcher and layouts"
-        }
-    }
-
     /// Which of two that both have something to say opens up: the lower.
     var urgency: Int {
         switch self {
@@ -51,6 +35,85 @@ public enum WidgetKind: String, CaseIterable, Codable, Sendable, Identifiable {
         case .tools: 6
         case .windows: 7
         case .notes, .photos: 8
+        }
+    }
+}
+
+/// Every widget as Settings lists it: the large ones and those of the tray, all in the same way.
+public enum WidgetEntry: Hashable, Sendable, Identifiable {
+    case music, workspaces, timeline, visualizer
+    case tray(WidgetKind)
+
+    public struct Group: Sendable, Identifiable {
+        public var title: String
+        public var entries: [WidgetEntry]
+        public var id: String { title }
+    }
+
+    /// By what they are for, so that one is found without reading all of them.
+    public static let groups = [
+        Group(title: "Desktop and music", entries: [.music, .workspaces, .timeline, .visualizer]),
+        Group(title: "Your day", entries: [.weather, .calls, .reminders, .mail, .notes, .photos].map(WidgetEntry.tray)),
+        Group(title: "Your Mac", entries: [.system, .windows, .tools, .agents].map(WidgetEntry.tray)),
+    ]
+
+    public var id: String {
+        switch self {
+        case .music: "music"
+        case .workspaces: "workspaces"
+        case .timeline: "timeline"
+        case .visualizer: "visualizer"
+        case let .tray(kind): kind.rawValue
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .music: "YouTube Music"
+        case .workspaces: "Workspaces"
+        case .timeline: "Timeline"
+        case .visualizer: "Visualizer"
+        case let .tray(kind): kind.title
+        }
+    }
+
+    /// Under its name, short enough to be read at a glance in the widest letters.
+    public var line: String {
+        switch self {
+        case .music: "A player with an equalizer"
+        case .workspaces: "Your desktops as tiles"
+        case .timeline: "Today, hour by hour"
+        case .visualizer: "Light that moves to sound"
+        case .tray(.weather): "Now, today and the week"
+        case .tray(.calls): "Time, mute, what is next"
+        case .tray(.reminders): "What is due today"
+        case .tray(.mail): "What is unread"
+        case .tray(.notes): "One pinned, and the latest"
+        case .tray(.photos): "One album, turning"
+        case .tray(.system): "CPU, memory, heat"
+        case .tray(.windows): "Layouts and a switcher"
+        case .tray(.tools): "Screenshot, colour, sounds"
+        case .tray(.agents): "Questions, usage, builds"
+        }
+    }
+
+    /// Always the same one, whatever the widget shows just now.
+    public var symbol: String {
+        switch self {
+        case .music: "music.note"
+        case .workspaces: "rectangle.split.3x1"
+        case .timeline: "calendar.day.timeline.left"
+        case .visualizer: "waveform"
+        case .tray(.weather): "cloud.sun"
+        case .tray(.calls): "video"
+        case .tray(.reminders): "checklist"
+        case .tray(.mail): "envelope"
+        case .tray(.notes): "note.text"
+        case .tray(.photos): "photo"
+        case .tray(.system): "cpu"
+        case .tray(.windows): "macwindow.on.rectangle"
+        case .tray(.tools): "wrench.and.screwdriver"
+        case .tray(.agents): "terminal"
         }
     }
 }

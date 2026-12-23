@@ -14,6 +14,7 @@ struct Stretch: View {
     /// The words and icons under it, in its own coordinates; nil for a row of them from one end to the other. Where there is
     /// nothing, taking back their white would leave the bar too dark.
     var haze: [Haze]?
+    @Environment(\.isShowcase) private var isShowcase
 
     /// Within the room every title and icon keeps around itself, so nothing shows through it.
     private static let fade: CGFloat = 8
@@ -22,19 +23,24 @@ struct Stretch: View {
         if theme.opaqueBar, let fill = theme.barFill {
             Color(fill)
         } else {
-            clearing.mask {
-                HStack(spacing: 0) {
-                    end(.leading)
-                    Color.black
-                    end(.trailing)
-                }
-            }
-            // No title reaches the bar's first row, and on some displays the wallpaper has a dark line there, which
-            // the glass would smear downwards.
-            .padding(.top, 1)
+            // Off screen it would be a dark box.
+            if !isShowcase { sheet }
             // The backdrop has a hole here: under the glass, its colour would come out too light.
             if let fill = theme.barFill { Color(fill) }
         }
+    }
+
+    private var sheet: some View {
+        clearing.mask {
+            HStack(spacing: 0) {
+                end(.leading)
+                Color.black
+                end(.trailing)
+            }
+        }
+        // No title reaches the bar's first row, and on some displays the wallpaper has a dark line there, which
+        // the glass would smear downwards.
+        .padding(.top, 1)
     }
 
     /// Two sheets of glass treat every colour alike: they squeeze its brightness and lift it, and nearly keep how

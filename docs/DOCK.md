@@ -351,8 +351,8 @@ otherwise.
 
 **What it does.** Workspaces and Music can each sit in a capsule of their own beside the dock, as high as it and in its look,
 and the Timeline in a tube beneath the whole row. Each is chosen per widget in Settings › Widgets, next to where it can be
-already: Music *Off, Desktop card, Menu bar pill, Dock*; Workspaces *Off, Menu bar, Dock*; Timeline *Off, Left edge, Right
-edge, Under the dock*. Music and Workspaces each choose a side, left or right; Workspaces starts on the left, Music on the right.
+already: Music *Off, Desktop, Menu bar, Dock*; Workspaces *Off, Menu bar, Dock*; Timeline *Off, Left edge, Right
+edge, Under dock*. Music and Workspaces each choose a side, left or right; Workspaces starts on the left, Music on the right.
 
 **Answered with the looks (2026-12-21).**
 

@@ -357,7 +357,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         widgets.onCard = { [weak self] in self?.dock?.cardChanged() }
         widgets.onSettings { [weak self] kind in
-            self?.settings.model.widget = kind
+            self?.settings.model.widget = kind.map(WidgetEntry.tray)
             self?.settings.model.page = .widgets
             self?.openSettings()
         }

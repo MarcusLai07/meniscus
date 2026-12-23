@@ -105,6 +105,10 @@ struct LiquidMenu<Value: Hashable>: View {
     var label: String
     @Binding var selection: Value
     var options: [(Value, String)]
+    /// As wide as the others in its column, or as what is chosen.
+    var width: CGFloat?
+    /// What is chosen is nothing much, as "Off".
+    var isQuiet = false
     var theme: Theme
     @FocusState private var focused: Bool
     @Environment(\.isEnabled) private var isEnabled
@@ -120,11 +124,12 @@ struct LiquidMenu<Value: Hashable>: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Text(chosen).font(theme.font(13.5, .semibold)).lineLimit(1)
+                Text(chosen).font(theme.font(13.5, .semibold)).lineLimit(1).minimumScaleFactor(width == nil ? 1 : 0.8)
+                if width != nil { Spacer(minLength: 0) }
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
             }
-            .foregroundStyle(Color(theme.text))
-            .padding(.leading, 14).padding(.trailing, 11).frame(height: 32)
+            .foregroundStyle(Color(isQuiet ? theme.quiet : theme.text))
+            .padding(.leading, 14).padding(.trailing, 11).frame(width: width, height: 32)
             .background { if theme.cut == nil { Capsule().fill(Color(theme.text).opacity(0.09)) } else { Ground(theme: theme, shape: theme.tablet, fill: theme.soft) } }
             .contentShape(theme.tablet)
         }

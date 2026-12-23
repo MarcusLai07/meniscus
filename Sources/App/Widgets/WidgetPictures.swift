@@ -112,11 +112,30 @@ extension PanelPictures {
             (model.widgets, model.page) = (center, .widgets)
             model.state.look = theme.kit == .liquid ? Look(palette: "meniscus", style: .liquid) : Look(palette: "classic")
             model.opened = model.state.look
-            for (page, kind) in [("all", nil)] + WidgetKind.allCases.map({ ($0.rawValue, Optional($0)) }) {
-                model.widget = kind
-                let size = CGSize(width: theme.kit.settings.window.width, height: kind == nil ? 1500 : 620)
+            for (page, entry) in [("all", nil)] + WidgetEntry.groups.flatMap(\.entries).map({ ($0.id, Optional($0)) }) {
+                model.widget = entry
+                let size = CGSize(width: theme.kit.settings.window.width, height: entry == nil ? 1180 : 620)
                 draw(SettingsView(model: model, clock: host.clock, updates: Updates(sample: .latest(now), version: Version("0.2.0")), height: size.height).background(Color(NSColor.windowBackgroundColor)),
                      size, folder, "settings-widgets-\(name)-\(page)")
+            }
+        }
+        // Some on and some off, in every style and with small words and large.
+        for (index, kind) in WidgetKind.allCases.enumerated() where index % 3 > 0 { center.use(center.widget(kind), at: index % 3 == 1 ? .off : .bar) }
+        for style in BarStyle.allCases {
+            for size in TextLook.Size.allCases where size != .medium {
+                let model = SettingsModel(), height = CGFloat(style == .classic ? 1180 : 1240)
+                (model.widgets, model.page) = (center, .widgets)
+                model.state.look = Look(palette: PanelPictures.colours[style] ?? (style == .classic ? "classic" : "meniscus"), style: style, text: TextLook(size: size))
+                (model.opened, model.state.music) = (model.state.look, .pill)
+                draw(SettingsView(model: model, clock: host.clock, updates: Updates(sample: .latest(now), version: Version("0.2.0")), height: height).background(Color(NSColor.windowBackgroundColor)),
+                     CGSize(width: model.theme.kit.settings.window.width, height: height), folder, "settings-widgets-list-\(style)-\(size)")
+                guard size == .large, style.cut == nil else { continue }
+                // In a window as high as it really is, come back from a page far down; and with macOS in Light mode.
+                let window = model.theme.kit.settings.window
+                model.left = .tray(.tools)
+                draw(SettingsView(model: model, clock: host.clock, updates: Updates(sample: .latest(now), version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)), window, folder, "settings-widgets-list-\(style)-back")
+                model.left = nil
+                draw(SettingsView(model: model, clock: host.clock, updates: Updates(sample: .latest(now), version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)), window, folder, "settings-widgets-list-\(style)-light", light: true)
             }
         }
     }

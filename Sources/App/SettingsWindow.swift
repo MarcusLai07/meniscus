@@ -71,7 +71,10 @@ final class SettingsModel: ObservableObject {
     @Published var page = SettingsPage.look { didSet { if page != oldValue, page != .widgets { widget = nil } } }
     /// The tray's (docs/WIDGETS.md), and whose own page is open.
     var widgets: WidgetCenter?
-    @Published var widget: WidgetKind?
+    @Published var widget: WidgetEntry?
+    /// Whose page was left for the list, which then shows its line again.
+    var left: WidgetEntry?
+    func leaveWidget() { (left, widget) = (widget, nil) }
     var setHidden: (ItemID, Bool) -> Void = { _, _ in }
     /// The shown items in their new order, from left to right.
     var arrange: ([ItemID]) -> Void = { _ in }
@@ -124,8 +127,11 @@ struct SettingsView: View {
                 case .icons: IconsPage(model: model, theme: theme)
                 case .clock: ClockPage(clock: clock, theme: theme)
                 case .widgets:
-                    if let center = model.widgets, let kind = model.widget { WidgetPage(center: center, widget: center.widget(kind), theme: theme) { model.widget = nil } }
-                    else { WidgetsPage(model: model, theme: theme) }
+                    switch model.widget {
+                    case nil: WidgetsPage(model: model, theme: theme)
+                    case let .tray(kind): if let center = model.widgets { WidgetPage(center: center, widget: center.widget(kind), theme: theme, back: model.leaveWidget) }
+                    case let entry?: LargeWidgetPage(model: model, entry: entry, theme: theme)
+                    }
                 case .dock: DockPage(model: model, theme: theme)
                 case .general: GeneralPage(model: model, updates: updates, theme: theme)
                 }
@@ -142,54 +148,116 @@ private struct WidgetsPage: View {
     var theme: Theme
 
     var body: some View {
+        ScrollViewReader { list in
+            groups.onAppear {
+                guard let left = model.left else { return }
+                model.left = nil
+                // macOS's form doesn't follow this, now or a moment later, and starts at its top (tried 2026-12-23).
+                list.scrollTo(left, anchor: .center)
+            }
+        }
+    }
+
+    private var groups: some View {
+        SettingsPageBody(theme: theme) {
+            ForEach(WidgetEntry.groups) { group in
+                let entries = group.entries.filter { if case .tray = $0 { model.widgets != nil } else { true } }
+                if !entries.isEmpty {
+                    SettingsGroup(title: group.title, note: group.id == WidgetEntry.groups.first?.id ? "Click a name for more. One that is off reads nothing." : nil, theme: theme) {
+                        ForEach(entries) { line($0).id($0) }
+                    }
+                }
+            }
+            if let center = model.widgets { TraySide(center: center, theme: theme) }
+        }
+    }
+
+    @ViewBuilder private func line(_ entry: WidgetEntry) -> some View {
+        let state = model.state, open = { model.widget = entry }
+        switch entry {
+        case .music:
+            WidgetLine(entry: entry, selection: Binding(get: { model.state.music }, set: model.setMusic), options: LargeWidgetPage.music, isOn: state.music != .off,
+                       trouble: state.music == .dock && !state.dockOn ? TrayLine.waits : nil, theme: theme, open: open)
+        case .workspaces:
+            WidgetLine(entry: entry, selection: Binding(get: { model.state.workspaces }, set: model.setWorkspaces), options: LargeWidgetPage.workspaces, isOn: state.workspaces != .off,
+                       trouble: state.workspaces == .dock && !state.dockOn ? TrayLine.waits : nil, theme: theme, open: open)
+        case .timeline:
+            WidgetLine(entry: entry, selection: Binding(get: { model.state.timeline }, set: model.setTimeline), options: LargeWidgetPage.timeline, isOn: state.timeline != .off,
+                       trouble: state.timeline == .dock && !state.dockOn ? "Dock is off: at the left" : nil, theme: theme, open: open)
+        case .visualizer:
+            WidgetLine(entry: entry, selection: Binding(get: { model.state.visualizer }, set: model.setVisualizer), options: LargeWidgetPage.visualizer, isOn: state.visualizer != .off,
+                       trouble: state.hindrance == nil ? nil : "Stands still: see why", theme: theme, open: open)
+        case let .tray(kind):
+            if let center = model.widgets { TrayLine(center: center, kind: kind, theme: theme, open: open) }
+        }
+    }
+}
+
+/// The page of one of the four that aren't in the tray.
+private struct LargeWidgetPage: View {
+    static let music: [(MusicLook, String)] = [(.off, "Off"), (.card, "Desktop"), (.pill, "Menu bar"), (.dock, "Dock")]
+    static let workspaces: [(WorkspacesPlace, String)] = [(.off, "Off"), (.bar, "Menu bar"), (.dock, "Dock")]
+    static let timeline: [(TimelineEdge, String)] = [(.off, "Off"), (.left, "Left edge"), (.right, "Right edge"), (.dock, "Under dock")]
+    static let visualizer: [(VisualizerLook, String)] = [(.off, "Off"), (.aurora, "Aurora"), (.curtain, "Curtain"), (.tide, "Tide")]
+
+    @ObservedObject var model: SettingsModel
+    var entry: WidgetEntry
+    var theme: Theme
+
+    var body: some View {
         let state = model.state
         SettingsPageBody(theme: theme) {
-            if let center = model.widgets { TraySettings(center: center, chosen: $model.widget, theme: theme) }
+            WidgetPageTitle(entry: entry, theme: theme, back: model.leaveWidget)
+            switch entry {
+            case .music:
             SettingsWidget(
-                title: "YouTube Music",
+                title: "Where",
                 note: "The card sits on the desktop and unfolds to browse. The pill sits in the first free gap on the bar and "
                     + "opens below it; on a full bar it shrinks, then waits for room. At the dock it has a capsule beside it and opens "
                     + "above. Off stops the music and keeps you signed in.",
                 picture: .music(state.music), theme: theme
             ) {
                 SettingsChoice(label: "Show the player", selection: Binding(get: { model.state.music }, set: model.setMusic),
-                               options: [(.off, "Off"), (.card, "Desktop card"), (.pill, "Menu bar pill"), (.dock, "Dock")], kind: .card, theme: theme)
+                               options: Self.music, kind: .card, theme: theme)
                 if state.music == .dock { dockSide(Binding(get: { model.state.musicSide }, set: model.setMusicSide), instead: "on the bar") }
             }
+            case .workspaces:
             SettingsWidget(
-                title: "Workspaces",
+                title: "Where",
                 note: "Each desktop is a tile with the icons of its apps; click one to go there. It uses the “Switch to Desktop” "
                     + "shortcuts in System Settings › Keyboard that are on, or else moves one desktop at a time. At the dock, each "
                     + "display's dock has its own desktops.",
                 picture: .workspaces(state.workspaces), theme: theme
             ) {
                 SettingsChoice(label: "Show desktops", selection: Binding(get: { model.state.workspaces }, set: model.setWorkspaces),
-                               options: [(.off, "Off"), (.bar, "Menu bar"), (.dock, "Dock")], kind: .card, theme: theme)
+                               options: Self.workspaces, kind: .card, theme: theme)
                 if state.workspaces == .dock { dockSide(Binding(get: { model.state.workspacesSide }, set: model.setWorkspacesSide), instead: "on the bar") }
             }
+            case .timeline:
             SettingsWidget(
-                title: "Timeline",
+                title: "Where",
                 note: "Today’s hours down an edge of the desktop, or along under the dock, with your events and a line for now. Point "
                     + "at an event to see what it is and join its call. It shows the calendars you choose under Clock.",
                 picture: .timeline(state.timeline), theme: theme
             ) {
                 SettingsChoice(label: "Show today", selection: Binding(get: { model.state.timeline }, set: model.setTimeline),
-                               options: [(.off, "Off"), (.left, "Left edge"), (.right, "Right edge"), (.dock, "Under the dock")], kind: .card, theme: theme)
+                               options: Self.timeline, kind: .card, theme: theme)
                 if state.timeline == .dock, !state.dockOn { SettingsNote(text: "Until the dock is on, it is at the left edge.", theme: theme) }
                 if state.displays.count > 1, state.timeline != .off {
                     SettingsChoice(label: "Display", selection: Binding(get: { model.state.timelineDisplay }, set: model.setTimelineDisplay),
                                    options: state.displays.map { ($0.id, $0.name) }, theme: theme)
                 }
             }
+            case .visualizer:
             SettingsWidget(
-                title: "Visualizer",
+                title: "Light",
                 note: "Moves to whatever your Mac plays, behind your windows. Aurora fills the desktop, Curtain hangs from the menu bar, and Tide is a sea at the bottom. "
                     + "macOS asks once for System Audio Recording, and shows no dot for it. It listens only while something plays "
                     + "and the light is in view, and keeps nothing.",
                 picture: .visualizer(state.visualizer), theme: theme
             ) {
                 SettingsChoice(label: "Light on the desktop", selection: Binding(get: { model.state.visualizer }, set: model.setVisualizer),
-                               options: [(.off, "Off"), (.aurora, "Aurora"), (.curtain, "Curtain"), (.tide, "Tide")], kind: .card, theme: theme)
+                               options: Self.visualizer, kind: .card, theme: theme)
                 if let hindrance = state.hindrance {
                     SettingsAlert(text: hindrance.text, theme: theme).font(.callout)
                     if hindrance == .silence {
@@ -198,6 +266,8 @@ private struct WidgetsPage: View {
                         }
                     }
                 }
+            }
+            case .tray: EmptyView()
             }
         }
     }

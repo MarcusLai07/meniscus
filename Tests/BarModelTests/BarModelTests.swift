@@ -1178,6 +1178,14 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         }
     }
 
+    @Test func settingsListsEveryWidgetOnce() {
+        let all = WidgetEntry.groups.flatMap(\.entries)
+        #expect(Set(all).count == all.count && Set(all.map(\.symbol)).count == all.count)
+        #expect(Set(all) == Set([.music, .workspaces, .timeline, .visualizer] + WidgetKind.allCases.map(WidgetEntry.tray)))
+        // Longer ones would be cut off, or smaller than the rest, in letters of one width.
+        #expect(all.allSatisfy { $0.line.count <= 26 && $0.title.count <= 20 })
+    }
+
     @Test func aFigureWithItsUnitIsSplit() {
         #expect(DotFigures.split("58°C") == ("58°", "C") && DotFigures.split("11.4 GB") == ("11.4", "GB") && DotFigures.split("34%") == ("34%", ""))
         #expect(DotFigures.split("Hot") == ("", "Hot") && DotFigures.split("–") == ("–", ""))

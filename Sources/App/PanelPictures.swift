@@ -39,6 +39,8 @@ enum PanelPictures {
 
     static func save(to path: String) {
         let folder = URL(fileURLWithPath: path), noon = Calendar.current.date(bySettingHour: 13, minute: 20, second: 0, of: now) ?? now
+        // Many, and only for the README.
+        if named.contains(where: { $0.hasPrefix("readme") }) { return showcase(folder) }
         MainActor.assumeIsolated { saveWidgets(to: path) }
         func sample(_ percent: Int, charging: Bool = false, plugged: Bool = false) -> BatterySample {
             BatterySample(time: now, percent: percent, watts: 9.4, charging: charging, pluggedIn: charging || plugged, minutesLeft: 214)
@@ -271,11 +273,13 @@ enum PanelPictures {
         }
         settings.state.look = Look(palette: "custom")
         let usual = Kit.standard.settings.window
-        func whole(_ page: SettingsPage, _ height: CGFloat, _ name: String) {
-            settings.page = page
+        func whole(_ page: SettingsPage, _ height: CGFloat, _ name: String, _ widget: WidgetEntry? = nil) {
+            (settings.page, settings.widget) = (page, widget)
+            defer { settings.widget = nil }
             draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: .latest(now), version: Version("0.2.0")), height: height).background(Color(NSColor.windowBackgroundColor)),
                  CGSize(width: settings.theme.kit.settings.window.width, height: height), folder, "settings-\(name)")
         }
+        let large: [WidgetEntry] = [.music, .workspaces, .timeline, .visualizer]
         for page in SettingsPage.allCases { whole(page, usual.height, page.rawValue.lowercased()) }
         // The dock on, with what its page shows only at times.
         let dockOn = SettingsDock(on: true, size: 56, hides: true, taken: "⌃⌥Space", hiddenAlready: true, copied: 2)
@@ -311,7 +315,8 @@ enum PanelPictures {
         }
         (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
         (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
-        whole(.widgets, 900, "widgets-whole")
+        whole(.widgets, 420, "widgets-whole")
+        for entry in large { whole(.widgets, 420, "widgets-whole-\(entry.id)", entry) }
         (clock, settings.state) = few
         (settings.state.look, settings.page) = (Look(palette: "custom"), .general)
         settings.state.login = .refused
@@ -336,7 +341,8 @@ enum PanelPictures {
         for style in BarStyle.allCases where style.cut != nil {
             settings.state.look = Look(palette: colours[style] ?? "meniscus", style: style)
             settings.opened = settings.state.look
-            for (page, height) in [(SettingsPage.look, 1040.0), (.clock, 900), (.icons, 700), (.widgets, 1000), (.dock, 700)] { whole(page, height, "cut-\(page)-\(style)") }
+            for (page, height) in [(SettingsPage.look, 1040.0), (.clock, 900), (.icons, 700), (.dock, 700)] { whole(page, height, "cut-\(page)-\(style)") }
+            whole(.widgets, 420, "cut-widgets-\(style)-timeline", .timeline)
         }
         (settings.state.look, settings.opened) = (ours, ours)
         settings.isSolid = true
@@ -364,12 +370,15 @@ enum PanelPictures {
         whole(.widgets, height, "liquid-widgets")
         (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
         (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
-        whole(.widgets, 1000, "liquid-widgets-whole")
+        whole(.widgets, 420, "liquid-widgets-whole")
+        for entry in large { whole(.widgets, 420, "liquid-widgets-whole-\(entry.id)", entry) }
         (settings.state.music, settings.state.visualizer, settings.state.hindrance, settings.state.workspaces, settings.state.timeline) = (.card, .aurora, nil, .off, .off)
-        whole(.widgets, 800, "liquid-widgets-other")
+        whole(.widgets, 420, "liquid-widgets-other")
+        for entry in large { whole(.widgets, 420, "liquid-widgets-other-\(entry.id)", entry) }
         // All three at the dock, with the dock still off.
         (settings.state.music, settings.state.workspaces, settings.state.timeline, settings.state.dockOn) = (.dock, .dock, .dock, false)
-        whole(.widgets, 1200, "liquid-widgets-dock")
+        whole(.widgets, 420, "liquid-widgets-dock")
+        for entry in large { whole(.widgets, 420, "liquid-widgets-dock-\(entry.id)", entry) }
         whole(.dock, height, "liquid-dock")
         settings.state.dock = dockOn
         whole(.dock, height, "liquid-dock-on")
@@ -378,7 +387,7 @@ enum PanelPictures {
         let long = "One with a name that is a good deal longer than the place it has here, and goes on"
         settings.state.visualizer = .tide
         (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.left, [DisplayChoice(id: "1", name: long), DisplayChoice(id: "2", name: "Display 2")], "1")
-        whole(.widgets, 1000, "liquid-widgets-long")
+        whole(.widgets, 420, "liquid-widgets-long", .timeline)
         (settings.state.items[1].name, settings.state.items[2].detail, settings.state.items[6].name, settings.state.items[6].detail) = (long, long, long, long)
         whole(.icons, height, "liquid-icons-long")
         clock = ClockModel(access: .allowed, sample: [], calendars: [CalendarChoice(id: "1", name: long, account: long, color: RGBA(0x30D158)), CalendarChoice(id: "2", name: "Home", account: long, color: RGBA(0xBF5AF2))], off: ["2"])
@@ -435,6 +444,11 @@ enum PanelPictures {
             (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
             (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
             spoken(.widgets, "Widgets, other")
+            for entry in large {
+                settings.widget = entry
+                spoken(.widgets, "Widgets, \(entry.title)")
+            }
+            settings.widget = nil
             settings.state.dock = dockOn
             spoken(.dock, "Dock, on")
             settings.state.dock = SettingsDock()
@@ -551,7 +565,7 @@ enum PanelPictures {
     }
 
     /// Three desktops with made-up apps, the second one showing.
-    private static func samples() -> [DesktopTile] {
+    static func samples() -> [DesktopTile] {
         let colours: [UInt32] = [0x3E7BFA, 0xE0662F, 0x8A56D6, 0xC2457A, 0x2FA36B]
         AppIcons.pretend(Dictionary(uniqueKeysWithValues: colours.enumerated().map { index, colour in
             (Int32(-1 - index), NSImage(size: NSSize(width: DesktopStrip.icon, height: DesktopStrip.icon), flipped: false) { rect in
@@ -671,7 +685,7 @@ enum PanelPictures {
     }
 
     /// A made-up cover.
-    private static let cover: CGImage? = {
+    static let cover: CGImage? = {
         let size = 184
         guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         for (index, colour) in ([0xFBE3B5, 0xF7C873, 0xF2937B, 0xD9608A, 0x8E4B9E, 0x2E2C66] as [UInt32]).enumerated() {
@@ -682,7 +696,7 @@ enum PanelPictures {
     }()
 
     /// Made-up loudness, so many tens at the bass and so many more with each band.
-    private static func sound(_ bass: Double, _ slope: Double) -> [Double] {
+    static func sound(_ bass: Double, _ slope: Double) -> [Double] {
         (0 ..< Spectrum.count).map { band in
             let at = Double(band), uneven = 0.35 * (1 + sin(at * 1.7))
             return pow(10, bass + slope * at - uneven)
@@ -912,7 +926,7 @@ enum PanelPictures {
         return (AnyView(view), CGSize(width: one.1.width + other.1.width + 8, height: max(one.1.height, other.1.height)))
     }
 
-    private static func timeline(_ theme: Theme, _ edge: TimelineEdge, _ now: Date, _ folder: URL, _ name: String) {
+    static func timeline(_ theme: Theme, _ edge: TimelineEdge, _ now: Date, _ folder: URL, _ name: String) {
         let clock = ClockModel(access: .allowed, sample: AgendaEvent.samples(now)), model = DayTimelineModel(), height: CGFloat = 820
         // Glass isn't drawn off screen.
         (model.theme, model.edge) = (theme, edge)
@@ -959,7 +973,7 @@ enum PanelPictures {
     /// A whole bar with the built-in display's sizes and a made-up app, laid out as `Surface` does it: menus, three desktops and the
     /// song, then hidden icons with their arrow, icons and the pill. `filled`: macOS has given the bar a background of its own.
     /// `beside`: the song stands right beside the desktops, and is so many seconds in.
-    private static func bar(_ look: Theme, _ battery: BatterySample, filled: Bool = false, lit: Bool = false, opened: Opened? = nil, beside: Double? = nil) -> some View {
+    static func bar(_ look: Theme, _ battery: BatterySample, filled: Bool = false, lit: Bool = false, opened: Opened? = nil, beside: Double? = nil, wall: Bool = true) -> some View {
         let theme = filled ? look.withoutBackdrop : look
         let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956), barHeight: 33, notch: 645.5 ... 824.5), place = display.barRect
         let names: [(String, CGFloat, CGFloat)] = [("Finder", 43, 62), ("File", 104, 38), ("Edit", 141, 41), ("View", 181, 45), ("Window", 225, 64), ("Help", 288, 46)]
@@ -987,15 +1001,15 @@ enum PanelPictures {
         let source = opened.flatMap { $0.kind == .hidden ? pieces.icons(at: run.handle.midX) : .pill }, solid = source.map { pieces.body(of: $0) } ?? []
         for index in shapes.indices { shapes[index].solid = solid.contains(.icons(shapes[index].id)) }
         back.apply(BackdropState(theme: theme, shapes: shapes, holes: theme.isClear ? [cover.rect, run.rect, pill] : [run.rect]))
-        front.apply(CoverState(theme: theme, apple: cover.apple, titles: cover.titles, button: cover.button, island: cover.island, sides: pieces.sides[.menus],
+        front.apply(CoverState(theme: theme, apple: cover.apple, titles: cover.titles, button: cover.button, island: cover.island, sides: pieces.sides[.menus], ruler: BarPlace(cover.rect, on: place, theme),
                                highlight: lit ? cover.titles.last.map { CoverHighlight(title: $0.name, rect: CGRect(x: $0.span.lowerBound, y: cover.apple.minY, width: $0.span.upperBound - $0.span.lowerBound, height: cover.apple.height), bold: false) } : nil))
-        hidden.apply(HiddenCoverState(theme: theme, open: opened?.kind == .hidden, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0),
+        hidden.apply(HiddenCoverState(theme: theme, open: opened?.kind == .hidden, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0), ruler: BarPlace(run.rect, on: place, theme),
                                       pieces: shapes.filter { $0.rect.insetBy(dx: -10, dy: 0).intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: 0) }))
         desktops.apply(tiles, theme: theme, width: strip.width, seat: seat(.desktops))
         lamps.apply(LightsState(theme: theme, microphone: true, seat: seat(.lights)))
         tuneSeat.apply(seat(.song))
         return ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .leading, endPoint: .trailing)
+            if wall { LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .leading, endPoint: .trailing) }
             if filled { Color.black.opacity(0.35).frame(height: 33) }
             BackdropView(model: back).frame(height: 33)
             ForEach(icons.dropFirst(3).indices, id: \.self) { index in Image(systemName: symbols[index]).foregroundStyle(.white).at(icons[index].frame) }
@@ -1019,7 +1033,7 @@ enum PanelPictures {
     }
 
     /// A panel under that bar, as far out as `by` says.
-    private struct Opened {
+    struct Opened {
         var kind: PanelKind
         var size: CGSize
         var content: AnyView
@@ -1049,20 +1063,22 @@ enum PanelPictures {
         draw(all, CGSize(width: (each + 6) * CGFloat(columns) - 6, height: (opened.size.height + 65) * CGFloat(rows) - 6), folder, name)
     }
 
-    static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
+    /// - Parameter light: as when macOS is in Light mode, which only what macOS draws itself follows.
+    static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String, light: Bool = false) {
         guard isWanted(name) else { return }
         // Or every window drawn before would still follow what the next ones show.
-        autoreleasepool { picture(content, size, folder, name) }
+        autoreleasepool { picture(content, size, folder, name, light) }
     }
 
-    private static func picture<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
-        let content = content.environment(\.moment, now), view = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
+    private static func picture<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String, _ light: Bool) {
+        let content = content.environment(\.moment, now), view = NSHostingView(rootView: content.environment(\.colorScheme, light ? .light : .dark))
         // What doesn't fit loses its edges.
         let least = NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: size.width, height: 0)).height
         if least > size.height + 0.5 { print("\(name) needs \(least) of height and gets \(size.height)") }
         view.sizingOptions = []
         view.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        if light { window.appearance = NSAppearance(named: .aqua) }
         window.contentView = view
         // A few turns of the run loop, for what is drawn only once it appears.
         for _ in 0 ..< 6 { RunLoop.current.run(until: Date().addingTimeInterval(0.03)); view.layoutSubtreeIfNeeded() }
