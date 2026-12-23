@@ -1,4 +1,4 @@
-// Gets the app's own releases from its private repository, checks one and puts it in this copy's place (docs/UPDATES.md).
+// Gets the app's own releases from its repository on GitHub, checks one and puts it in this copy's place (docs/UPDATES.md).
 
 import BarModel
 import CryptoKit
@@ -12,8 +12,7 @@ public struct Updater: Sendable {
         init(_ words: String) { errorDescription = words }
     }
 
-    private static let owner = "MarcusLai07", repository = "MarcusLai07/meniscus"
-    private static let name = "Meniscus.app"
+    private static let repository = "MarcusLai07/meniscus", name = "Meniscus.app"
 
     /// This copy, if it can be replaced at all: a bare program can't.
     public let app: URL
@@ -31,16 +30,16 @@ public struct Updater: Sendable {
     /// The latest release, newer or not.
     public func latest() async throws -> Release {
         let url = URL(string: "https://\(Release.host)/repos/\(Self.repository)/releases/latest")!
-        let token = try await Self.signIn(), session = Self.session()
+        let session = Self.session()
         defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: Self.request(url, accept: "application/vnd.github+json", token: token))
+        let (data, response) = try await session.data(for: Self.request(url, accept: "application/vnd.github+json"))
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200:
             guard let release = Release(github: data) else { throw Trouble("The latest release has no download that can be checked.") }
             return release
-        // What GitHub says about a private repository to anyone who may not see it.
-        case 404: throw Trouble("GitHub shows no releases to \(Self.owner).")
-        case 401: throw Trouble("GitHub didn’t accept the GitHub CLI’s sign-in. Sign in again with: gh auth login")
+        case 404: throw Trouble("GitHub shows no release of Meniscus.")
+        // It answers an address only so many times an hour, all apps there taken together.
+        case 403, 429: throw Trouble("GitHub has been asked too often from this network. Try again in an hour.")
         case let code: throw Trouble("GitHub answered with error \(code ?? 0).")
         }
     }
@@ -73,9 +72,9 @@ public struct Updater: Sendable {
     }
 
     private func download(_ release: Release, to zip: URL) async throws {
-        let token = try await Self.signIn(), session = Self.session()
+        let session = Self.session()
         defer { session.finishTasksAndInvalidate() }
-        let (file, response) = try await session.download(for: Self.request(release.zip, accept: "application/octet-stream", token: token))
+        let (file, response) = try await session.download(for: Self.request(release.zip, accept: "application/octet-stream"))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Trouble("GitHub didn’t hand out the download.") }
         try FileManager.default.moveItem(at: file, to: zip)
     }
@@ -133,11 +132,10 @@ public struct Updater: Sendable {
 
     // MARK: The way to GitHub
 
-    private static func request(_ url: URL, accept: String, token: String) -> URLRequest {
+    private static func request(_ url: URL, accept: String) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue("Meniscus", forHTTPHeaderField: "User-Agent")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return request
     }
 
@@ -149,31 +147,12 @@ public struct Updater: Sendable {
         return URLSession(configuration: configuration, delegate: Redirects(), delegateQueue: nil)
     }
 
-    /// A download is handed over to another address, which must not learn the sign-in.
+    /// A download is handed over to another address, which has to be as safe.
     private final class Redirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-            guard request.url?.scheme == "https" else { return completionHandler(nil) }
-            var request = request
-            if request.url?.host() != Release.host { request.setValue(nil, forHTTPHeaderField: "Authorization") }
-            completionHandler(request)
+            completionHandler(request.url?.scheme == "https" ? request : nil)
         }
-    }
-
-    /// The owner's sign-in from the GitHub CLI, asked for each time. An app's `PATH` has none of the places `gh` is installed to.
-    private static func signIn() async throws -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let places = ["\(home)/.local/bin/gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
-        guard let gh = places.first(where: FileManager.default.isExecutableFile) else {
-            throw Trouble("Updates need the GitHub CLI, gh, which isn’t installed.")
-        }
-        let token = try await Task.detached(priority: .utility) {
-            try run(gh, ["auth", "token", "--hostname", "github.com", "--user", owner], seconds: 15)
-        }.value?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let token, !token.isEmpty, !token.contains(where: \.isWhitespace) else {
-            throw Trouble("The GitHub CLI isn’t signed in as \(owner). Sign in with: gh auth login")
-        }
-        return token
     }
 
     /// What a tool wrote, or nil if it failed or took too long.
@@ -181,8 +160,6 @@ public struct Updater: Sendable {
         let process = Process(), output = Pipe()
         process.executableURL = URL(filePath: tool)
         process.arguments = arguments
-        // A sign-in from the environment would be answered in place of the owner's own.
-        process.environment = ProcessInfo.processInfo.environment.filter { !["GH_TOKEN", "GITHUB_TOKEN"].contains($0.key) }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice

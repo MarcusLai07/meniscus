@@ -16,4 +16,4 @@ tried: a question allowed or denied from the card in a real session.
 - A question answered in Claude Code goes from the card when the tool has run, the turn ends or is interrupted, or the script is ended; until then it may linger.
 - A command shows only once finished. The word after the program is told only for programs with subcommands (`swift test`).
 - `CLAUDE_CONFIG_DIR` isn't followed. The `Interrupt` hook needs Claude Code 2.1.335.
-- Codex and Linear aren't on this Mac, so they are left out. No keys are kept.
+- Codex and Linear couldn't be tried, so they are left out. No keys are kept.

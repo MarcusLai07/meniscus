@@ -60,7 +60,7 @@ those is tried, D1 option (c) is not a working route.
 
 Bookkeeping: the backup taken before any write had 28 entries. The live table had 22 when
 the first write read it, and System Settings listed 22 apps before that write. The six
-missing entries all belong to apps that are no longer installed (Thaw among them). Control
+missing entries all belong to apps that are no longer installed. Control
 Center pruned them itself. Each write here changed only
 our test app's `isAllowed`, and afterwards every remaining entry's flag matched the backup.
 The test app bundles were removed.

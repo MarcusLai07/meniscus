@@ -29,7 +29,7 @@ public struct Release: Equatable, Sendable {
     public var version: Version
     /// Markdown.
     public var notes: String
-    /// Where GitHub hands out the zip to someone signed in.
+    /// Where GitHub hands out the zip.
     public var zip: URL
     public var size: Int
     /// SHA-256, 64 small hexadecimal digits.

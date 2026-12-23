@@ -234,7 +234,7 @@ Mission Control, Stage Manager, and a second display (only one is connected).
 
 1. Find out why a new app's status item doesn't surface. Look for the probe in System
    Settings › Menu Bar; sign it with the Apple Development certificate (there is one in
-   the keychain, "Apple Development: …(8N4ZG9QC9Z)") and retry; and try with Menubar's
+   the keychain) and retry; and try with Menubar's
    hiding off or its Hidden divider moved, to rule it in or out.
 2. Find what actually hides an Apple item, starting by toggling it in System Settings
    by hand while `watch --frames` and a `defaults` diff run, to see what changes.

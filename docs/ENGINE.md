@@ -87,7 +87,7 @@ from stage 3 for the reveal bar's pictures). Stage 3 added
 `Order`, `Mover` and `Gatherer`; the widgets have their own notes ([MUSIC.md](MUSIC.md),
 [WORKSPACES.md](WORKSPACES.md)).
 
-Rules, taken from what Thaw's own docs admit went wrong: pure planners never call
+Rules, with thanks to what Thaw's docs say of its own design: pure planners never call
 adapters or read global state; managers take their dependencies, not a god object;
 every system write goes through `Actuator`, which can be switched to dry-run.
 
