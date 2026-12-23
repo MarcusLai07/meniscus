@@ -39,6 +39,8 @@ enum PanelPictures {
 
     static func save(to path: String) {
         let folder = URL(fileURLWithPath: path), noon = Calendar.current.date(bySettingHour: 13, minute: 20, second: 0, of: now) ?? now
+        // Many, and only for the README.
+        if named.contains(where: { $0.hasPrefix("readme") }) { return showcase(folder) }
         MainActor.assumeIsolated { saveWidgets(to: path) }
         func sample(_ percent: Int, charging: Bool = false, plugged: Bool = false) -> BatterySample {
             BatterySample(time: now, percent: percent, watts: 9.4, charging: charging, pluggedIn: charging || plugged, minutesLeft: 214)
@@ -563,7 +565,7 @@ enum PanelPictures {
     }
 
     /// Three desktops with made-up apps, the second one showing.
-    private static func samples() -> [DesktopTile] {
+    static func samples() -> [DesktopTile] {
         let colours: [UInt32] = [0x3E7BFA, 0xE0662F, 0x8A56D6, 0xC2457A, 0x2FA36B]
         AppIcons.pretend(Dictionary(uniqueKeysWithValues: colours.enumerated().map { index, colour in
             (Int32(-1 - index), NSImage(size: NSSize(width: DesktopStrip.icon, height: DesktopStrip.icon), flipped: false) { rect in
@@ -683,7 +685,7 @@ enum PanelPictures {
     }
 
     /// A made-up cover.
-    private static let cover: CGImage? = {
+    static let cover: CGImage? = {
         let size = 184
         guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         for (index, colour) in ([0xFBE3B5, 0xF7C873, 0xF2937B, 0xD9608A, 0x8E4B9E, 0x2E2C66] as [UInt32]).enumerated() {
@@ -694,7 +696,7 @@ enum PanelPictures {
     }()
 
     /// Made-up loudness, so many tens at the bass and so many more with each band.
-    private static func sound(_ bass: Double, _ slope: Double) -> [Double] {
+    static func sound(_ bass: Double, _ slope: Double) -> [Double] {
         (0 ..< Spectrum.count).map { band in
             let at = Double(band), uneven = 0.35 * (1 + sin(at * 1.7))
             return pow(10, bass + slope * at - uneven)
@@ -924,7 +926,7 @@ enum PanelPictures {
         return (AnyView(view), CGSize(width: one.1.width + other.1.width + 8, height: max(one.1.height, other.1.height)))
     }
 
-    private static func timeline(_ theme: Theme, _ edge: TimelineEdge, _ now: Date, _ folder: URL, _ name: String) {
+    static func timeline(_ theme: Theme, _ edge: TimelineEdge, _ now: Date, _ folder: URL, _ name: String) {
         let clock = ClockModel(access: .allowed, sample: AgendaEvent.samples(now)), model = DayTimelineModel(), height: CGFloat = 820
         // Glass isn't drawn off screen.
         (model.theme, model.edge) = (theme, edge)
@@ -971,7 +973,7 @@ enum PanelPictures {
     /// A whole bar with the built-in display's sizes and a made-up app, laid out as `Surface` does it: menus, three desktops and the
     /// song, then hidden icons with their arrow, icons and the pill. `filled`: macOS has given the bar a background of its own.
     /// `beside`: the song stands right beside the desktops, and is so many seconds in.
-    private static func bar(_ look: Theme, _ battery: BatterySample, filled: Bool = false, lit: Bool = false, opened: Opened? = nil, beside: Double? = nil) -> some View {
+    static func bar(_ look: Theme, _ battery: BatterySample, filled: Bool = false, lit: Bool = false, opened: Opened? = nil, beside: Double? = nil, wall: Bool = true) -> some View {
         let theme = filled ? look.withoutBackdrop : look
         let display = DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956), barHeight: 33, notch: 645.5 ... 824.5), place = display.barRect
         let names: [(String, CGFloat, CGFloat)] = [("Finder", 43, 62), ("File", 104, 38), ("Edit", 141, 41), ("View", 181, 45), ("Window", 225, 64), ("Help", 288, 46)]
@@ -999,15 +1001,15 @@ enum PanelPictures {
         let source = opened.flatMap { $0.kind == .hidden ? pieces.icons(at: run.handle.midX) : .pill }, solid = source.map { pieces.body(of: $0) } ?? []
         for index in shapes.indices { shapes[index].solid = solid.contains(.icons(shapes[index].id)) }
         back.apply(BackdropState(theme: theme, shapes: shapes, holes: theme.isClear ? [cover.rect, run.rect, pill] : [run.rect]))
-        front.apply(CoverState(theme: theme, apple: cover.apple, titles: cover.titles, button: cover.button, island: cover.island, sides: pieces.sides[.menus],
+        front.apply(CoverState(theme: theme, apple: cover.apple, titles: cover.titles, button: cover.button, island: cover.island, sides: pieces.sides[.menus], ruler: BarPlace(cover.rect, on: place, theme),
                                highlight: lit ? cover.titles.last.map { CoverHighlight(title: $0.name, rect: CGRect(x: $0.span.lowerBound, y: cover.apple.minY, width: $0.span.upperBound - $0.span.lowerBound, height: cover.apple.height), bold: false) } : nil))
-        hidden.apply(HiddenCoverState(theme: theme, open: opened?.kind == .hidden, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0),
+        hidden.apply(HiddenCoverState(theme: theme, open: opened?.kind == .hidden, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0), ruler: BarPlace(run.rect, on: place, theme),
                                       pieces: shapes.filter { $0.rect.insetBy(dx: -10, dy: 0).intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: 0) }))
         desktops.apply(tiles, theme: theme, width: strip.width, seat: seat(.desktops))
         lamps.apply(LightsState(theme: theme, microphone: true, seat: seat(.lights)))
         tuneSeat.apply(seat(.song))
         return ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .leading, endPoint: .trailing)
+            if wall { LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x24407A))], startPoint: .leading, endPoint: .trailing) }
             if filled { Color.black.opacity(0.35).frame(height: 33) }
             BackdropView(model: back).frame(height: 33)
             ForEach(icons.dropFirst(3).indices, id: \.self) { index in Image(systemName: symbols[index]).foregroundStyle(.white).at(icons[index].frame) }
@@ -1031,7 +1033,7 @@ enum PanelPictures {
     }
 
     /// A panel under that bar, as far out as `by` says.
-    private struct Opened {
+    struct Opened {
         var kind: PanelKind
         var size: CGSize
         var content: AnyView

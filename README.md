@@ -1,37 +1,236 @@
+<div align="center">
+
 # Meniscus
 
-A from-scratch macOS menu bar manager: minimal, smooth and fluid, with its own
-engine. A successor to [menubar](../menubar), which is a fork of Thaw. A meniscus is the
-curved top edge of a liquid in a glass. Until 2026-12-17 this app was called menubar-fluid,
-and older commits still call it that.
+### Your menu bar, your dock and your day. One look.
 
-Status: stage 1 of [the engine design](docs/ENGINE.md#6-stages) is written. That's a
-themed backdrop behind the real items, and one status pill over Battery, Control Center
-and Clock that opens a clock with the month and upcoming events, a battery curve and
-Notification Center. It first ran on
-the live bar on 2026-12-14; the stage list says what worked and what's still untried.
-Stage 2 ran on the live bar on 2026-12-15: the "⋯" button that collapses the
-app menus (2a), hiding chosen items under covers with a settings window to choose them
-(2b, 2c), a reveal bar below the bar with pictures of the hidden items (2d), and a first
-widget, microphone and camera lights, that sits in the first free gap after the menus and
-moves out of the way (2e).
-Stage 3 ran there the same day: hidden items now gather at the left end of the bar, moved
-with macOS's own ⌘-drag, and go back to their place when shown again.
-The widgets have begun with [YouTube Music](docs/MUSIC.md), as a desktop card or a pill in the bar: its
-first round is written and was tried signed out, beside Menubar and on the live bar. The second is
-[Workspaces](docs/WORKSPACES.md): each desktop is a tile with the icons of its apps, and a click goes there.
-It ran on the live bar on 2026-12-16. The third is the [Timeline](docs/TIMELINE.md): today as a ruler down an edge of the
-desktop, with a card for each event; the clock counts down to the next one and has a button to join its call. The fourth is
-the [Visualizer](docs/VISUALIZER.md): light on the wallpaper, Aurora, Curtain or Tide, that moves to whatever the Mac plays.
-Beside the bar there is now a [dock](docs/DOCK.md) of its own, off until it is turned on in Settings › Dock: one capsule at the
-foot of every display with the pinned and running apps and the Trash, while the macOS Dock is hidden and its settings kept to be
-put back. Resting on an app shows its windows above its tile, other apps' windows are kept clear of the dock, and it has badges,
-folders and files, and notices.
+Meniscus redraws the top and the foot of your Mac as one design:<br>
+a tidy menu bar, a dock that knows more, and ten small widgets that stay quiet until you need them.
+
+**macOS 15 or later** · [Latest release](https://github.com/MarcusLai07/meniscus/releases/latest) · [Install](#install) · [Styles](#eight-styles) · [Widgets](#ten-widgets-off-until-you-want-them) · [For developers](#for-developers)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/style-liquid.jpg">
+  <img src="docs/images/style.gif" alt="The same desktop in eight styles, one after the other" width="100%">
+</picture>
+
+<sub>The same desktop in all eight styles. Everything on it is made up; every part is drawn by the app.</sub>
+
+</div>
+
+A *meniscus* is the curved edge of a liquid in a glass. It is also what happens here when you click the clock.
+
+<table>
+<tr>
+<td width="50%" valign="middle">
+
+### It pours
+
+In Liquid, panels don’t pop up. They pour out of the bar, settle, and run back in.
+
+Behind the clock: the month, what comes next, and a **Join** button when a call is near. Behind the battery: the last hours as a curve, and where the power comes from and goes.
+
+</td>
+<td width="50%">
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/style-liquid.jpg">
+  <img src="docs/images/pour.gif" alt="The clock’s panel pours out of the menu bar and runs back in" width="100%">
+</picture>
+
+</td>
+</tr>
+</table>
+
+## A menu bar you can read
+
+| | |
+| --- | --- |
+| **Hide the clutter** | Icons you rarely use wait behind one small arrow. Click it and they’re all there, and each opens its own real menu. |
+| **Short menus** | The app’s name and File stay out. **⋯** has the rest, with their shortcuts and menu search. |
+| **One pill** | Battery, Control Center, clock and notifications in one piece. Before a call it counts down the minutes. |
+| **Your desktops** | Each desktop is a tile with the icons of its apps. Click one to go there. |
+| **It makes room** | Widgets move out of the way of menus and the notch, and come back when there is room again. |
+
+## Eight styles
+
+A style isn’t a tint. Each one has its own letters, shapes, panels and way to show how full something is, from the bar to Settings. **Click one to see it.**
+
+<details open>
+<summary><b>Liquid</b>: The bar holds coloured liquid, and panels pour out of it.</summary>
+<br>
+
+<img src="docs/images/style-liquid.jpg" alt="A desktop in the Liquid style: the bar with its clock open, today down the left edge, and the dock with widgets" width="100%">
+
+<sub>Letters: Rounded, heavy letters.</sub>
+
+</details>
+
+<details>
+<summary><b>Classic</b>: Quiet separate pieces, with the desktop between them.</summary>
+<br>
+
+<img src="docs/images/style-classic.jpg" alt="A desktop in the Classic style: the bar with its clock open, today down the left edge, and the dock with widgets" width="100%">
+
+<sub>Letters: The Mac’s own letters.</sub>
+
+</details>
+
+<details>
+<summary><b>Console</b>: A terminal: boxes, brackets and levels made of small blocks.</summary>
+<br>
+
+<img src="docs/images/style-console.jpg" alt="A desktop in the Console style: the bar with its clock open, today down the left edge, and the dock with widgets" width="100%">
+
+<sub>Letters: Fixed-width.</sub>
+
+</details>
+
+<details>
+<summary><b>Instrument</b>: A measuring device: scales, needles and a ruler of the day along the bar.</summary>
+<br>
+
+<img src="docs/images/style-instrument.jpg" alt="A desktop in the Instrument style: the bar with its clock open, today down the left edge, and the dock with widgets" width="100%">
+
+<sub>Letters: Condensed.</sub>
+
+</details>
+
+<details>
+<summary><b>Matrix</b>: Figures, levels and graphs made of dots.</summary>
+<br>
+
+<img src="docs/images/style-matrix.jpg" alt="A desktop in the Matrix style: the bar with its clock open, today down the left edge, and the dock with widgets" width="100%">
+
+<sub>Letters: Fixed-width, with dots.</sub>
+
+</details>
+
+<details>
+<summary><b>Blocks</b>: Large fields of flat colour, edge to edge.</summary>
+<br>
+
+<img src="docs/images/style-blocks.jpg" alt="A desktop in the Blocks style: the bar with its clock open, today down the left edge, and the dock with widgets" width="100%">
+
+<sub>Letters: Heavy and narrow.</sub>
+
+</details>
+
+<details>
+<summary><b>Sticker</b>: Thick outlines, hard shadows and names on tabs.</summary>
+<br>
+
+<img src="docs/images/style-sticker.jpg" alt="A desktop in the Sticker style: the bar with its clock open, today down the left edge, and the dock with widgets" width="100%">
+
+<sub>Letters: Wide and heavy.</sub>
+
+</details>
+
+<details>
+<summary><b>Broadsheet</b>: A newspaper: thin rules and a lot of air.</summary>
+<br>
+
+<img src="docs/images/style-broadsheet.jpg" alt="A desktop in the Broadsheet style: the bar with its clock open, today down the left edge, and the dock with widgets" width="100%">
+
+<sub>Letters: Serif.</sub>
+
+</details>
+
+### Fifteen colour sets, and your own
+
+Every style works in every colour set. Pick two colours and Meniscus makes a set from them, with text that stays readable.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/style-liquid.jpg">
+  <img src="docs/images/colours.gif" alt="Liquid in fifteen colour sets, one after the other" width="100%">
+</picture>
+
+<details>
+<summary><b>More to choose</b>: opacity, text size, seven clock faces</summary>
+<br>
+
+- **Opacity:** from solid to nearly clear.
+- **Text size:** small, medium or large.
+- **Clock faces:** Liquid, Neon, Classic, Minimal, Orbit, Flip and Retro.
+- **Honest colours:** battery, load and heat go from green over yellow to red. Rather have your theme’s colours? One switch.
+
+</details>
+
+## Ten widgets, off until you want them
+
+Each is one tile beside the dock, or a small piece on the menu bar. Click it for its card.
+
+<img src="docs/images/widgets.jpg" alt="The cards of all ten widgets: System, Weather, Tools, Developer and agents, Photos, Notes, Reminders, Calls, Mail and Windows" width="100%">
+
+<details>
+<summary><b>What each one does</b></summary>
+<br>
+
+| Widget | On its card |
+| --- | --- |
+| **System** | CPU, memory, graphics, disk, network and heat. Its tile can show several side by side. |
+| **Weather** | Now, the next hours and the week, for a city you type. |
+| **Calls** | How long you’ve been in one, mute, and what is next with **Join**. |
+| **Mail** | What’s unread, with a preview. Archive, bin or mark as read right there. |
+| **Reminders** | What’s due today. Tick it off, or type a new one. |
+| **Notes** | One note pinned, the latest below it. |
+| **Photos** | One album, turning. |
+| **Windows** | Nine layouts for the window in front, saved sets, and a window switcher on ⌥Tab. |
+| **Tools** | Microphone, colour picker, screenshot, converter, voice memo, calming sounds and habits. |
+| **Developer and agents** | Claude Code’s questions and usage, Xcode builds, long commands, and pull requests that wait on you. |
+
+</details>
+
+## A dock that does more
+
+Turn it on and the macOS Dock steps aside. Turn it off and yours comes back exactly as it was.
+
+- **See before you switch.** Rest on an app to see its windows, and pick one.
+- **Folders that open in place.** Search and sort them without leaving the dock. Groups of apps, too.
+- **Always there, or only when you reach for it.** While it stays, windows are kept clear of it.
+- **Small notices.** Volume, headphones, Caps Lock and a low battery show just above it.
+
+## Your day, down the edge
+
+The **Timeline** is today as a ruler on the edge of your desktop, or in a slim tube under the dock. Point at an event for its card. It never covers a window.
+
+## Music, and light that moves to it
+
+**YouTube Music** lives in a small player on the desktop or a pill in the bar, with a ten-band equalizer for its sound.
+
+<img src="docs/images/player.jpg" alt="The music player and its equalizer" width="100%">
+
+The **Visualizer** puts light on your wallpaper that moves to whatever your Mac plays. It is off at first.
+
+<img src="docs/images/lights.gif" alt="The three lights: Aurora, Curtain and Tide" width="100%">
+
+## Quiet by design
+
+- **One app, no helpers.** No code from other developers is built in.
+- **Off means off.** A widget that is off reads nothing.
+- **It asks when it matters.** macOS asks for a permission only when you use the part that needs it.
+- **What is yours stays here.** Your events, mail, notes, reminders and photos never leave your Mac.
+
+<details>
+<summary><b>Which permission is for what, and what goes online</b></summary>
+<br>
+
+| Permission | What it is for |
+| --- | --- |
+| **Accessibility** | To see and move what is on the menu bar. The app needs this one. |
+| Screen Recording | Pictures of hidden icons and of windows, and the screenshot tool. |
+| Calendars | Your events under the clock, on the Timeline and in Calls. |
+| System Audio Recording | The Visualizer and the equalizer. Nothing is recorded. |
+| Microphone | Voice memos, when you start one. |
+| Reminders, Photos, Mail and Notes | Their widgets, each asked by its own card. |
+
+These go online, and only while you use them: YouTube Music, the weather ([Open-Meteo](https://open-meteo.com), for the city you typed), exchange rates (the European Central Bank’s, from [frankfurter.dev](https://frankfurter.dev)), pull requests (through GitHub’s own `gh`), and the check for updates.
+
+</details>
 
 ## Install
 
-Releases are on this repository's [Releases page](https://github.com/MarcusLai07/meniscus/releases), which is
-private: sign in to GitHub as its owner. Quit Menubar first, as only one of the two can have the bar.
+Releases are on the [Releases page](https://github.com/MarcusLai07/meniscus/releases). The repository is private, so sign in to GitHub as its owner. Quit any other menu bar manager first: only one can have the bar.
 
 - **In the browser:** download `Meniscus-<version>.zip`, unzip it, and move `Meniscus.app` to Applications. The app is
   signed but not notarized by Apple, so macOS stops the first launch: open System Settings › Privacy & Security and click
@@ -42,28 +241,22 @@ private: sign in to GitHub as its owner. Quit Menubar first, as only one of the 
   GH_TOKEN=$(gh auth token --user MarcusLai07) gh release download --repo MarcusLai07/meniscus --pattern '*.zip' --output /tmp/Meniscus.zip --clobber && ditto -x -k /tmp/Meniscus.zip /Applications
   ```
 
-It asks for Accessibility, which it needs, and waits until it's allowed. Screen Recording, Calendars and System Audio
-Recording are asked for by the parts that use them. All of them last across updates, as every release is
-signed with the same certificate. Later releases it installs itself: from 0.2.0 on it
-offers them in the right-click menu and in Settings › General ([docs/UPDATES.md](docs/UPDATES.md)).
+Meniscus asks for Accessibility and waits until it’s allowed. After that it updates itself: a new version is offered in the right-click menu and in Settings › General ([how updates work](docs/UPDATES.md)). Permissions last across updates, as every release is signed with the same certificate.
 
-## Release
+---
 
-```sh
-scripts/release.sh 0.2.0 .build/notes.md   # from main, with nothing uncommitted
-```
+## For developers
 
-It runs the tests, packs the app, tags the commit, pushes, and puts the zip on GitHub. Without a file the notes list the
-commits since the last release; with `--dry-run` it only packs and zips. The version is in `VERSION`, and the icon in
-`Icon/AppIcon.icon`, which Xcode's Icon Composer opens.
+Meniscus is written from scratch in Swift, as the successor to menubar, a fork of Thaw. Until 2026-12-17 it was called menubar-fluid, and older commits still say so.
 
-## Goals
-
-- One process and one observable state store. No helper processes.
-- Per-item hide, reveal and order, done by our own engine.
-- Fluid motion: reveal and hide animate, and widgets move out of the way of
-  what blocks them (the LeftBar problem in menubar).
-- Small: aim for roughly 15–20k lines, most of it widgets.
+| Read | For |
+| --- | --- |
+| [SPEC.md](SPEC.md) | What the app should do, decisions and open questions |
+| [docs/ENGINE.md](docs/ENGINE.md) | How the engine works, its stages, and what was tried on the real bar |
+| [docs/THEMES.md](docs/THEMES.md) | The styles and how they are built |
+| [docs/DOCK.md](docs/DOCK.md) · [docs/WIDGETS.md](docs/WIDGETS.md) | The dock and the ten widgets |
+| [Music](docs/MUSIC.md) · [Workspaces](docs/WORKSPACES.md) · [Timeline](docs/TIMELINE.md) · [Visualizer](docs/VISUALIZER.md) | The larger widgets |
+| [research/](research/) | What each experiment on macOS showed |
 
 ## Clean-room rule (read before touching the engine)
 
@@ -83,6 +276,18 @@ So in this repo:
   Thaw's copyright and licence on those files and license this repo GPL-3.0.
 
 ## Try it
+
+```sh
+swift run meniscus --plan       # read the bar once and print what would be drawn where
+swift test                      # the pure model's tests
+swift run meniscus --panels DIR # pictures of everything, made up; nothing is drawn on the screen
+scripts/app.sh                  # pack it as a signed app, .build/app/Meniscus.app
+scripts/readme-pictures.sh      # draw this page's pictures again; needs ffmpeg
+```
+
+<details>
+<summary><b>Every command</b></summary>
+<br>
 
 ```sh
 swift run meniscus --plan  # read the bar once and print what would be drawn where
@@ -163,18 +368,14 @@ running it: some move the pointer for a moment (put back afterwards) or switch f
 Security › Accessibility to see the items; without it, it says so and stops
 after the windows. Findings are in [research/](research/).
 
-## Design
+</details>
 
-- [SPEC.md](SPEC.md): what the app should do, decisions, open questions.
-- [docs/ENGINE.md](docs/ENGINE.md): the engine's architecture, mechanisms and stages.
-- [research/](research/): what each experiment showed.
+## Release
 
-## Plan
+```sh
+scripts/release.sh 0.2.0 .build/notes.md   # from main, with nothing uncommitted
+```
 
-1. Observer: a read-only tool that lists items, owners, positions and the
-   app menus' extent. Safe to run next to the current Menubar.
-2. Engine research: what hide, reveal and order can do without PRK, one
-   experiment at a time. These are the only steps that touch the live bar.
-3. Shell and widgets: a new single-process shell, then the widgets from
-   menubar that don't depend on Thaw (Encore, Desk, wallpaper, visualizer).
-4. LeftBar that follows what blocks it, using the observer's live view.
+It runs the tests, packs the app, tags the commit, pushes, and puts the zip on GitHub. Without a file the notes list the
+commits since the last release; with `--dry-run` it only packs and zips. The version is in `VERSION`, and the icon in
+`Icon/AppIcon.icon`, which Xcode's Icon Composer opens.
