@@ -322,7 +322,7 @@ enum PanelPictures {
         settings.state.login = .refused
         let release = Release(version: Version("0.3.0")!, notes: "**New**\n- A widget for the weather, with the week ahead in a panel that opens below it.\n- Icons keep their order when a display is unplugged.\n\n**Fixed**\n- The clock no longer skips a second.",
                               zip: URL(filePath: "/"), size: 1, digest: "")
-        let states: [(String, UpdateState)] = [("offered", .offered(release)), ("installing", .installing(release)), ("failed", .failed("The GitHub CLI isn’t signed in as Somebody. Sign in with: gh auth login", release))]
+        let states: [(String, UpdateState)] = [("offered", .offered(release)), ("installing", .installing(release)), ("failed", .failed("GitHub has been asked too often from this network. Try again in an hour.", release))]
         for (name, state) in states {
             draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: state, version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)),
                  usual, folder, "update-\(name)")

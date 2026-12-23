@@ -5,18 +5,17 @@ Status: **approved 2026-12-17**, with all three questions below answered. The th
 (2026-12-20), the second and third together in 0.6.0 (2026-12-20). The spec has it as [§2c](../SPEC.md).
 
 **What and why.** Meniscus draws a dock of its own at the bottom of every display and hides the macOS Dock while it runs. You
-run two dock apps today, Ganella and CoolDock, and want only the parts of each you like, in one app. It works when you can
+run two dock apps today, and want only the parts of each you like, in one app. It works when you can
 quit both for a week, with the real Dock hidden, and miss nothing you chose for the dock itself.
 
-**What you chose.** From the [pick-list](https://claude.ai/artifact/5nmVs16eA2xaA1fpsY9Qoj) and the
-[looks](https://claude.ai/artifact/FwQw5igAHHtLLj8icQxX4A):
+**What you chose.** From the pick-list and the looks:
 
 - **Float**: one rounded capsule, lifted off the bottom edge, the same on every display.
 - **Always shown**, with windows kept clear of it. Hidden until the pointer reaches the bottom edge is the other way.
 - Pinned apps, then running apps that aren't pinned, then folders and the Trash.
 - No magnification. The icon under the pointer lifts.
 - Window previews when the pointer rests on an icon. Clicking the app in front hides it.
-- Folders that do everything CoolDock's do. All six notices above the dock.
+- Folders that do everything the other dock app's do. All six notices above the dock.
 - Three settings: size, which way it hides, and the hotkey that hides and shows it.
 
 **How.** A dock controller of its own beside the bar's, in the same process. Its rules live in the model code, where they are
@@ -74,7 +73,7 @@ run them only while the Mac is idle.
 
 - [x] **Three** (my pick). First the capsule, tiles, hiding, the menu, the Trash and the real Dock hidden. Then windows kept
       clear, previews and badges, which rest on the experiments. Then folders and notices. Faults on the real screen show
-      earlier, and you'd still need CoolDock for folders until the third.
+      earlier, and you'd still need another app for folders until the third.
 - [ ] One, when all of it is ready. Nothing half there, and a long wait.
 - [ ] Other:
 
@@ -87,7 +86,7 @@ Remarks:
 
 **Goals**
 
-- You can quit Ganella and CoolDock and keep the macOS Dock hidden.
+- You can quit both dock apps and keep the macOS Dock hidden.
 - Everything you ticked for the dock itself: A1 to A4, A6 to A8, B1 to B6, C1, C2, C4, D1 and the hotkey from F2.
 - It looks like Meniscus in every theme, built from the themes' shared parts.
 - It costs little at rest: nothing redraws while nothing changes.
@@ -96,7 +95,7 @@ Remarks:
 
 1. Bar widgets that can live in the dock: music, Workspaces beside it, the Timeline beneath it. It needs a saved place for
    every widget, which the bar doesn't have today.
-2. New widgets: E3 and E5 to E11, and CoolDock's app switcher from B7.
+2. New widgets: E3 and E5 to E11, and an app switcher from B7.
 3. Profiles, the AI assistant and hiding from screen sharing: F1, F3, F4. The first two go against the spec's "few settings,
    one process", so the spec is decided there.
 
@@ -105,7 +104,7 @@ Also out: the left, right and top edges; magnification; a dock beside the real o
 **What would make it a failure**
 
 - The Mac left with no dock at all: ours gone and the real one still hidden.
-- Your real Dock's settings not put back exactly as they were. CoolDock reset yours to the defaults on 2026-12-17.
+- Your real Dock's settings not put back exactly as they were. It happened once with another dock app.
 - A window that jumps while you are dragging it, or that we move and can't put back.
 - A dock that redraws all the time, or lights the recording dot when you didn't point at anything.
 - A click on the dock that goes to the window behind it, or the other way round.
@@ -116,7 +115,7 @@ Also out: the left, right and top edges; magnification; a dock beside the real o
 <summary><b>Constraints from macOS and from the app as it is</b></summary>
 
 - **The real Dock can't be quit.** It also draws Mission Control and the copies of windows that slide between desktops. It can
-  only be hidden. Ganella does that on this Mac with auto-hide and a delay of 1000 seconds.
+  only be hidden. Another dock app does that with auto-hide and a delay of 1000 seconds.
 - **No app can shrink the screen for others.** With the real Dock hidden, macOS tells every app the screen reaches the bottom
   edge. "Kept clear" therefore means moving other apps' windows through Accessibility. Meniscus has never moved another
   app's window; today it only reads.
@@ -161,7 +160,7 @@ Codes are the rows of the pick-list. G and C say whose version you ticked. "My c
   scroll (C).
 - While the dock is on, the macOS Dock is hidden. Its settings are saved before the first change and put back exactly when
   the dock is turned off, when Meniscus quits, and at the next launch after a crash. If our dock can't be drawn on a display,
-  the real one is brought back. (My call, from what CoolDock got wrong.)
+  the real one is brought back. (My call.)
 - **A Dock hidden already.** If the real Dock is already hidden by a long delay when the switch is turned on, another dock
   app hid it, and may have quit and left it so. Meniscus uses it as it is: it writes nothing, keeps nothing and puts
   nothing back, so it never fights that app. It never saves a hidden Dock as "how it was": a Dock you can use comes
@@ -174,11 +173,11 @@ Codes are the rows of the pick-list. G and C say whose version you ticked. "My c
 - **Hidden until the edge**: it slides up when the pointer reaches the bottom edge and away when the pointer leaves. Windows
   are left alone.
 - It always hides while a full-screen app is in front, and comes up at the edge. (C's default, without a setting.)
-- The hotkey puts the dock away and brings it back, and starts as ⌃⌥⌘D, CoolDock's. It can be changed. Put away from
+- The hotkey puts the dock away and brings it back, and starts as ⌃⌥⌘D. It can be changed. Put away from
   "always shown", the dock is gone until the hotkey is pressed again: the edge doesn't call it up, and windows get their
   room back. In "hidden until the edge", the hotkey shows it until the next click elsewhere. After a relaunch it is back as
   the setting says. (My call.)
-- How long it waits and how tall the edge strip is are tuned once, with no settings. CoolDock's "fade when a window
+- How long it waits and how tall the edge strip is are tuned once, with no settings. A "fade when a window
   overlaps" falls away, because windows are either kept clear or the dock is hidden.
 
 **Windows kept clear (A7, C)**
@@ -202,9 +201,9 @@ Codes are the rows of the pick-list. G and C say whose version you ticked. "My c
 
 - Order: pinned apps, then running apps that aren't pinned, then folders and files, then the Trash.
 - A running app has a glowing dot under it, and the app in front a short line, both in the theme's accent, as you have them
-  in CoolDock.
+  in another dock app.
 - Drag a tile to reorder it; drag an app onto the dock to pin it, off the dock to unpin. No spacers (C). Dragging is always
-  on, without CoolDock's switch. (My call.)
+  on, without a switch. (My call.)
 - A click opens or brings forward. A click on the app in front hides it.
 - The icon under the pointer lifts a little, and its name shows above it.
 
@@ -216,7 +215,7 @@ when one of them has a badge that isn't a number. (My call.)
 
 - When the pointer rests on a running app's tile, its windows appear above it as pictures, those on other desktops and
   hidden ones too, each with its name. A click goes to that window.
-- Each picture has buttons for halves, corners and full size, which place the window. This is CoolDock's window manager
+- Each picture has buttons for halves, corners and full size, which place the window. This is a small window manager
   from B7. There are nine: four halves, four corners and full size, all below the bar and, while the dock is always shown, above
   it. They place the window on the display it is on. (My call.)
 - Nothing is pictured while the pointer only passes over the dock: the windows show after 0.45 s on a tile, and from then on
@@ -232,10 +231,10 @@ when one of them has a badge that isn't a number. (My call.)
 - New Window, on this desktop, and Open Recent, both taken from the app's own menus, which Meniscus already reads.
 - The items an app adds to its own Dock menu are left out: they can only be read by opening the real menu on screen
   (research/022 B).
-- Keep in Dock or Remove, Show in Finder, Change Icon. CoolDock's Open at Login is left out: turning it on for another app
+- Keep in Dock or Remove, Show in Finder, Change Icon. Open at Login is left out: turning it on for another app
   needs one more permission. (My call.)
 - Hide, Quit, and Force Quit with Option held.
-- CoolDock's New Message and its browser-profile windows are made for particular apps and are left for later. (My call.)
+- New Message and browser-profile windows are made for particular apps and are left for later. (My call.)
 
 **Folders (C1, C2)**
 
@@ -313,7 +312,7 @@ erDiagram
 ```
 
 The Trash and the running apps aren't stored: the Trash is always last, and running apps come from macOS. Nothing of
-Ganella's or CoolDock's settings is read by the app. The first list is copied from the macOS Dock.
+another dock app's settings is read by the app. The first list is copied from the macOS Dock.
 
 </details>
 
@@ -345,7 +344,7 @@ The stored list changes a format that doesn't exist yet, so there's no old forma
 ## Widgets at the dock
 
 Status: **released 2026-12-21 as 0.7.0**. Shaped the same day on a canvas of three looks
-([Widgets around the dock](https://claude.ai/artifact/QfHQkrYr1axAqAibz8P42x)); you picked **A · Apart**, to keep the menu bar
+(Widgets around the dock); you picked **A · Apart**, to keep the menu bar
 from filling up and to have more to arrange at the dock, and asked to build it before writing more, as using it may say
 otherwise.
 

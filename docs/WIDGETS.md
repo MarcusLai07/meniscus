@@ -1,6 +1,6 @@
 # Widgets
 
-Status: **built, 2026-12-22, in 0.8.0**. Drawn on [New widgets for Meniscus](https://claude.ai/artifact/7soSoMo3ddosksddGPvT2t), where
+Status: **built, 2026-12-22, in 0.8.0**. Drawn on New widgets for Meniscus, where
 you liked all of the designs and took out smart home, the pet and business. The rest goes by the picks written there, look A for
 every tile, unless you say otherwise.
 
@@ -78,5 +78,5 @@ and no card open the app used 1.9% of one core, against 1.4% for 0.7.0. Not trie
 **Try one without the bar.** `meniscus --check weather` starts nothing on the bar, asks for no permission and prints counts;
 `meniscus --panels DIR --only weather` draws its pictures.
 
-**Left out, and why.** Codex and Linear aren't on this Mac. The ChatGPT app shares nothing that was found. Wallpaper and GIF: macOS
+**Left out, and why.** Codex and Linear, as they couldn't be tried. The ChatGPT app shares nothing that was found. Wallpaper and GIF: macOS
 changes wallpapers itself, and a GIF is one more thing that moves.

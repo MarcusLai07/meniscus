@@ -1,7 +1,7 @@
 # Updates
 
-Meniscus offers its own releases and installs one at a click. The owner chose this on 2026-12-17, over a public page for the
-builds and over installing without asking.
+Meniscus offers its own releases and installs one at a click. The owner chose this on 2026-12-17, over installing
+without asking.
 
 ## What the person sees
 
@@ -14,10 +14,9 @@ tries again an hour later.
 
 ## How it gets a release
 
-The repository is private, so GitHub has to know who asks. The app asks the GitHub CLI for the owner's sign-in
-(`gh auth token --user MarcusLai07`), at each look and each download. It isn't kept, written down or printed, and goes only to
-`api.github.com`: GitHub answers a download with another address, and the sign-in is taken off before that one is asked. An app
-doesn't get the shell's `PATH`, so `gh` is looked for in the few places it is installed to.
+The app asks `api.github.com` for the latest release of `MarcusLai07/meniscus`, without a sign-in and without saying who asks. GitHub
+answers an address 60 times an hour without one, which a look a day is far from. Up to 0.9.1 the repository was private, and the app
+used the owner's sign-in from the GitHub CLI.
 
 The latest release counts if it isn't a draft or a pre-release, its version is higher, and it holds `Meniscus-<version>.zip` with
 GitHub's checksum. Anything else counts as a look that failed. A look or a download gives up after ten minutes.

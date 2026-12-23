@@ -1,6 +1,6 @@
 #!/bin/sh
-# Publishes a release: packs the app, zips it, tags the commit and puts the zip on GitHub, in this
-# app's own private repository.
+# Publishes a release: packs the app, zips it, tags the commit and puts the zip on GitHub, where
+# everyone can get it.
 #
 #   scripts/release.sh 0.2.0                # the notes list the commits since the last release
 #   scripts/release.sh 0.2.0 .build/notes.md   # these notes instead, from a place git ignores

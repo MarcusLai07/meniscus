@@ -6,12 +6,12 @@ are made; don't let it drift from the code.
 
 ## 1. Purpose
 
-A menu bar app for one person's Mac, rebuilt from zero with its own engine, and
+A menu bar app, made for one person's Mac and open to others, rebuilt from zero with its own engine, and
 since 2026-12-17 a dock as well (§2c). It
 should feel minimal and fluid: few settings, nothing that flickers or jumps, and
 motion that follows what the user does.
 
-Not goals: public distribution, other users, Thaw compatibility, or keeping
+Not goals: Thaw compatibility, or keeping
 Menubar's settings and saved layouts.
 
 ## 2. Decided
@@ -19,8 +19,8 @@ Menubar's settings and saved layouts.
 - A new repo with its own engine. No PlatformRuntimeKit (see README clean-room rule).
 - Per-item hiding is wanted. Note that macOS hides by owning app, so "per item"
   means the best the engine can do; the engine research (§5) says how close it gets.
-- **Called Meniscus** since 2026-12-17, and released from then on, to the owner alone: the repository
-  and its builds are private. Test copies run on the live bar by the rules in [AGENTS.md](AGENTS.md).
+- **Called Meniscus** since 2026-12-17, and public since 0.9.2: anyone may read the code, send
+  a pull request and install the builds. Only the owner pushes ([CONTRIBUTING.md](CONTRIBUTING.md)). Test copies run on the live bar by the rules in [AGENTS.md](AGENTS.md).
 - The functionality is being reworked, not ported one for one.
 - **The bar manager comes first.** The engine (hide, order, reveal) is the
   product; widgets sit on top of it.
@@ -30,7 +30,7 @@ Menubar's settings and saved layouts.
   Aurora, Service Status, Connection, Timeline, Workspaces, Mic & Camera and the
   live wallpaper. They arrive after the engine, one at a time.
 - **Widgets are designed fresh** (2026-12-15): new code and new looks, with Menubar's as a
-  reference only. No code is copied, so this repo's licence stays open. **YouTube Music is
+  reference only. No code is copied. The licence is GPL-3.0, chosen freely. **YouTube Music is
   first** ([docs/MUSIC.md](docs/MUSIC.md)).
 
 ## 2b. New: a bar of our own (from the StableBar reference)
@@ -97,7 +97,7 @@ Decided (2026-12-13):
   all the real titles. Where a cover has nothing on it, it looks like the bar (research 016, 020).
 - **Open at login** (2026-12-17) is a switch in Settings › General, off until the person turns it on. Only the packed app has it.
 - **Updates** (2026-12-17): it offers its own releases, in the right-click menu and Settings › General, and installs one at a click
-  ([docs/UPDATES.md](docs/UPDATES.md)). It reaches the private repository with the GitHub CLI's sign-in.
+  ([docs/UPDATES.md](docs/UPDATES.md)). It asks GitHub without a sign-in.
 
 ## 2c. New: a dock of our own
 
@@ -105,7 +105,7 @@ Approved 2026-12-17 ([docs/DOCK.md](docs/DOCK.md), [research/022](research/022-a
 [research/023](research/023-a-dock-on-the-screen.md)). The first of its three releases is built (2026-12-19): the capsule, tiles,
 hiding, the right-click menu, the Trash, the real Dock hidden, and Settings › Dock. The second and third came
 together in 0.6.0 (2026-12-20): windows kept clear, previews and badges; folders, files and notices.
-Ganella and CoolDock are the references, as StableBar is for the bar: what they do, never their code.
+Other dock apps are the references, as StableBar is for the bar: what they do, never their code.
 
 - **Meniscus draws a dock and hides the macOS Dock while its own is on.** One capsule, lifted off the bottom
   edge, the same on every display. Bottom edge only.

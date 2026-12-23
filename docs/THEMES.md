@@ -6,7 +6,7 @@ and Tide. `MENISCUS_LOOK` tries it without saving anything ([README](../README.m
 
 **What and why.** The whole app gets a cooler look. **Liquid** becomes the main design. **Instrument** and **Blocks** become
 themes beside it, and the five styles of today stay. The draft has them all:
-[Meniscus, a cooler look](https://claude.ai/artifact/1pyjrnJGhkxxN7A9PAnZQQ).
+Meniscus, a cooler look.
 
 **How, as you chose: shared parts.** Each theme brings its own pieces, panels, buttons, sliders and gauges, and every screen is
 built from those. A theme replaces a whole screen only where it really differs, like Instrument's day ruler. It takes more
@@ -410,7 +410,7 @@ in the theme's own colours, as before. `Look.levels` says so, `BarModel/Levels.s
 
 ## Six more styles, and one Classic (2026-12-23)
 
-**Go.** Drawn on [Meniscus, new styles](https://claude.ai/artifact/EC5xPR73q9dbE46Ac47hh9). You chose all six, built in turn, and that
+**Go.** Drawn on Meniscus, new styles. You chose all six, built in turn, and that
 Islands, Neon, Solid, Outline and Flat become one style, **Classic**, without a choice of edge. That replaces what is said above of the
 five keeping what they draw, and Instrument and Blocks are built as drawn there, not as in the first draft.
 

@@ -53,6 +53,7 @@ func windows(ownedBy name: String) -> [String] {
     }
 }
 
+try? FileManager.default.createDirectory(atPath: NSTemporaryDirectory() + "meniscus-shots", withIntermediateDirectories: true)
 let mode = CommandLine.arguments.dropFirst().first ?? ""
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
@@ -110,7 +111,7 @@ case "capture":
     log("cover shown over item \(frame)")
     func save(_ image: CGImage, _ name: String) {
         let rep = NSBitmapImageRep(cgImage: image)
-        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/private/tmp/claude-501/s/807388386991/scratchpad/shots/\(name).png"))
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: NSTemporaryDirectory() + "meniscus-shots/\(name).png"))
         log("saved \(name): \(image.width)x\(image.height)")
     }
     after(0.6) {
@@ -277,7 +278,7 @@ case "fsdetect":
     func fsShot(_ name: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        p.arguments = ["-x", "-R1800,0,760,60", "/private/tmp/claude-501/s/807388386991/scratchpad/shots/\(name).png"]
+        p.arguments = ["-x", "-R1800,0,760,60", NSTemporaryDirectory() + "meniscus-shots/\(name).png"]
         try? p.run(); p.waitUntilExit()
     }
     signals("before")
@@ -324,7 +325,7 @@ case "fullscreen":
     func shot(_ name: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        p.arguments = ["-x", "-R\(Int(screen.frame.minX)),\(Int(topY)),1470,60", "/private/tmp/claude-501/s/807388386991/scratchpad/shots/\(name).png"]
+        p.arguments = ["-x", "-R\(Int(screen.frame.minX)),\(Int(topY)),1470,60", NSTemporaryDirectory() + "meniscus-shots/\(name).png"]
         try? p.run(); p.waitUntilExit()
     }
     report("before")

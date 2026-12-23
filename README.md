@@ -7,7 +7,7 @@
 Meniscus redraws the top and the foot of your Mac as one design:<br>
 a tidy menu bar, a dock that knows more, and ten small widgets that stay quiet until you need them.
 
-**macOS 15 or later** · [Latest release](https://github.com/MarcusLai07/meniscus/releases/latest) · [Install](#install) · [Styles](#eight-styles) · [Widgets](#ten-widgets-off-until-you-want-them) · [For developers](#for-developers)
+**macOS 15 or later** · [Latest release](https://github.com/MarcusLai07/meniscus/releases/latest) · [Install](#install) · [Styles](#eight-styles) · [Widgets](#ten-widgets-off-until-you-want-them) · [Contribute](#contribute)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/style-liquid.jpg">
@@ -224,24 +224,29 @@ The **Visualizer** puts light on your wallpaper that moves to whatever your Mac 
 | Microphone | Voice memos, when you start one. |
 | Reminders, Photos, Mail and Notes | Their widgets, each asked by its own card. |
 
+**Signing in to YouTube Music** happens on Google’s own page. If Ardia is your default browser, you can choose to copy your YouTube sign-in from it instead: macOS asks you first, only YouTube’s cookies are read, and they stay on your Mac. [How that works](docs/MUSIC.md).
+
 These go online, and only while you use them: YouTube Music, the weather ([Open-Meteo](https://open-meteo.com), for the city you typed), exchange rates (the European Central Bank’s, from [frankfurter.dev](https://frankfurter.dev)), pull requests (through GitHub’s own `gh`), and the check for updates.
 
 </details>
 
 ## Install
 
-Releases are on the [Releases page](https://github.com/MarcusLai07/meniscus/releases). The repository is private, so sign in to GitHub as its owner. Quit any other menu bar manager first: only one can have the bar.
-
-- **In the browser:** download `Meniscus-<version>.zip`, unzip it, and move `Meniscus.app` to Applications. The app is
-  signed but not notarized by Apple, so macOS stops the first launch: open System Settings › Privacy & Security and click
-  Open Anyway.
-- **In a terminal**, where macOS doesn't stop it:
-
-  ```sh
-  GH_TOKEN=$(gh auth token --user MarcusLai07) gh release download --repo MarcusLai07/meniscus --pattern '*.zip' --output /tmp/Meniscus.zip --clobber && ditto -x -k /tmp/Meniscus.zip /Applications
-  ```
+1. Quit any other menu bar manager. Only one can have the bar.
+2. Download `Meniscus-<version>.zip` from the [latest release](https://github.com/MarcusLai07/meniscus/releases/latest), unzip it, and move `Meniscus.app` to Applications.
+3. Open it. Apple hasn’t checked the app (it isn’t notarized), so macOS stops it the first time. Go to System Settings › Privacy & Security and click **Open Anyway**.
 
 Meniscus asks for Accessibility and waits until it’s allowed. After that it updates itself: a new version is offered in the right-click menu and in Settings › General ([how updates work](docs/UPDATES.md)). Permissions last across updates, as every release is signed with the same certificate.
+
+## Contribute
+
+Found a fault, or have an idea? [Open an issue](https://github.com/MarcusLai07/meniscus/issues). To change something yourself, fork the repository and send a pull request: [CONTRIBUTING.md](CONTRIBUTING.md) says how.
+
+If Meniscus is of use to you, you can [sponsor it](https://github.com/sponsors/MarcusLai07).
+
+The colour sets take their colours from schemes by others, with thanks: Nord, Dracula, Catppuccin, Tokyo Night, Gruvbox, Rosé Pine, Everforest and Synthwave ’84. Weather data is by [Open-Meteo](https://open-meteo.com), under CC BY 4.0.
+
+Meniscus is free software under the [GPL-3.0](LICENSE): you may use, change and share it, and what you share of it stays under the same licence.
 
 ---
 

@@ -42,7 +42,8 @@ func after(_ seconds: Double, _ body: @escaping () -> Void) {
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: body)
 }
 func ms(_ since: Date) -> Int { Int(Date().timeIntervalSince(since) * 1000) }
-let shots = "/private/tmp/claude-501/s/807388386991/scratchpad/shots"
+let shots = NSTemporaryDirectory() + "meniscus-shots"
+try? FileManager.default.createDirectory(atPath: shots, withIntermediateDirectories: true)
 
 // Coordinates: Accessibility and the window list are top-left based on the primary
 // display; AppKit is bottom-left based.
