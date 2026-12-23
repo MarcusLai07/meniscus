@@ -131,7 +131,7 @@ struct Segments: View {
     ]
 
     var body: some View {
-        let widths = text.map { $0.isNumber ? Self.digit.width : Self.colon }
+        let widths: [CGFloat] = text.map { $0.isNumber ? Self.digit.width : Self.colon }
         Canvas { context, _ in
             context.scaleBy(x: scale, y: scale)
             var lit = context
@@ -143,8 +143,9 @@ struct Segments: View {
                         (on.contains(bar) ? lit : context).stroke(Self.path(bar, at: x), with: .color(on.contains(bar) ? color : unlit), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                     }
                 } else {
-                    for y in [0.33, 0.67] {
-                        lit.fill(Path(ellipseIn: CGRect(x: x + width / 2 - 2, y: 2 + Self.digit.height * y - 2, width: 4, height: 4)), with: .color(color))
+                    for part: CGFloat in [0.33, 0.67] {
+                        let left: CGFloat = x + width / 2 - 2, top: CGFloat = 2 + Self.digit.height * part - 2
+                        lit.fill(Path(ellipseIn: CGRect(x: left, y: top, width: 4, height: 4)), with: .color(color))
                     }
                 }
                 x += width + Self.gap

@@ -45,9 +45,10 @@ enum PanelPictures {
         func sample(_ percent: Int, charging: Bool = false, plugged: Bool = false) -> BatterySample {
             BatterySample(time: now, percent: percent, watts: 9.4, charging: charging, pluggedIn: charging || plugged, minutesLeft: 214)
         }
-        let history = (0 ..< 360).map { minute in
-            BatterySample(time: now.addingTimeInterval(Double(minute - 360) * 60), percent: 100 - minute / 8, watts: 8 + 5 * sin(Double(minute) / 23) + Double(minute % 7) / 3,
-                          charging: false, pluggedIn: false, temperature: 33 + sin(Double(minute) / 40))
+        let history: [BatterySample] = (0 ..< 360).map { minute in
+            let at = Double(minute), watts: Double = 8 + 5 * sin(at / 23) + Double(minute % 7) / 3, temperature: Double = 33 + sin(at / 40)
+            return BatterySample(time: now.addingTimeInterval((at - 360) * 60), percent: 100 - minute / 8, watts: watts,
+                                 charging: false, pluggedIn: false, temperature: temperature)
         }
         for theme in Theme.all {
             for (name, access) in [("events", CalendarReader.Access.allowed), ("ask", .unasked)] where name == "events" || theme.id == "classic" {

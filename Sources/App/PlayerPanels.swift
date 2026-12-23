@@ -310,7 +310,7 @@ private struct BandBar: View {
         VStack(spacing: 4) {
             Text(gain == 0 ? "0" : String(format: "%+.0f", gain)).font(theme.font(10, digits: true)).foregroundStyle(Color(theme.secondaryText))
             GeometryReader { proxy in
-                let height = proxy.size.height, middle = height / 2, y = middle - gain / Equalizer.limit * (height / 2 - 6)
+                let height = proxy.size.height, middle = height / 2, y: CGFloat = middle - CGFloat(gain / Equalizer.limit) * (middle - 6)
                 ZStack(alignment: .top) {
                     Capsule().fill(Color(theme.text).opacity(0.18)).frame(width: 4)
                     Capsule().fill(Color(theme.accent)).frame(width: 4, height: abs(y - middle)).offset(y: min(y, middle))
