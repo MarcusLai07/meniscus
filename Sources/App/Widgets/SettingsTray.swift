@@ -1,81 +1,117 @@
-// Settings › Widgets, "More widgets" (docs/WIDGETS.md): where each widget of the tray shows, and a page of its own for each.
+// Settings › Widgets (docs/WIDGETS.md): every widget in a line of the same kind, and a page of its own for each.
 
 import BarModel
 import SwiftUI
 
-struct TraySettings: View {
-    @ObservedObject var center: WidgetCenter
-    /// Whose own page is open.
-    @Binding var chosen: WidgetKind?
+/// What it is, whether it is on, and where it shows. A click on it opens its own page.
+struct WidgetLine<Value: Hashable>: View {
+    var entry: WidgetEntry
+    @Binding var selection: Value
+    var options: [(Value, String)]
+    var isOn: Bool
+    /// Said in place of its line, when it can't do what it is there for or isn't where it was put.
+    var trouble: String?
     var theme: Theme
+    var open: () -> Void
 
     var body: some View {
         switch theme.kit {
         case .standard:
-            SettingsGroup(title: "More widgets", note: note, theme: theme) {
-                ForEach(center.order) { kind in
-                    LabeledContent(kind.title) {
-                        HStack(spacing: 8) {
-                            Picker("Show \(kind.title)", selection: place(kind)) { ForEach(Self.places, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().fixedSize()
-                            Button { chosen = kind } label: { Image(systemName: "ellipsis.circle") }.buttonStyle(.borderless).help("\(kind.title) options").accessibilityLabel("\(kind.title) options")
-                        }
-                    }
+            LabeledContent {
+                HStack(spacing: 8) {
+                    Picker("Show \(entry.title)", selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().fixedSize()
+                    chevron
                 }
-                side
-            }
+            } label: { name(.system(size: 13), .caption) }
         case .liquid, .cut:
-            VStack(alignment: .leading, spacing: 10) {
-                SettingsTitle(text: "More widgets", theme: theme).padding(.horizontal, 6).padding(.top, 6)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(center.order) { kind in cell(kind) }
-                }
-                SettingsNote(text: note, theme: theme).padding(.horizontal, 6)
-                VStack { side }.padding(.horizontal, 18).padding(.vertical, 13).background(SettingsCard(theme: theme))
+            HStack(spacing: 8) {
+                name(theme.font(14.5, .bold), theme.font(12, .medium))
+                LiquidMenu(label: "Show \(entry.title)", selection: $selection, options: options, width: 148, isQuiet: !isOn, theme: theme)
+                chevron
             }
         }
     }
 
-    static let places: [(WidgetPlace, String)] = [(.off, "Off"), (.bar, "Menu bar"), (.dock, "Dock")]
-    private var note: String {
-        "Click a tile for its card. One that is off reads nothing." + (center.isDockOn ? "" : " Until the dock is on, those at the dock are on the bar.")
-    }
-    private func place(_ kind: WidgetKind) -> Binding<WidgetPlace> { Binding(get: { center.place(of: kind) }, set: { center.put(kind, $0) }) }
-
-    private var side: some View {
-        SettingsChoice(label: "Side of the dock", selection: Binding(get: { center.side }, set: { center.set(side: $0) }), options: [(.left, "Left"), (.right, "Right")], kind: .few, theme: theme)
-    }
-
-    private func cell(_ kind: WidgetKind) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button { chosen = kind } label: {
-                HStack(spacing: 11) {
-                    TrayPicture(widget: center.widget(kind), theme: theme)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(kind.title).font(theme.font(14.5, .bold)).minimumScaleFactor(0.8)
-                        Text(kind.line).font(theme.font(12, .medium)).foregroundStyle(Color(theme.quiet)).minimumScaleFactor(0.8)
+    private func name(_ large: Font, _ small: Font) -> some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                icon
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.title).font(large).foregroundStyle(theme.kit == .standard ? AnyShapeStyle(.primary) : AnyShapeStyle(Color(theme.text)))
+                    HStack(spacing: 4) {
+                        if trouble != nil { Image(systemName: "exclamationmark.triangle").font(.system(size: 10, weight: .bold)).foregroundStyle(theme.kit == .standard ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(theme.mark))) }
+                        Text(trouble ?? entry.line)
                     }
-                    .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(theme.quiet))
+                    .font(small).foregroundStyle(theme.kit == .standard ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(trouble == nil ? theme.quiet : theme.text)))
                 }
-                .contentShape(Rectangle())
+                .lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain).accessibilityLabel("\(kind.title) settings").accessibilityHint(kind.line)
-            DockChoice(label: "Show \(kind.title)", selection: place(kind), options: Self.places, theme: theme)
+            .contentShape(Rectangle())
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(SettingsCard(theme: theme).opacity(center.place(of: kind) == .off ? 0.6 : 1))
+        .buttonStyle(.plain).accessibilityLabel("\(entry.title) settings").accessibilityValue(trouble ?? "").accessibilityHint(entry.line)
+    }
+
+    /// Lit while the widget is on.
+    private var icon: some View {
+        Image(systemName: entry.symbol).font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 34)
+            .foregroundStyle(isOn ? AnyShapeStyle(Color(theme.kit == .standard ? theme.accent.ink : theme.onLiquid)) : theme.kit == .standard ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(theme.quiet)))
+            .background {
+                if let cut = theme.cut { Ground(theme: theme, shape: Tablet(radius: cut.control.map { min($0, 9) }), fill: isOn ? theme.liquid[0] : theme.soft) }
+                else if !isOn { theme.block(9).fill(theme.kit == .standard ? Color.primary.opacity(0.08) : Color(theme.text).opacity(0.08)) }
+                else if theme.kit == .standard { theme.block(9).fill(Color(theme.accent)) } else { theme.block(9).fill(theme.dip) }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private var chevron: some View {
+        // Only for the pointer: the name is the button for the keyboard and VoiceOver.
+        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.kit == .standard ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(theme.quiet)))
+            .frame(width: 18, height: 32).contentShape(Rectangle()).onTapGesture(perform: open)
+            .help("\(entry.title) settings").accessibilityHidden(true)
     }
 }
 
-/// A widget's quiet tile, as it is at the dock.
-private struct TrayPicture: View {
-    @ObservedObject var widget: Widget
+/// The line of one of the tray's.
+struct TrayLine: View {
+    @ObservedObject var center: WidgetCenter
+    var kind: WidgetKind
+    var theme: Theme
+    var open: () -> Void
+
+    var body: some View {
+        WidgetLine(entry: .tray(kind), selection: Binding(get: { center.place(of: kind) }, set: { center.put(kind, $0) }), options: Self.places, isOn: center.place(of: kind) != .off,
+                   trouble: center.place(of: kind) == .dock && !center.isDockOn ? Self.waits : nil, theme: theme, open: open)
+    }
+
+    static let waits = "Dock is off: on the bar"
+    static let places: [(WidgetPlace, String)] = [(.off, "Off"), (.bar, "Menu bar"), (.dock, "Dock")]
+}
+
+/// Where the tray's tiles are, for all of them.
+struct TraySide: View {
+    @ObservedObject var center: WidgetCenter
     var theme: Theme
 
     var body: some View {
-        let look = TileLook(theme: theme, side: 42), shape = RoundedRectangle(cornerRadius: 10.5, style: .continuous)
-        widget.tile(look).frame(width: look.side, height: look.side).background(shape.fill(Color(theme.text).opacity(0.07))).clipShape(shape).accessibilityHidden(true)
+        SettingsGroup(title: "At the dock", note: "For the tiles of Your day and Your Mac." + (center.isDockOn ? "" : " Until the dock is on, they are on the menu bar."), theme: theme) {
+            SettingsChoice(label: "Side of the dock", selection: Binding(get: { center.side }, set: { center.set(side: $0) }), options: [(.left, "Left"), (.right, "Right")], kind: .few, theme: theme)
+        }
+    }
+}
+
+/// The way back from a widget's own page, and whose it is.
+struct WidgetPageTitle: View {
+    var entry: WidgetEntry
+    var theme: Theme
+    var back: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SettingsButton(title: "‹ Widgets", theme: theme, action: back)
+            SettingsTitle(text: entry.title, theme: theme).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
     }
 }
 
@@ -89,13 +125,9 @@ struct WidgetPage: View {
     var body: some View {
         let kind = widget.kind
         SettingsPageBody(theme: theme) {
-            HStack(spacing: 12) {
-                SettingsButton(title: "‹ Widgets", theme: theme, action: back)
-                SettingsTitle(text: kind.title, theme: theme)
-                Spacer(minLength: 0)
-            }
+            WidgetPageTitle(entry: .tray(kind), theme: theme, back: back)
             SettingsGroup(title: "Where", note: widget.note.isEmpty ? nil : widget.note, theme: theme) {
-                SettingsChoice(label: "Show \(kind.title)", selection: Binding(get: { center.place(of: kind) }, set: { center.put(kind, $0) }), options: TraySettings.places, kind: .card, theme: theme)
+                SettingsChoice(label: "Show \(kind.title)", selection: Binding(get: { center.place(of: kind) }, set: { center.put(kind, $0) }), options: TrayLine.places, kind: .card, theme: theme)
                 if let opensUp = widget.opensUp {
                     SettingsSwitch(label: opensUp, isOn: Binding(get: { !center.quiet.contains(kind) }, set: { center.set(kind, opensUp: $0) }), theme: theme)
                 }

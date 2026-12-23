@@ -31,6 +31,12 @@ under it.
 - Without its permission, its app or the internet, a card says so in a sentence, with the button that helps.
 - What it can't know it doesn't guess: no reading, no number.
 
+**Settings › Widgets** lists every widget the same way, Music, Workspaces, the Timeline and the Visualizer too (2026-12-23): a symbol
+that never changes and is lit while the widget is on, its name, a few words, and where it shows. They are in three groups by what they
+are for: Desktop and music, Your day, and Your Mac (`WidgetEntry` in `BarModel`). A click on a name opens the widget's own page, with
+everything else there is to choose. Before, ten small cards in two columns stood over four large ones with long notes, and
+little told which were on.
+
 **What a tile shows** is chosen on the widget's own page in Settings, and the menu bar says the same. The first is the one that
 shows until you choose.
 
