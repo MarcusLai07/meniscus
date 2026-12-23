@@ -80,7 +80,7 @@ struct MusicView: View {
         }
         .foregroundStyle(Color(theme.text))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(PlayerBack(theme: theme))
+        .background(PlayerBack(theme: theme, isStrip: model.browsing))
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
             .onChanged { model.act(.drag($0.translation)) }
@@ -242,7 +242,8 @@ struct MusicPillView: View {
     }
 
     var body: some View {
-        let theme = model.theme
+        // On a field of its own, where the style has them.
+        let theme = model.theme.cut?.meter == .field ? model.theme.onField(2).solid : model.theme
         GeometryReader { proxy in
             let small = Self.widths(nil, theme)[0]
             HStack(spacing: 0) {

@@ -50,7 +50,8 @@ extension Theme {
     func dock(icon: CGFloat, height: CGFloat) -> DockMeasures {
         let radius = switch kit {
         case .liquid: height / 2
-        // The bar's corners grown with the height: Outline stays nearly square, and Islands round.
+        case .cut: cut?.control == nil ? height / 2 : min(cut?.panel ?? 0, height / 2)
+        // The bar's corners grown with the height: a square style stays square, and a round one round.
         case .standard: min(self.radius * height / 24, height / 2)
         }
         let lift = icon / 6
@@ -121,8 +122,8 @@ struct DockView: View {
                     if index != held {
                         // What a held app would go into a folder with.
                         if one.id == drag?.into {
-                            RoundedRectangle(cornerRadius: square.width * 0.26, style: .continuous).fill(Color(theme.accent).opacity(0.28))
-                                .overlay { RoundedRectangle(cornerRadius: square.width * 0.26, style: .continuous).strokeBorder(Color(theme.accent), lineWidth: 2) }
+                            theme.block(square.width * 0.26).fill(Color(theme.accent).opacity(0.28))
+                                .overlay { theme.block(square.width * 0.26).strokeBorder(Color(theme.accent), lineWidth: 2) }
                                 .frame(width: square.width * 1.12, height: square.width * 1.12)
                                 .position(x: square.midX, y: square.midY)
                         }
@@ -131,7 +132,7 @@ struct DockView: View {
                             .modifier(Bob(on: one.tile.opening, height: measures.lift))
                             .position(x: square.midX, y: square.midY - up)
                         DockMark(theme: theme, tile: one.tile, measures: measures)
-                            .position(x: square.midX, y: square.maxY + square.minY / 2)
+                            .position(x: square.midX, y: square.maxY + square.minY / 2 - (theme.cut?.shadow ?? 0))
                         if up > 0, naming {
                             DockName(theme: theme, name: one.name)
                                 .position(x: square.midX, y: square.minY - up - DockName.gap - DockName.height / 2)
@@ -259,11 +260,11 @@ private struct DockMark: View {
     var body: some View {
         let accent = Color(theme.accent)
         if tile.front {
-            Capsule().fill(accent).frame(width: measures.line.width, height: measures.line.height)
+            theme.tablet.fill(accent).frame(width: measures.line.width, height: measures.line.height)
         } else if tile.running {
             ZStack {
-                Circle().fill(accent.opacity(0.25)).frame(width: measures.glow, height: measures.glow)
-                Circle().fill(accent).frame(width: measures.dot, height: measures.dot)
+                if theme.cut == nil { theme.disc.fill(accent.opacity(0.25)).frame(width: measures.glow, height: measures.glow) }
+                theme.disc.fill(accent).frame(width: measures.dot, height: measures.dot)
             }
         }
     }
@@ -278,6 +279,7 @@ struct DockName: View {
     var body: some View {
         let (size, weight): (CGFloat, Font.Weight) = switch theme.kit {
         case .liquid: (12.5, .heavy)
+        case .cut: (12.5, .bold)
         case .standard: (12, .medium)
         }
         Text(name).font(theme.font(size, weight)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color(theme.text))

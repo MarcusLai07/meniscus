@@ -15,7 +15,7 @@ struct SettingsIconList<Sections: View>: View {
                 .listStyle(.inset)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .padding(.horizontal, 20).padding(.top, 8)
-        case .liquid:
+        case .liquid, .cut:
             List { sections }
                 .listStyle(.plain).scrollContentBackground(.hidden)
                 .environment(\.defaultMinListRowHeight, 20)
@@ -35,7 +35,7 @@ struct SettingsIconKind<Rows: View>: View {
     var body: some View {
         switch theme.kit {
         case .standard: Section { rows } header: { Text(title) }
-        case .liquid:
+        case .liquid, .cut:
             // A row as well: macOS keeps a section's title in sight, on a strip of its own colour.
             SettingsTitle(text: title, theme: theme).padding(.horizontal, 30 - Self.own).padding(.top, 13).padding(.bottom, 8)
                 .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear).moveDisabled(true)
@@ -49,14 +49,14 @@ extension View {
     @ViewBuilder func settingsIconRow(first: Bool, last: Bool, theme: Theme) -> some View {
         switch theme.kit {
         case .standard: self
-        case .liquid:
-            let top: CGFloat = first ? 24 : 0, foot: CGFloat = last ? 24 : 0
+        case .liquid, .cut:
+            let top: CGFloat = first ? theme.corner(24) : 0, foot: CGFloat = last ? theme.corner(24) : 0
             padding(.horizontal, 40 - SettingsIconKind<EmptyView>.own).padding(.top, first ? 6 : 0).padding(.bottom, last ? 6 : 0)
                 .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                 .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
                 .listRowBackground(
                     UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: top, style: .continuous)
-                        .fill(theme.tray)
+                        .fill(theme.cut?.hasCards == false ? Color(theme.text).opacity(0.05) : theme.tray)
                         .overlay(alignment: .top) { if !first { theme.seam.frame(height: 1).padding(.leading, 66).padding(.trailing, 16) } }
                         .padding(.horizontal, 24)
                 )
@@ -87,11 +87,11 @@ struct SettingsIcon: View {
                 if !item.hidden { grip.foregroundStyle(.tertiary) }
             }
             .frame(height: 32)
-        case .liquid:
+        case .liquid, .cut:
             HStack(spacing: 12) {
                 picture(within: 33).frame(width: 38, height: 26)
                     // The pictures are asked for in white.
-                    .background(Capsule().fill(item.picture != nil && !theme.isDark ? Color.black.opacity(0.75) : Color(theme.text).opacity(0.08)))
+                    .background(theme.tablet.fill(item.picture != nil && !theme.isDark ? Color.black.opacity(0.75) : Color(theme.text).opacity(0.08)))
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(item.name).font(theme.font(14, .semibold)).foregroundStyle(Color(item.hidden ? theme.quiet : theme.text)).layoutPriority(1)
                     // Beside a long name there is still room to see that there is more.
@@ -130,7 +130,7 @@ struct SettingsIcon: View {
             let image = Image(decorative: picture, scale: max(scale, CGFloat(picture.width) / width))
             switch theme.kit {
             case .standard: image.background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.75)))
-            case .liquid: image
+            case .liquid, .cut: image
             }
         } else if let icon = item.icon {
             Image(nsImage: icon).resizable().frame(width: 20, height: 20)
@@ -138,7 +138,7 @@ struct SettingsIcon: View {
             let symbol = Image(systemName: item.symbol ?? "menubar.rectangle").font(.system(size: 14))
             switch theme.kit {
             case .standard: symbol.foregroundStyle(.secondary)
-            case .liquid: symbol.foregroundStyle(Color(theme.text))
+            case .liquid, .cut: symbol.foregroundStyle(Color(theme.text))
             }
         }
     }
@@ -158,7 +158,7 @@ struct SettingsIconFoot<Lines: View>: View {
                 lines
             }
             .padding(.horizontal, 24).padding(.vertical, 12)
-        case .liquid:
+        case .liquid, .cut:
             VStack(spacing: 8) {
                 SettingsGroup(theme: theme) { lines }
                 SettingsNote(text: note, theme: theme).padding(.horizontal, 6)

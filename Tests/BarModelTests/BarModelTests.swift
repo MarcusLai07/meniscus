@@ -179,10 +179,12 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
 
     @Test func groupsSplitAtWideGapsAndKeepClearOfThePill() throws {
         let bar = ext(externalBar)
-        let theme = Theme.nord
+        let theme = Theme.classic
         let pill = Plan.pillFrame(bar, run: Plan.statusRun(bar)!, theme: theme)
         let shapes = Plan.backdrop(bar, theme: theme, pill: pill)
-        #expect(shapes.map(\.id) == ["bar", "items-0", "items-1"])
+        #expect(shapes.map(\.id) == ["items-0", "items-1"])
+        // A strip is the bar's own fill, and nothing on it.
+        #expect(Plan.backdrop(bar, theme: .strip, pill: pill).map(\.id) == ["bar"])
         let near = try #require(shapes.first { $0.id == "items-0" })
         #expect(near.rect.minX == 2267 - theme.padding)
         #expect(near.rect.maxX <= pill.minX - theme.gap)
@@ -201,13 +203,14 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
 
     @Test func theCoverIsPlainBarUpToTheFirstItem() throws {
         let bar = try #require(snapshots(externalBar, menus: testAppMenus).first { $0.display.id == external.id })
-        let theme = Theme.nord
+        let theme = Theme.strip
         let cover = try #require(Plan.menusCover(bar, theme: theme))
         // From the bar's edge to the first item's shape, the bar's whole height.
         #expect(cover.rect == CGRect(x: 0, y: 0, width: 1877 - theme.padding - theme.gap, height: 30))
         #expect(cover.button == CGRect(x: 43, y: theme.inset, width: Plan.menusButtonWidth, height: 30 - 2 * theme.inset))
-        // One piece from the logo to the button, in place of the menus' shape.
-        #expect(cover.island == CGRect(x: theme.gap, y: theme.inset, width: 43 + Plan.menusButtonWidth - theme.gap, height: 30 - 2 * theme.inset))
+        #expect(cover.island == nil)
+        // Without a filled bar, one piece from the logo to the button, in place of the menus' shape.
+        #expect(Plan.menusCover(bar, theme: .classic)?.island == CGRect(x: theme.gap, y: theme.inset, width: 43 + Plan.menusButtonWidth - theme.gap, height: 30 - 2 * theme.inset))
         #expect(cover.apple.minX == 10 && cover.apple.maxX == 43)
         #expect(!Plan.backdrop(bar, theme: theme, pill: nil, cover: cover.rect).contains { $0.role == .menus })
     }
@@ -222,13 +225,13 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
             #expect(bars.first { $0.display.id == builtIn.id }?.titles.isEmpty == true)
             return bars.first { $0.display.id == external.id }.flatMap { Plan.menusCover($0, theme: theme) }
         }
-        for theme in [Theme.nord, .classic] {
+        for theme in [Theme.strip, .classic] {
             let cover = try #require(cover(externalBar, theme))
             #expect(cover.titles == [BarTitle(name: "Example", span: 43...113), BarTitle(name: "File", span: 112...152)])
             #expect(cover.button?.minX == 152)
         }
         // With an item close by there is only room for the name.
-        #expect(cover([other("com.example.near", 170, 30)] + externalBar, .nord)?.titles.map(\.name) == ["Example"])
+        #expect(cover([other("com.example.near", 170, 30)] + externalBar, .strip)?.titles.map(\.name) == ["Example"])
     }
 
     @Test func whereTheRealTitlesShowOnlyTheLogoIsDrawn() throws {
@@ -295,7 +298,7 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         // Not where the titles were only carried over from another bar.
         let built = try #require(bars.first { $0.display.id == builtIn.id })
         #expect(Plan.menusCover(built, theme: theme) == nil)
-        #expect(Plan.menusCover(built, theme: .nord) != nil)
+        #expect(Plan.menusCover(built, theme: .strip) != nil)
     }
 
     @Test func theCoverStopsAtTheNotchAndBeforeExpandedOverflow() throws {
@@ -305,11 +308,11 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
             snapshots(raw, menus: titles).first { $0.display.id == builtIn.id }!
         }
         let rightOfNotch = [apple("battery", -150, 26, on: builtIn), apple("clock", -100, 90, on: builtIn)]
-        let plain = try #require(Plan.menusCover(built(rightOfNotch), theme: .nord))
+        let plain = try #require(Plan.menusCover(built(rightOfNotch), theme: .strip))
         #expect(plain.rect.minX == builtIn.frame.minX && plain.rect.maxX == -825)
         // Expanded overflow draws hidden items left of the notch (006 D): the cover steps back.
         let revealed = rightOfNotch + [other("com.example.hidden", -1000, 30, on: builtIn)]
-        let theme = Theme.nord
+        let theme = Theme.strip
         #expect(Plan.menusCover(built(revealed), theme: theme)?.rect.maxX == -1000 - theme.padding - theme.gap)
         #expect(Plan.menusCover(built(revealed), theme: .classic)?.rect.maxX == -1000 - Theme.classic.padding - Theme.classic.gap)
     }
@@ -317,14 +320,14 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     @Test func noCoverWithoutTheAppsOwnTitles() throws {
         let bar = try #require(snapshots(externalBar, menus: Array(testAppMenus.prefix(1))).first { $0.display.id == external.id })
         #expect(bar.appMenus == nil)
-        #expect(Plan.menusCover(bar, theme: .nord) == nil)
+        #expect(Plan.menusCover(bar, theme: .strip) == nil)
     }
 
     @Test func theMenusShapeStopsBeforeTheNotch() throws {
         let built = snapshots(externalBar, menus: [CGRect(x: 10, y: 0, width: 890, height: 30)])
             .first { $0.display.id == builtIn.id }!
-        let menus = try #require(Plan.backdrop(built, theme: .nord, pill: nil).first { $0.role == .menus })
-        #expect(menus.rect.maxX == -824.5 - Theme.nord.gap)
+        let menus = try #require(Plan.backdrop(built, theme: .classic, pill: nil).first { $0.role == .menus })
+        #expect(menus.rect.maxX == -824.5 - Theme.classic.gap)
     }
 }
 
@@ -352,12 +355,12 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
 
     @Test func neighboursShareOneCoverAndThePillsItemsAreIgnored() throws {
         let wishes = Wishes(hidden: [id("com.example.vpn"), id("com.example.tool"), battery])
-        let runs = Arrange.hiddenRuns(bar, wishes: wishes, theme: .nord)
+        let runs = Arrange.hiddenRuns(bar, wishes: wishes, theme: .strip)
         let run = try #require(runs.first)
         #expect(runs.count == 1)
         #expect(run.items.map(\.id.owner) == ["com.example.vpn", "com.example.tool"])
         // A little more at the end where the bar is empty, and the arrow at the other.
-        let padding = Theme.nord.padding
+        let padding = Theme.strip.padding
         #expect(run.rect == CGRect(x: 2267 - padding, y: 0, width: 2335 - 2267 + padding, height: 30))
         #expect(run.handle.maxX == 2335 && run.handle.width == Plan.handleWidth)
     }
@@ -372,7 +375,7 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
 
     @Test func aCoverMeetsAShownNeighbourHalfwayThroughTheirOverlap() throws {
         // The VPN item ends at 2303 and the tool starts at 2301.
-        let run = try #require(Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.tool")]), theme: .nord).first)
+        let run = try #require(Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.tool")]), theme: .strip).first)
         #expect(run.rect.minX == 2302 && run.rect.maxX == 2335)
     }
 
@@ -462,15 +465,15 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     }
 
     @Test func aShownItemOrAWideGapSplitsTheCovers() {
-        let between = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.far"), id("com.example.tool")]), theme: .nord)
+        let between = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.far"), id("com.example.tool")]), theme: .strip)
         #expect(between.map(\.items.count) == [1, 1])
         // Nothing between the far item and the VPN item, but 354 pt of bar.
-        let apart = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.far"), id("com.example.vpn")]), theme: .nord)
+        let apart = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.far"), id("com.example.vpn")]), theme: .strip)
         #expect(apart.count == 2)
     }
 
     @Test func onlyTheArrowOfHiddenItemsHasAShape() throws {
-        let theme = Theme.nord
+        let theme = Theme.classic
         let pill = Plan.pillFrame(bar, run: Plan.statusRun(bar)!, theme: theme)
         let runs = Arrange.hiddenRuns(bar, wishes: Wishes(hidden: [id("com.example.vpn")]), theme: theme)
         let run = try #require(runs.first)
@@ -543,8 +546,8 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
 
     @Test func theMenusEndWhereTheCoverOrTheTitlesDo() throws {
         let menus = try #require(snapshots(externalBar, menus: testAppMenus).first { $0.display.id == external.id })
-        let plain = try #require(Plan.menusCover(menus, theme: .nord))
-        #expect(Arrange.menusEnd(menus, cover: plain, theme: .nord) == plain.button?.maxX)
+        let plain = try #require(Plan.menusCover(menus, theme: .strip))
+        #expect(Arrange.menusEnd(menus, cover: plain, theme: .strip) == plain.button?.maxX)
         let pill = try #require(Plan.menusCover(menus, theme: .classic))
         #expect(Arrange.menusEnd(menus, cover: pill, theme: .classic) == pill.button?.maxX)
         #expect(Arrange.menusEnd(menus, cover: nil, theme: .classic) == 265 + Theme.classic.padding)
@@ -558,8 +561,8 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(other.menusSource == .inferred)
         #expect(Arrange.menusEnd(other, cover: Plan.menusCover(other, theme: .classic), theme: .classic) == nil)
         // A plain bar over all the room up to the items covers whatever is there.
-        let cover = try #require(Plan.menusCover(other, theme: .nord))
-        #expect(Arrange.menusEnd(other, cover: cover, theme: .nord) == cover.button?.maxX)
+        let cover = try #require(Plan.menusCover(other, theme: .strip))
+        #expect(Arrange.menusEnd(other, cover: cover, theme: .strip) == cover.button?.maxX)
     }
 }
 
@@ -634,8 +637,8 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         let titles = [(-1460.0, -1426.0), (-1427, -1300)].map { CGRect(x: $0.0, y: 163, width: $0.1 - $0.0, height: 33) }
         let unknown = bars(narrow, last: [:], menus: titles).wide
         #expect(!unknown.itemsComplete)
-        #expect(Plan.menusCover(unknown, theme: .nord) == nil)
-        #expect(Arrange.menusEnd(unknown, cover: nil, theme: .nord) == nil)
+        #expect(Plan.menusCover(unknown, theme: .strip) == nil)
+        #expect(Arrange.menusEnd(unknown, cover: nil, theme: .strip) == nil)
     }
 
     @Test func aReadThatCaughtTwoBarsIsTorn() {
@@ -1106,9 +1109,98 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(Set(Theme.all.map(\.id)).count == Theme.all.count)
     }
 
-    @Test func todaysStylesShareOneKit() {
-        #expect(BarStyle.allCases.filter { $0 != .liquid }.allSatisfy { $0.kit == .standard })
-        #expect(Theme(.named("nord"), style: .neon).kit == .standard)
+    /// Five styles that differed in their edges alone became one on 2026-12-23.
+    @Test func theFiveOlderStylesAreClassic() {
+        for old in ["islands", "neon", "solid", "outline", "flat", "classic"] { #expect(BarStyle(stored: old) == .classic) }
+        #expect(BarStyle(stored: "liquid") == .liquid && BarStyle(stored: "wobbly") == nil)
+        #expect(Look.trial("neon/nord", over: Look())?.style == .classic)
+        #expect(BarStyle.classic.kit == .standard)
+    }
+
+    @Test func sixStylesAreCut() {
+        #expect(BarStyle.allCases.map(\.rawValue) == ["liquid", "classic", "console", "instrument", "matrix", "blocks", "sticker", "broadsheet"])
+        for style in BarStyle.allCases {
+            let theme = Theme(.named("ocean"), style: style)
+            #expect((theme.cut != nil) == (theme.kit == .cut) && BarStyle(stored: style.rawValue) == style)
+            #expect((theme.barFill != nil) == (theme.cut?.isStrip == true) && (theme.menusFill == nil) == (theme.barFill != nil))
+        }
+    }
+
+    @Test func wordsReadOnWhatACutStyleFillsWith() {
+        let own = ([0x0000FF, 0x8000FF, 0x006400, 0xFF5CAA, 0x808080] as [UInt32]).map { Palette(base: RGBA(0x17132A), accent: RGBA($0)) }
+        for style in BarStyle.allCases where style.cut != nil {
+            for palette in Palette.all + own {
+                let theme = Theme(palette, style: style)
+                for colour in theme.liquid { #expect(theme.onLiquid.contrast(with: colour) >= 4.5, "\(style) \(palette.id)") }
+                for index in 0 ..< 3 {
+                    let field = theme.onField(index)
+                    #expect(field.text.contrast(with: field.panelFill) >= 4.5 && field.secondaryText.contrast(with: field.panelFill) >= 4.5, "\(style) \(palette.id)")
+                }
+                #expect(theme.outline.contrast(with: theme.liquid[0]) >= 3 || theme.outline == theme.text, "\(style) \(palette.id)")
+            }
+        }
+    }
+
+    @Test func figuresAreMadeOfDots() {
+        let one = DotFigures.dots("1")
+        #expect(one?.width == 5 && one?.lit.count == 10)
+        // A colon takes one column, and each has one free beside it.
+        #expect(DotFigures.dots("10:09")?.width == 4 * 5 + 1 + 4)
+        #expect(DotFigures.dots("9.4 W") == nil && DotFigures.dots("") == nil)
+        for figure in "0123456789:%.°-–/" { #expect(DotFigures.rows[figure]?.count == 7) }
+    }
+
+    @Test func noonIsTheMiddleOfAnyDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        // An even day, one of 23 hours and one of 25.
+        for (month, day) in [(6, 1), (3, 29), (10, 25)] {
+            func at(_ hour: Int, _ minute: Int = 0) -> Double { Cut.gone(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!, calendar) }
+            #expect(at(0) == 0 && at(12) == 0.5 && at(18) == 0.75 && at(23, 59) < 1)
+        }
+    }
+
+    @Test func valuesAreReadInColumns() {
+        #expect(Cut.columns([0, 1], 2) == [0.25, 0.75] && Cut.columns([0.4], 3) == [0.4, 0.4, 0.4])
+        #expect(Cut.columns([], 3).isEmpty && Cut.columns([1, 2], 0).isEmpty)
+        #expect(Cut.hills([10, 20]) == [0.35, 0.95] && Cut.hills([15, 15]) == [0.35, 0.35] && Cut.hills([]).isEmpty)
+    }
+
+    @Test func aPanelKeepsItsFieldAndReadsOnIt() {
+        #expect(Theme.field(of: "Photos") == Theme.field(of: "Photos") && Set(["Mail", "Tools", "Heat"].map(Theme.field)).count == 3 && Theme.field(of: "") == 0)
+        for palette in Palette.all {
+            for style in [BarStyle.blocks, .sticker] {
+                for index in 0 ..< 3 {
+                    let field = Theme(palette, style: style).onField(index)
+                    #expect(field.text.contrast(with: field.panelFill) >= 4.5 && field.secondaryText.contrast(with: field.panelFill) >= 4.5, "\(palette.id) \(style) \(index)")
+                }
+            }
+        }
+    }
+
+    @Test func aFigureWithItsUnitIsSplit() {
+        #expect(DotFigures.split("58°C") == ("58°", "C") && DotFigures.split("11.4 GB") == ("11.4", "GB") && DotFigures.split("34%") == ("34%", ""))
+        #expect(DotFigures.split("Hot") == ("", "Hot") && DotFigures.split("–") == ("–", ""))
+    }
+
+    @Test func aLevelReadsAsWordsToo() {
+        let paper = Look(palette: "custom", style: .console, base: RGBA(0xFAF4E8), accent: RGBA(0x2A6FDB)).theme
+        for theme in [paper, Theme(.named("gruvbox"), style: .console)] {
+            for colour in [RGBA(0xFFD60A), RGBA(0x30D158), RGBA(0xFF453A)] { #expect(theme.legible(colour).contrast(with: theme.panelFill) >= 4.5) }
+        }
+        // What reads already stays as it is.
+        #expect(Theme(.named("gruvbox"), style: .console).legible(RGBA(0xFFD60A)) == RGBA(0xFFD60A))
+    }
+
+    @Test func aPastIsReadInColumns() {
+        let now = Date(timeIntervalSince1970: 100_000)
+        func at(_ minutes: Double, _ value: Double) -> (time: Date, value: Double) { (now.addingTimeInterval(-minutes * 60), value) }
+        #expect(Past([], until: now, span: 3600, top: 100, columns: 60).columns(4).isEmpty)
+        let level = Past((0 ... 60).reversed().map { at(Double($0), 40) }, until: now, span: 3600, top: 100, columns: 60).columns(6)
+        #expect(level.count == 6 && level.allSatisfy { $0.known && abs($0.height - 0.4) < 0.001 })
+        // It climbs from left to right, and the half hour that nobody measured is told apart.
+        let climbing = Past((0 ... 30).reversed().map { at(Double($0), 100 - Double($0)) }, until: now, span: 3600, top: 100, columns: 60).columns(4)
+        #expect(climbing.map(\.known) == [false, false, true, true] && climbing[2].height < climbing[3].height)
     }
 
     @Test func textReadsOnLiquid() {
@@ -1185,7 +1277,7 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     }
 
     @Test func aLookToTryIsReadFromText() {
-        let mine = Look(palette: "ocean", style: .neon, opacity: 0.4)
+        let mine = Look(palette: "ocean", style: .classic, opacity: 0.4)
         #expect(Look.trial("liquid", over: mine) == Look(palette: "ocean", style: .liquid, opacity: 0.4))
         #expect(Look.trial("liquid/nord/1", over: mine) == Look(palette: "nord", style: .liquid, opacity: 1))
         #expect(Look.trial("wobbly", over: mine) == nil && Look.trial("liquid/nope", over: mine) == nil)
@@ -1201,7 +1293,7 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
             #expect(theme.onAccent.contrast(with: theme.accent) >= 3.5, "\(theme.name)")
         }
         #expect(Theme.nord.onAccent == RGBA(0x000000))
-        #expect(Theme.all.filter(\.opaqueBar).map(\.id) == ["notch", "nord", "catppuccin", "gruvbox", "phosphor"])
+        #expect(Theme.all.allSatisfy { !$0.opaqueBar })
     }
 
     @Test func textReadsInEveryPaletteAndStyle() {
@@ -1211,7 +1303,7 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
                 #expect(theme.text.contrast(with: theme.pillFill) >= 4.5, "\(palette.id) \(style)")
                 #expect(theme.secondaryText.contrast(with: theme.pillFill) >= 4.5, "\(palette.id) \(style) \(theme.secondaryText.contrast(with: theme.pillFill))")
                 // Every piece of the bar has the pill's colour, or none of its own.
-                #expect([theme.menusFill, theme.itemsFill].allSatisfy { $0 == theme.pillFill || (style == .flat && $0 == nil) })
+                #expect([theme.menusFill, theme.itemsFill].allSatisfy { $0 == theme.pillFill || ($0 == nil && theme.barFill != nil) })
             }
         }
     }
@@ -1222,7 +1314,7 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
             #expect(solid.tint(solid.pillFill) == solid.pillFill && !solid.isClear && solid.shade.alpha == 0)
             #expect(!clear.opaqueBar && clear.barFill?.alpha == solid.barFill.map { _ in 0.4 })
             // A piece of the bar's own colour would show twice as strong on it.
-            #expect(clear.tint(clear.pillFill).alpha == ([.outline, .flat].contains(style) ? 0 : 0.4), "\(style)")
+            #expect(clear.tint(clear.pillFill).alpha == (clear.barFill?.faded(1) == clear.pillFill ? 0 : 0.4), "\(style)")
             #expect(clear.shade.alpha > 0.5)
             // On a bar macOS has filled, the pieces over it stay and what is behind the items goes.
             let filled = clear.withoutBackdrop
@@ -1267,8 +1359,8 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     }
 
     @Test func twoColoursMakeAWholePalette() {
-        let dark = Look(palette: "custom", style: .solid, base: RGBA(0x101828), accent: RGBA(0xFF0000)).theme
-        #expect(dark.barFill == RGBA(0x101828) && dark.text.contrast(with: RGBA(0x000000)) > 15)
+        let dark = Look(palette: "custom", style: .classic, base: RGBA(0x101828), accent: RGBA(0xFF0000)).theme
+        #expect(dark.pillFill == RGBA(0x101828) && dark.text.contrast(with: RGBA(0x000000)) > 15)
         #expect(Look(palette: "custom", base: RGBA(0xFAF4E8)).theme.text.contrast(with: RGBA(0xFFFFFF)) > 12)
         #expect(dark.glow[1] == RGBA(0xFF0000) && Set(dark.glow).count == 3)
     }
@@ -1282,9 +1374,8 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
     }
 
     @Test func aStyleOnceChosenOutlivesThePalette() {
-        #expect(Look(palette: "nord").theme.style == .solid)
-        #expect(Look(palette: "nord", style: .neon).theme.style == .neon)
-        #expect(Look(palette: "nord", style: .neon).theme.edge.count == 3)
+        #expect(Look(palette: "nord").theme.style == .classic && Look(palette: "meniscus").theme.style == .liquid)
+        #expect(Look(palette: "nord", style: .liquid).theme.style == .liquid)
     }
 
     @Test func unknownNamesFallBackToClassic() {
@@ -1387,4 +1478,9 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         spectrum.take([Double](repeating: 0.01, count: Spectrum.count), after: 9000)
         #expect(zip(before.bands, spectrum.bands).allSatisfy { abs($0 - $1) < 0.02 })
     }
+}
+
+private extension Theme {
+    /// With a bar of its own colour, from one end to the other.
+    static let strip = Theme(.named("nord"), style: .console)
 }

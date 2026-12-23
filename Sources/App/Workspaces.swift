@@ -151,7 +151,7 @@ struct WorkspacesView: View {
     private func icons(_ tile: DesktopTile, _ limit: Int) -> some View {
         HStack(spacing: DesktopStrip.between) {
             if tile.apps.isEmpty || limit == 0 {
-                Circle().fill(Color(tile.id == model.lit ? model.theme.text : model.theme.secondaryText)).frame(width: 5, height: 5)
+                model.theme.disc.fill(Color(tile.id != model.lit ? model.theme.secondaryText : [.field, .bar].contains(model.theme.cut?.meter) ? model.theme.fields[0].ink : model.theme.text)).frame(width: 5, height: 5)
             } else {
                 ForEach(tile.apps.prefix(limit), id: \.self) { app in
                     Image(nsImage: AppIcons.icon(app)).resizable().frame(width: DesktopStrip.icon, height: DesktopStrip.icon)

@@ -19,6 +19,7 @@ struct ChargeGauge: View {
 
     var body: some View {
         switch theme.kit {
+        case .cut: CutCharge(latest: latest, history: history, span: span, status: status, remaining: remaining, stops: stops, theme: theme)
         case .liquid:
             VStack(spacing: 14) {
                 VStack(spacing: 5) {
@@ -98,17 +99,17 @@ struct UsageGauge: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid:
+        case .liquid, .cut:
             VStack(spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("System").font(theme.font(14.5, .bold))
+                    Text("System").font(theme.font(14.5, .bold)).titled(theme)
                     Spacer(minLength: 0)
                     if let peak { Text(peak).font(theme.font(12.5)).foregroundStyle(Color(theme.secondaryText)) }
                     Text(now.map(Units.watts) ?? "–").font(theme.font(14.5, .bold, digits: true))
                 }
                 .accessibilityElement(children: .combine)
                 LiquidPast(points: history.map { ($0.time, $0.watts) }, span: span, columns: 120, scale: scale, theme: theme, strength: 0.75).frame(height: 52)
-                    .background(theme.tray).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(theme.tray).clipShape(theme.block(16))
             }
         case .standard:
             VStack(alignment: .leading, spacing: 11) {
@@ -145,7 +146,9 @@ struct Readings: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid: HStack(spacing: 8) { ForEach(all, id: \.title) { ReadingCard(reading: $0, theme: theme) } }.fixedSize(horizontal: false, vertical: true)
+        case .cut where theme.cut?.meter == .cells || theme.cut?.meter == .rule:
+            VStack(spacing: 2) { ForEach(all, id: \.title) { CutLine(name: $0.title, value: $0.value ?? "–", note: $0.brief ?? $0.note, colour: theme.level($0.strain), theme: theme) } }
+        case .liquid, .cut: HStack(spacing: 8) { ForEach(all, id: \.title) { ReadingCard(reading: $0, theme: theme) } }.fixedSize(horizontal: false, vertical: true)
         case .standard: VStack(spacing: 11) { ForEach(all, id: \.title) { ReadingRow(reading: $0, theme: theme) } }
         }
     }

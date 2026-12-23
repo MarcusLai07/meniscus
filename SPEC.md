@@ -44,8 +44,9 @@ Wanted, in Marcus's words:
 - **Drawn themes** that replace the look of the whole menu bar: shapes, pills,
   gaps and colours, not just a tint. The reference gallery shows Classic,
   Catppuccin, Gruvbox, Léman, Nord, Notch and Phosphor. Since 2026-12-16 a look is colours times a
-  style: fifteen palettes or two colours of one's own, drawn as Liquid, Islands, Neon, Solid, Outline or
-  Flat, and every part of the bar is drawn the same way. One opacity makes the bar and the Timeline see-through.
+  style: fifteen palettes or two colours of one's own, drawn in one of eight styles:
+  Liquid, Classic, Console, Instrument, Matrix, Blocks, Sticker and Broadsheet (2026-12-23). Each has its own typeface, panels and
+  way to show a level, and every part of the bar is drawn the same way. One opacity makes the bar and the Timeline see-through.
   **Liquid is the main design** (2026-12-17, [docs/THEMES.md](docs/THEMES.md)): pieces hang from the screen's edge and run
   together, panels pour out of them, and the battery, the day and a song are levels of liquid. An update switches to it
   once and keeps the colours and opacity. The words come in three sizes, large as drawn, and Liquid's also without their

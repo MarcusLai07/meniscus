@@ -103,18 +103,18 @@ final class SystemWidget: Widget {
 
     /// One reading as a tile shows it. `alone`: with the words there is room for then.
     fileprivate func figure(_ part: SystemPart, alone: Bool = false) -> WidgetFigure {
-        func made(_ name: String, _ value: String?, _ level: Double?) -> WidgetFigure { WidgetFigure(name: name, value: value ?? "–", level: level ?? 0, strain: strain(part)) }
+        func made(_ name: String, _ value: String?, _ level: Double?, short: String? = nil) -> WidgetFigure { WidgetFigure(name: name, short: short, value: value ?? "–", level: level ?? 0, strain: strain(part)) }
         switch part {
         case .cpu: return made("CPU", latest?.cpu.map(Self.percent), latest?.cpu)
-        case .graphics: return made(alone ? "Graphics" : "GPU", latest?.graphics.map(Self.percent), latest?.graphics)
+        case .graphics: return made(alone ? "Graphics" : "GPU", latest?.graphics.map(Self.percent), latest?.graphics, short: "GPU")
         case .memory:
             let used = latest?.memory.map { $0.used / $0.all }
-            return made(alone ? "Memory" : "RAM", used.map(Self.percent), used)
+            return made(alone ? "Memory" : "RAM", used.map(Self.percent), used, short: "RAM")
         case .disk:
             let used = latest?.disk.map { 1 - $0.free / $0.all }
             guard alone else { return made("Disk", used.map(Self.percent), used) }
             let free = latest?.disk.map { SystemWords.bytes($0.free, by: 1000).split(separator: " ").map(String.init) }
-            return made("\(free?.last ?? "GB") free", free?.first, used)
+            return made("\(free?.last ?? "GB") free", free?.first, used, short: free?.last ?? "GB")
         case .network:
             let sum = latest?.network.map { $0.down + $0.up }, rate = sum.map(SystemWords.rate)
             return made(rate?.unit ?? "KB/s", rate?.value, sum.map(SystemWords.level(ofRate:)))
@@ -222,12 +222,12 @@ private struct SystemColumns: View {
 
     var body: some View {
         let width = look.size(5), most = look.size(26), colours = look.theme.liquid
-        HStack(alignment: .bottom, spacing: look.size(3.5)) {
+        if look.theme.cut != nil { CutLevels(levels: levels, colours: strains.map(look.theme.level), look: look).animation(Motion.spring, value: levels) } else { HStack(alignment: .bottom, spacing: look.size(3.5)) {
             ForEach(levels.indices, id: \.self) { index in
                 TileColumn(level: levels[index] ?? 0, colour: look.theme.level(strains[index]) ?? colours[min(index * colours.count / levels.count, colours.count - 1)], width: width, height: most, theme: look.theme)
             }
         }
-        .animation(Motion.spring, value: levels)
+        .animation(Motion.spring, value: levels) }
     }
 }
 
@@ -239,7 +239,7 @@ private struct SystemCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: theme.pool.gap) {
             switch widget.page {
-            case .all: all
+            case .all: if let cut = theme.cut { all(cut) } else { all }
             case .apps: apps
             case .heat: heat
             }
@@ -248,10 +248,12 @@ private struct SystemCard: View {
 
     private func title(_ text: String, _ note: String) -> some View {
         HStack(spacing: 8) {
-            CardIcon(symbol: "chevron.left", name: "Back", size: 24, theme: theme) { widget.page = .all }
+            back
             CardTitle(text, note: note, theme: theme)
         }
     }
+
+    private var back: some View { CardIcon(symbol: "chevron.left", name: "Back", size: 24, theme: theme) { widget.page = .all } }
 
     // MARK: Everything
 
@@ -268,15 +270,83 @@ private struct SystemCard: View {
                            note: now?.memory.map { "of \(Int(($0.all / 1_073_741_824).rounded()))" } ?? "", level: now?.memory.map { $0.used / $0.all } ?? 0, strain: widget.strain(.memory), theme: theme)
                 CardFigure(symbol: "square.on.square", title: "Graphics", value: now?.graphics.map(SystemWidget.percent) ?? "–", level: now?.graphics ?? 0, strain: widget.strain(.graphics), theme: theme)
             }
-            GridRow {
-                CardFigure(symbol: "internaldrive", title: "Disk", value: now?.disk.map { SystemWords.bytes($0.free, by: 1000) } ?? "–", note: "free",
-                           level: now?.disk.map { 1 - $0.free / $0.all } ?? 0, strain: widget.strain(.disk), theme: theme)
-                let rate = now?.network.map { SystemWords.rate($0.down + $0.up) }
-                CardFigure(symbol: "arrow.up.arrow.down", title: "Network", value: rate?.value ?? "–", note: rate?.unit ?? "",
-                           level: now?.network.map { SystemWords.level(ofRate: $0.down + $0.up) } ?? 0, theme: theme)
+            GridRow { diskAndNetwork }
+        }
+        heatRow
+    }
+
+    @ViewBuilder private var diskAndNetwork: some View {
+        let now = widget.latest, rate = now?.network.map { SystemWords.rate($0.down + $0.up) }
+        CardFigure(symbol: "internaldrive", title: "Disk", value: now?.disk.map { SystemWords.bytes($0.free, by: 1000) } ?? "–", note: "free",
+                   level: now?.disk.map { 1 - $0.free / $0.all } ?? 0, strain: widget.strain(.disk), theme: theme)
+        CardFigure(symbol: "arrow.up.arrow.down", title: "Network", value: rate?.value ?? "–", note: rate?.unit ?? "",
+                   level: now?.network.map { SystemWords.level(ofRate: $0.down + $0.up) } ?? 0, theme: theme)
+    }
+
+    /// In a cut style: its gauges side by side, its meters one under another, or a sentence and a table.
+    @ViewBuilder private func all(_ cut: Cut) -> some View {
+        let now = widget.latest
+        CardTitle("System", note: SystemWords.up(widget.uptime), theme: theme)
+        switch cut.meter {
+        case .scale, .dots, .field:
+            Button { widget.page = .apps } label: { CutGauges(figures: [.cpu, .graphics, .memory].map { widget.figure($0, alone: true) }, theme: theme).contentShape(Rectangle()) }.buttonStyle(.plain).help("Which apps")
+            line
+            HStack(spacing: theme.pool.gap) { diskAndNetwork }
+            heatRow
+        case .cells, .bar:
+            line
+            VStack(spacing: 9) {
+                ForEach([SystemPart.cpu, .graphics, .memory, .disk], id: \.self) { CutRow(figure: row($0), theme: theme) }
+                Button { widget.page = .heat } label: { CutRow(figure: row(.heat), theme: theme) }.buttonStyle(.plain).help("Heat")
+            }
+            VStack(spacing: 4) { rates(now) }
+        case .rule:
+            HStack(alignment: .lastTextBaseline, spacing: 12) {
+                Figure(text: now?.cpu.map { "\(Int(($0 * 100).rounded()))" } ?? "–", size: 72, weight: .light, theme: theme).frame(height: 62)
+                Text("per cent\nof the CPU").font(theme.font(15))
+            }
+            .accessibilityElement(children: .combine)
+            line
+            VStack(spacing: 0) {
+                CutLine(name: "Graphics", value: now?.graphics.map(SystemWidget.percent) ?? "–", theme: theme)
+                CutLine(name: "Memory", value: now?.memory.map { SystemWords.bytes($0.used, by: 1024) } ?? "–", note: now?.memory.map { "of \(Int(($0.all / 1_073_741_824).rounded()))" }, theme: theme)
+                CutLine(name: "Disk", value: now?.disk.map { SystemWords.bytes($0.free, by: 1000) } ?? "–", note: "free", theme: theme)
+                rates(now)
+                Button { widget.page = .heat } label: {
+                    CutLine(name: "Heat", value: now?.temperatures.chip.map { Degrees.words($0, letter: true) } ?? "", note: (now?.heat ?? .normal).name.lowercased(), theme: theme).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
-        Button { widget.page = .heat } label: {
+    }
+
+    private func row(_ part: SystemPart) -> WidgetFigure {
+        var figure = widget.figure(part)
+        figure.name = part == .cpu ? "CPU" : part == .heat ? "Heat" : widget.figure(part, alone: part != .disk).name
+        return figure
+    }
+
+    @ViewBuilder private func rates(_ now: SystemReading?) -> some View {
+        ForEach([("Down", now?.network?.down), ("Up", now?.network?.up)], id: \.0) { name, rate in
+            CutLine(name: name, value: rate.map { let rate = SystemWords.rate($0); return "\(rate.value) \(rate.unit)" } ?? "–", theme: theme)
+        }
+    }
+
+    /// The last minutes of the CPU, which open what makes it busy.
+    private var line: some View {
+        Button { widget.page = .apps } label: {
+            VStack(spacing: 5) {
+                CardGraph(points: widget.past, top: 1, span: SystemWidget.span, scale: .load, theme: theme).frame(height: 54)
+                HStack { Text("CPU, last 5 min"); Spacer(); Text("now") }.font(theme.font(11.5)).named(theme).foregroundStyle(Color(theme.secondaryText))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help("Which apps")
+    }
+
+    private var heatRow: some View {
+        let now = widget.latest
+        return Button { widget.page = .heat } label: {
             CardPool(theme: theme) {
                 HStack(spacing: 8) {
                     Image(systemName: "thermometer.medium").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(theme.level(widget.strain(.heat)) ?? theme.text)).frame(width: 18)
@@ -295,11 +365,11 @@ private struct SystemCard: View {
         ZStack(alignment: .top) {
             CardGraph(points: points, top: top, span: SystemWidget.span, scale: scale, theme: theme).padding(.top, 30)
             HStack(alignment: .firstTextBaseline) {
-                Text(value).font(theme.font(28, .heavy, digits: true))
+                Figure(text: value, size: 28, weight: .heavy, theme: theme)
                 Spacer()
                 Text(words).font(theme.font(12, .semibold))
             }
-            .padding(.horizontal, 14).padding(.top, 8)
+            .padding(.horizontal, theme.beside(14)).padding(.top, 8)
         }
         .frame(height: 104)
         .background(theme.tray).clipShape(RoundedRectangle(cornerRadius: theme.pool.radius, style: .continuous))
@@ -310,9 +380,17 @@ private struct SystemCard: View {
     // MARK: Which apps
 
     @ViewBuilder private var apps: some View {
-        HStack(spacing: 8) {
-            title("Busiest", "")
-            DockChoice(label: "By", selection: $byMemory, options: [(false, "CPU"), (true, "Memory")], theme: theme).fixedSize()
+        let choice = DockChoice(label: "By", selection: $byMemory, options: [(false, "CPU"), (true, "Memory")], theme: theme.beside(heading: "Busiest")).fixedSize()
+        if theme.cut != nil {
+            HStack(spacing: 8) {
+                back
+                CardTitle(text: "Busiest", theme: theme) { choice }
+            }
+        } else {
+            HStack(spacing: 8) {
+                title("Busiest", "")
+                choice
+            }
         }
         let all = (widget.apps ?? []).sorted { byMemory ? $0.memory > $1.memory : $0.cpu > $1.cpu }.prefix(5)
         CardPool(theme: theme, spacing: 12) {

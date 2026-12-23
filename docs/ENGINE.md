@@ -191,7 +191,7 @@ From 004:
 
 - **Backdrop, level 24:** the theme: a palette drawn in a style (`Look`), each piece as the same
   `Island` view the pill, covers and widgets use. What a screen is made of are parts, and each part
-  draws itself by the style's kit, today's five styles or Liquid ([THEMES](THEMES.md)). Rounded pills, gaps and colours behind the real
+  draws itself by the style's kit: Liquid, Classic, or the one the six others share ([THEMES](THEMES.md)). Rounded pills, gaps and colours behind the real
   items. Real items are untouched and keep their places.
 - **Cover, level 25 or 26:** tiles that hide what is underneath: the status pill over
   Battery, Control Center and Clock; later drawn copies of third-party items.
@@ -204,8 +204,8 @@ something trustworthy, the real item shows.
 must still hide what is under it, so it has macOS's glass behind its colour, with what the glass does to colours taken back
 ([research/020](../research/020-glass-on-any-wallpaper.md)), and the backdrop has a hole of the cover's size. The white of the
 words and icons under it is taken back only where they are (`Haze`, worked out with the cover), or bare bar under the same cover
-would come out too dark ([research/024](../research/024-a-see-through-bar-on-film.md) A). The five older styles still take it back all
-along the cover, as they draw exactly what they did ([THEMES](THEMES.md)). When
+would come out too dark ([research/024](../research/024-a-see-through-bar-on-film.md) A). Classic still takes it back all
+along the cover, as it draws exactly what it did ([THEMES](THEMES.md)). When
 an ordinary window is behind the bar, macOS fills its own bar, which hides the backdrop; then nothing is drawn behind the real items,
 so the arrow beside them doesn't look cut off.
 

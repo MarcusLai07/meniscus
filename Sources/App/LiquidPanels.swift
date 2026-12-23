@@ -6,7 +6,7 @@ import SwiftUI
 extension Theme {
     /// Glass that holds liquid, and what lies on a panel.
     var vessel: Color { Color(text).opacity(Self.vesselTint) }
-    var tray: Color { Color(text).opacity(Self.trayTint) }
+    var tray: Color { cut?.hasCards == false ? .clear : Color(text).opacity(Self.trayTint) }
     var rim: Color { Color(text).opacity(0.2) }
 }
 
@@ -41,7 +41,14 @@ struct LiquidTube: View {
     var wash: [RGBA]?
     var fill: LinearGradient?
 
+    /// The one colour a cut style shows, if it isn't its own.
+    var colour: RGBA?
+
     var body: some View {
+        if theme.cut != nil { CutMeter(level: level, theme: theme, colour: colour) } else { tube }
+    }
+
+    private var tube: some View {
         ZStack {
             Capsule().fill(theme.vessel)
             (fill ?? LinearGradient(colors: (wash ?? theme.liquid).map { Color($0) }, startPoint: .leading, endPoint: .trailing)).mask(Lying(level: level))
@@ -78,6 +85,12 @@ struct LiquidButton: View {
     var action: () -> Void
 
     var body: some View {
+        if theme.cut != nil {
+            Button(action: action) { CutButtonFace(title: title, symbol: symbol, height: height, full: full, wide: wide, theme: theme) }.buttonStyle(.plain).accessibilityLabel(title)
+        } else { drawn }
+    }
+
+    private var drawn: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let symbol { Image(systemName: symbol).font(.system(size: height * 0.4, weight: .semibold)) }
@@ -140,9 +153,12 @@ struct LiquidRow: View {
     var theme: Theme
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(theme.tray)
-            .overlay { Color(theme.wash([color], under: Theme.trayTint, most: 0.3)[0]).mask(Filled(part: gone)) }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        CardGround(theme: theme, radius: 18)
+            .overlay {
+                let wash = Color(theme.wash([color], under: Theme.trayTint, most: 0.3)[0])
+                if theme.cut == nil { wash.mask(Filled(part: gone)) } else { wash.mask(Along(level: gone)) }
+            }
+            .clipShape(theme.block(18))
     }
 
     /// With a round front.
@@ -220,11 +236,11 @@ struct LiquidPast: View {
         let now = moment ?? Date(), most = top ?? max(points.filter { $0.time >= now.addingTimeInterval(-span) }.map(\.value).max() ?? 1, 1) * 1.1
         let past = Past(points, until: now, span: span, top: most, columns: columns)
         let fill = theme.pour(past, scale, top: most) ?? theme.pour
-        ZStack {
+        if theme.cut != nil { CutGraph(past: past, top: most, scale: scale, theme: theme) } else { ZStack {
             fill.opacity(strength * 0.3).mask(PastShape(past: past, known: false))
             fill.opacity(strength).mask(PastShape(past: past, known: true))
         }
-        .accessibilityHidden(true)
+        .accessibilityHidden(true) }
     }
 }
 
@@ -314,18 +330,20 @@ struct ReadingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(reading.title).font(theme.font(12, .semibold)).foregroundStyle(Color(theme.secondaryText))
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(reading.title).font(theme.font(12, .semibold)).foregroundStyle(Color(theme.secondaryText)).named(theme)
+            // Wide letters need a line each.
+            let isWide = theme.cut?.face == .expanded, row = isWide ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 4))
+            row {
                 Text(reading.value ?? "–").font(theme.font(16, .bold, digits: true)).fixedSize()
-                Spacer(minLength: 0)
+                if !isWide { Spacer(minLength: 0) }
                 if let note = reading.brief ?? reading.note { Text(note).font(theme.font(11.5, digits: true)).foregroundStyle(Color(theme.secondaryText)) }
             }
-            LiquidTube(level: reading.level ?? 0, theme: theme, fill: theme.pour(reading.strain, fallsShort: reading.fallsShort)).frame(height: 7).padding(.top, 5).accessibilityHidden(true)
+            LiquidTube(level: reading.level ?? 0, theme: theme, fill: theme.pour(reading.strain, fallsShort: reading.fallsShort), colour: theme.level(reading.strain)).frame(height: 7).padding(.top, 5).accessibilityHidden(true)
         }
         .lineLimit(1).minimumScaleFactor(0.7)
-        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 12)
+        .padding(.horizontal, theme.beside(12)).padding(.top, 10).padding(.bottom, theme.beside(12))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(theme.tray))
+        .background(CardGround(theme: theme, radius: 18))
         .accessibilityElement(children: .combine)
     }
 }

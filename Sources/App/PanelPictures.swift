@@ -12,6 +12,31 @@ enum PanelPictures {
     /// The moment they all show: a Thursday morning. The same at every run, so that two can be compared (scripts/same-pictures.sh).
     static let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 10, minute: 9, second: 26))!
 
+    /// The colours each of the cut styles was first drawn in.
+    static let colours: [BarStyle: String] = [.console: "gruvbox", .instrument: "ember", .matrix: "mono", .blocks: "synthwave", .sticker: "catppuccin", .broadsheet: "nord"]
+
+    /// Each cut style in those colours and on paper, with levels in their colours.
+    static var cuts: [(String, Theme)] {
+        BarStyle.allCases.filter { $0.cut != nil }.flatMap { style in
+            [("\(style)", Theme(.named(colours[style]), style: style)), ("\(style)-pale", Look(palette: "custom", style: style, base: RGBA(0xFAF4E8), accent: RGBA(0x2A6FDB)).theme)].map { name, theme in
+                var theme = theme
+                theme.levels = true
+                return (name, theme)
+            }
+        }
+    }
+
+    /// Which pictures this run draws, so that several can share the work (scripts/pictures.sh): every so-manieth, and those with
+    /// one of these in their names.
+    static var share = (part: 0, of: 1), named: [String] = []
+    private static var turn = 0
+
+    private static func isWanted(_ name: String) -> Bool {
+        guard named.isEmpty || named.contains(where: name.contains) else { return false }
+        defer { turn += 1 }
+        return turn % share.of == share.part
+    }
+
     static func save(to path: String) {
         let folder = URL(fileURLWithPath: path), noon = Calendar.current.date(bySettingHour: 13, minute: 20, second: 0, of: now) ?? now
         MainActor.assumeIsolated { saveWidgets(to: path) }
@@ -187,6 +212,16 @@ enum PanelPictures {
             }
             draw(row.padding(16).background(Color(RGBA(0x2A3A5F))), CGSize(width: theme.panel.battery * 6 + 120, height: 640), folder, "levels-battery-\(kit)")
         }
+        // The six cut styles: the clock's panel and the battery's side by side, in the colours each was drawn in and in others.
+        for (name, theme) in cuts {
+            let model = ClockModel(access: .allowed, sample: AgendaEvent.samples(now), face: .liquid), low = powers[5]
+            let row = HStack(alignment: .top, spacing: 14) {
+                ClockPanel(theme: theme, model: model, openCalendar: { _ in }).frame(width: theme.panel.clock.width, height: theme.panel.clock.height)
+                BatteryView(theme: theme, latest: powers[1].2, history: history, sample: (powers[1].1, 100)) {}.frame(width: theme.panel.battery)
+                BatteryView(theme: theme, latest: low.2, history: low.3, sample: (low.1, 78)) {}.frame(width: theme.panel.battery)
+            }
+            draw(row.padding(16).background(Color(RGBA(0x2A3A5F))), CGSize(width: theme.panel.clock.width + theme.panel.battery * 2 + 60, height: theme.panel.clock.height + 32), folder, "cut-panels-\(name)")
+        }
         for (name, power, latest, past) in powers {
             let panel = BatteryView(theme: sea, latest: latest, history: past, sample: (power, 100)) {}
             draw(panel, DropPanel.size(panel, width: sea.panel.battery), folder, "liquid-battery-panel-\(name)")
@@ -200,7 +235,7 @@ enum PanelPictures {
         // The sizes and weights to choose for the words.
         let texts: [(String, BarStyle, TextLook)] = [("small", .liquid, TextLook(size: .small)), ("small-light", .liquid, TextLook(size: .small, isBold: false)),
                                                      ("medium-light", .liquid, TextLook(size: .medium, isBold: false)), ("light", .liquid, TextLook(isBold: false)),
-                                                     ("small-neon", .neon, TextLook(size: .small)), ("large-neon", .neon, TextLook())]
+                                                     ("small-classic", .classic, TextLook(size: .small)), ("large-classic", .classic, TextLook())]
         for (name, style, text) in texts {
             let look = Look(palette: "ocean", style: style, text: text).theme, model = ClockModel(access: .allowed, sample: AgendaEvent.samples(now), face: .liquid)
             let view = BatteryView(theme: look, latest: powers[1].2, history: history, sample: (powers[1].1, 100)) {}
@@ -213,11 +248,11 @@ enum PanelPictures {
             }
             if look.kit == .liquid { draw(bar(look, sample(80)), CGSize(width: 1470, height: 45), folder, "text-\(name)-bar") }
             timeline(look, .left, noon, folder, "text-\(name)-timeline")
-            // In the older styles the sound and signing in keep the sizes they had: both pictures are the same.
+            // In Classic the sound and signing in keep the sizes they had: both pictures are the same.
             if look.kit == .standard { panels(look, folder, "text-\(name)") }
         }
         for palette in Palette.all {
-            let theme = Theme(palette, style: .neon)
+            let theme = Theme(palette, style: .classic)
             draw(VStack(spacing: 0) { tray(theme, out: nil); tray(theme, out: 4) }, CGSize(width: 440, height: 172), folder, "tray-\(theme.id)")
         }
         for face in ClockFace.allCases {
@@ -298,10 +333,16 @@ enum PanelPictures {
         }
         let height = Kit.liquid.settings.window.height, ours = Look(palette: "meniscus", style: .liquid, opacity: 0.4)
         (settings.state.look, settings.opened) = (ours, ours)
+        for style in BarStyle.allCases where style.cut != nil {
+            settings.state.look = Look(palette: colours[style] ?? "meniscus", style: style)
+            settings.opened = settings.state.look
+            for (page, height) in [(SettingsPage.look, 1040.0), (.clock, 900), (.icons, 700), (.widgets, 1000), (.dock, 700)] { whole(page, height, "cut-\(page)-\(style)") }
+        }
+        (settings.state.look, settings.opened) = (ours, ours)
         settings.isSolid = true
         whole(.look, 1040, "liquid-look-solid")
         settings.isSolid = false
-        settings.state.look = Look(palette: "meniscus", style: .neon)
+        settings.state.look = Look(palette: "meniscus", style: .classic)
         whole(.look, 1040, "liquid-look-other")
         settings.state.look = ours
         whole(.clock, height, "liquid-clock")
@@ -355,7 +396,7 @@ enum PanelPictures {
         }
         settings.state = few.1
         // The window itself, with its title bar.
-        for (name, look) in [("liquid", ours), ("liquid-pale", Look(palette: "custom", style: .liquid, base: RGBA(0xF1ECE2), accent: RGBA(0xFF5CAA))), ("islands", Look(palette: "custom"))] {
+        for (name, look) in [("liquid", ours), ("liquid-pale", Look(palette: "custom", style: .liquid, base: RGBA(0xF1ECE2), accent: RGBA(0xFF5CAA))), ("classic", Look(palette: "custom")), ("sticker", Look(palette: "catppuccin", style: .sticker))] where isWanted("settings-window-\(name)") {
             let opened = SettingsWindow(clock: clock)
             (opened.model.state, opened.model.page) = (settings.state, name == "liquid" ? .clock : .look)
             opened.model.state.look = look
@@ -370,7 +411,7 @@ enum PanelPictures {
         // Both windows say the same to VoiceOver, whatever is chosen in them.
         func spoken(_ page: SettingsPage, _ name: String, _ updates: UpdateState? = nil) {
             settings.page = page
-            same("settings \(name)", [BarStyle.islands, .liquid].map { style in
+            same("settings \(name)", [BarStyle.classic, .liquid].map { style in
                 settings.opened.style = style
                 return Spoken.lines(SettingsView(model: settings, clock: clock, updates: Updates(sample: updates ?? .latest(now), version: Version("0.2.0")), height: 3000), CGSize(width: settings.theme.kit.settings.window.width, height: 3000))
             })
@@ -399,7 +440,7 @@ enum PanelPictures {
             settings.state.dock = SettingsDock()
             for (name, state) in states + [("checking", .checking)] { spoken(.general, "General, \(name)", state) }
             settings.state = usual
-            let themes = [BarStyle.islands, .liquid].map { Theme(.named("ocean"), style: $0) }
+            let themes = [BarStyle.classic, .liquid].map { Theme(.named("ocean"), style: $0) }
             for index in soundStates.indices { same("the sound, \(index + 1)", themes.map { Spoken.lines(sound($0, index), CGSize(width: 420, height: 600)) }) }
             for index in offers.indices { same("signing in, \(index + 1)", themes.map { Spoken.lines(signIn($0, index), CGSize(width: 420, height: 600)) }) }
         }
@@ -434,8 +475,8 @@ enum PanelPictures {
         let back = BackdropModel(), front = CoverModel(), hidden = HiddenCoverModel()
         back.apply(BackdropState(theme: theme, shapes: shapes))
         front.apply(CoverState(theme: theme, apple: shown.apple.offsetBy(dx: -x, dy: 0), titles: shown.titles.map { BarTitle(name: $0.name, span: ($0.span.lowerBound - x) ... ($0.span.upperBound - x)) },
-                               button: shown.button?.offsetBy(dx: -x, dy: 0), island: shown.island?.offsetBy(dx: -x, dy: 0), sides: sides, menus: menus))
-        hidden.apply(HiddenCoverState(theme: theme, menus: menus, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0),
+                               button: shown.button?.offsetBy(dx: -x, dy: 0), island: shown.island?.offsetBy(dx: -x, dy: 0), sides: sides, ruler: BarPlace(shown.rect, on: display.barRect, theme), menus: menus))
+        hidden.apply(HiddenCoverState(theme: theme, menus: menus, handle: run.handle.offsetBy(dx: -run.rect.minX, dy: 0), ruler: BarPlace(run.rect, on: display.barRect, theme),
                                       pieces: shapes.filter { $0.role == BarShape.Role.items && $0.rect.intersects(run.rect) }.map { $0.offsetBy(dx: -run.rect.minX, dy: 0) }))
         return ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(RGBA(0x4E7AC4)), Color(RGBA(0x4470B8))], startPoint: .leading, endPoint: .trailing)
@@ -450,7 +491,7 @@ enum PanelPictures {
 
     /// The shapes with what is beside them, in a look that draws them by that, and the same for the menus' piece.
     private static func sided(_ shapes: [BarShape], _ theme: Theme, _ bar: BarSnapshot, _ cover: MenusCover?, _ runs: [HiddenRun]) -> (shapes: [BarShape], menus: Sides?) {
-        guard theme.kit != .standard else { return (shapes, nil) }
+        guard theme.kit == .liquid else { return (shapes, nil) }
         let pieces = BarPieces(bar, shapes: shapes, cover: cover, pill: nil, runs: runs, widgets: [:])
         let all = shapes.map { shape in
             var shape = shape
@@ -608,7 +649,7 @@ enum PanelPictures {
         // As high as the window has them, which shows less of them where there is no site: what doesn't fit is lost at its foot.
         grid(soundStates.count, columns: 3, size, folder, "player-sounds-\(name)") { sound(theme, $0).frame(height: MusicSize.open.height) }
         grid(offers.count, columns: 2, CGSize(width: MusicSize.open.width, height: 420), folder, "player-signin-\(name)") { signIn(theme, $0).frame(height: MusicSize.open.height) }
-        // In the older styles the longest remark ends right at the foot, as it always has.
+        // In Classic the longest remark ends right at the foot, as it always has.
         guard theme.kit == .liquid else { return }
         for index in soundStates.indices {
             let least = NSHostingController(rootView: sound(theme, index)).sizeThatFits(in: CGSize(width: size.width, height: 0)).height
@@ -910,7 +951,7 @@ enum PanelPictures {
 
     /// With nothing beside it.
     private static func alone(_ theme: Theme) -> Seat {
-        guard theme.kit != .standard else { return Seat() }
+        guard theme.kit == .liquid else { return Seat() }
         let sides = Sides(left: .flare, right: .flare)
         return Seat(CGRect(x: 50, y: theme.inset, width: 100, height: 27), sides, drawn: sides, bar: CGRect(x: 0, y: 0, width: 200, height: 33))
     }
@@ -1009,6 +1050,7 @@ enum PanelPictures {
     }
 
     static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
+        guard isWanted(name) else { return }
         // Or every window drawn before would still follow what the next ones show.
         autoreleasepool { picture(content, size, folder, name) }
     }

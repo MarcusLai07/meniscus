@@ -60,11 +60,11 @@ struct SwitcherView: View {
         .padding(Self.padding)
         .frame(width: size.width, height: size.height)
         .foregroundStyle(Color(theme.text))
-        .background(PanelBack(theme: theme))
+        .panelBack(theme)
     }
 
     private func card(_ item: SwitcherItem, lit: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: theme.kit == .liquid ? 18 : 9, style: .continuous)
+        let shape = theme.block(theme.kit == .standard ? 9 : 18)
         return VStack(alignment: .leading, spacing: 8) {
             picture(item).frame(width: Self.picture.width, height: Self.picture.height)
             HStack(spacing: 7) {
@@ -100,7 +100,7 @@ struct SwitcherView: View {
 
     /// Its picture; without one the app's icon; a made-up window for a made-up item.
     @ViewBuilder private func picture(_ item: SwitcherItem) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = theme.block(8)
         if let image = pictures[item.id] {
             Image(decorative: image, scale: 2).resizable().interpolation(.high).aspectRatio(contentMode: .fit).clipShape(shape)
         } else if let colour = item.colour {

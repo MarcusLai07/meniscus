@@ -270,6 +270,7 @@ final class CallsWidget: Widget {
                 ("muted", sample([standup, review], call: (app, 761, standup), muted: true)),
                 ("over", sample([late, sync], call: (app, 1450, late))),
                 ("browser, no switch", sample([], call: (CallApps.app("com.apple.Safari")!, 95, nil), muted: nil)),
+                ("later", sample([weekly])),
                 ("nothing more", sample([])),
                 ("not allowed", sample([], access: .unasked))]
     }

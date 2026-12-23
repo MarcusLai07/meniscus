@@ -50,6 +50,7 @@ struct CoverState: Equatable {
     var island: CGRect?
     var sides: Sides?
     var haze: [Haze]?
+    var ruler: BarPlace?
     var highlight: CoverHighlight?
     /// For the right-click menu's checkmark.
     var menus = AppMenus.first
@@ -77,6 +78,7 @@ struct CoverView: View {
             let size = proxy.size
             ZStack(alignment: .topLeading) {
                 stretch(state, size)
+                if let place = state.ruler { BarRuler(place: place, theme: theme).frame(width: size.width, height: size.height, alignment: .bottomLeading) }
                 if let island = state.island {
                     if stretches(state) { Island(theme: theme, fill: theme.menusFill, sides: state.sides).at(island) } else { Lid(theme: theme, fill: theme.menusFill, sides: state.sides).at(island) }
                 }
@@ -85,8 +87,9 @@ struct CoverView: View {
                 }
                 ForEach(Array(state.titles.enumerated()), id: \.offset) { index, entry in
                     title(index + 1, at: row(entry.span.lowerBound, entry.span.upperBound, state)) {
-                        Text(entry.name).font(theme.font(13, index == 0 ? .bold : .regular)).lineLimit(1).fixedSize()
-                            .foregroundStyle(Color(theme.text)).legible(theme)
+                        let name = Text(entry.name).font(theme.font(13, index == 0 ? .bold : .regular)).lineLimit(1).fixedSize()
+                        if index == 0, theme.cut?.meter == .field || theme.cut?.meter == .bar { name.frame(maxWidth: .infinity).barField(0, theme).padding(.horizontal, theme.cut?.meter == .bar ? 3 : 0) }
+                        else { name.foregroundStyle(Color(theme.text)).legible(theme) }
                     }
                 }
                 if let frame = state.button { button(state, frame) }

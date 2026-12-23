@@ -413,7 +413,7 @@ final class Surface {
             // See-through, a cover draws the bar's own colour as well, over glass that takes on the desktop's.
             var apple = cover ?? Plan.appleCover(snapshot, theme: theme)
             let widgets = widgets(on: bar, snapshot: calm, cover: cover, pill: pill)
-            bar.pieces = theme.kit == .standard ? nil : BarPieces(snapshot, shapes: backdrop, cover: cover, pill: pill, runs: runs, widgets: widgets.rects, others: windows.others)
+            bar.pieces = theme.kit != .liquid ? nil : BarPieces(snapshot, shapes: backdrop, cover: cover, pill: pill, runs: runs, widgets: widgets.rects, others: windows.others)
             let seating = seat(bar.pieces, on: bar, animated: animated && !sliding)
             (bar.runs, bar.pillFrame) = (runs, pill)
             follow(bar, on: display.id, away: away || sliding)
@@ -478,6 +478,7 @@ final class Surface {
             island: cover.island.map(local),
             sides: cover.sides,
             haze: haze(cover.haze, from: origin.x, on: bar),
+            ruler: BarPlace(cover.rect, on: snapshot.display.barRect, bar.theme),
             highlight: shown,
             menus: menus
         ))
@@ -516,6 +517,7 @@ final class Surface {
                                              open: revealOpen == display, busy: panel.kind != nil || !uncovered.isEmpty, menus: menus,
                                              handle: run.handle.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY),
                                              haze: haze(run.haze, from: run.rect.minX, on: bar),
+                                             ruler: BarPlace(run.rect, on: snapshot.display.barRect, bar.theme),
                                              pieces: pieces.filter { shape in (shape.sides.map { Outline.room(shape.rect, $0, bar: snapshot.display.barRect) } ?? shape.rect).intersects(run.rect) }
                                                  .map { $0.offsetBy(dx: -run.rect.minX, dy: -run.rect.minY) }))
             }
@@ -644,9 +646,9 @@ final class Surface {
         }
     }
 
-    /// As a cover that starts at `x` has it under it. The five older styles stay as they were (THEMES).
+    /// As a cover that starts at `x` has it under it. Classic stays as it was (THEMES).
     private func haze(_ haze: [Haze], from x: CGFloat, on bar: Bar) -> [Haze]? {
-        guard bar.theme.kit == .liquid, let snapshot = bar.snapshot else { return nil }
+        guard bar.theme.kit != .standard, let snapshot = bar.snapshot else { return nil }
         return haze.map { $0.seen(focused: snapshot.focused).offsetBy(-x) }
     }
 

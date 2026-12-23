@@ -22,7 +22,7 @@ extension UserDefaults {
     /// The look, as it is saved: `theme`, `barStyle`, `opacity`, `textSize`, `textBold`, `levelColours`, and two colours for a look of one's own.
     var look: Look {
         get {
-            var look = Look(palette: string(forKey: "theme") ?? "classic", style: string(forKey: "barStyle").flatMap(BarStyle.init))
+            var look = Look(palette: string(forKey: "theme") ?? "classic", style: string(forKey: "barStyle").flatMap(BarStyle.init(stored:)))
             if let base = string(forKey: "customBase").flatMap(RGBA.init(hex:)) { look.base = base }
             if let accent = string(forKey: "customAccent").flatMap(RGBA.init(hex:)) { look.accent = accent }
             // `timelineOpacity` was the Timeline's alone.
@@ -57,15 +57,14 @@ extension UserDefaults {
     }
 }
 
-/// The Apple logo in the theme's accent, or its glow.
+/// The Apple logo in the theme's accent.
 struct AppleLogo: View {
     var theme: Theme
     var size: CGFloat = 15
 
     var body: some View {
         Image(systemName: "apple.logo").font(.system(size: size, weight: .medium))
-            .foregroundStyle(LinearGradient(colors: (theme.edge.count > 1 ? theme.edge : [theme.accent, theme.accent]).map { Color($0) },
-                                            startPoint: .topLeading, endPoint: .bottomTrailing))
+            .foregroundStyle(Color(theme.accent))
     }
 }
 
@@ -83,7 +82,7 @@ struct BarPreview: View {
                 HStack(spacing: 10) {
                     AppleLogo(theme: theme, size: 12)
                     if menus != .button {
-                        Text("Finder").font(theme.font(11, .bold))
+                        Text("Finder").font(theme.font(11, .bold)).padding(.horizontal, tabs ? 5 : 0).barField(0, theme)
                         Text("File")
                     }
                     if menus == .all { Text("Edit") } else { Image(systemName: "ellipsis").fontWeight(.bold) }
@@ -96,7 +95,7 @@ struct BarPreview: View {
             piece(theme.pillFill, Sides(left: .joined(3), right: .wall(5))) {
                 HStack(spacing: 7) {
                     BatteryGlyph(sample: BatterySample(time: .now, percent: 80, watts: 0, charging: false, pluggedIn: false), theme: theme)
-                    Text("Wed 10:09").font(theme.font(12, digits: true))
+                    Text("Wed 10:09").font(theme.font(12, digits: true)).padding(.horizontal, tabs ? 5 : 0).barField(0, theme)
                     Image(systemName: "bell.fill").font(.system(size: 9)).foregroundStyle(Color(theme.secondaryText))
                 }
             }
@@ -109,11 +108,13 @@ struct BarPreview: View {
         .background { if let fill = theme.barFill { Color(fill) } }
         .padding(.bottom, under)
         .background { LinearGradient(colors: [Color(RGBA(0x3E6FB5)), Color(RGBA(0x6C8FC9))], startPoint: .leading, endPoint: .trailing) }
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: round ? 10 : 8, bottomLeadingRadius: round ? 22 : 8, bottomTrailingRadius: round ? 22 : 8,
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: round ? 10 : 8, bottomLeadingRadius: theme.corner(round ? 22 : 8), bottomTrailingRadius: theme.corner(round ? 22 : 8),
                                           topTrailingRadius: round ? 10 : 8, style: .continuous))
         .animation(Motion.spring, value: theme)
         .accessibilityHidden(true)
     }
+
+    private var tabs: Bool { theme.cut?.meter == .field || theme.cut?.meter == .bar }
 
     private func piece<Content: View>(_ fill: RGBA?, _ sides: Sides, @ViewBuilder _ content: () -> Content) -> some View {
         content().padding(.horizontal, 9).frame(height: 24).background { if fill != nil { Island(theme: theme, sides: sides) } }

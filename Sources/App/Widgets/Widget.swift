@@ -29,6 +29,8 @@ struct WidgetGlance: Equatable {
 /// One figure of a few: its name, how much, and how far that goes.
 struct WidgetFigure: Equatable, Identifiable {
     var name: String
+    /// The name where there is little room.
+    var short: String?
     var value: String
     var level: Double?
     /// How far that is from good, 0 to 1; nil for what is neither good nor bad.

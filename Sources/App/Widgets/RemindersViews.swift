@@ -35,7 +35,7 @@ struct RemindersCard: View {
 
     @ViewBuilder private var allowed: some View {
         CardTitle(text: "Reminders", theme: theme) {
-            DockChoice(label: "Which", selection: Binding(get: { widget.showsAll }, set: { widget.showsAll = $0 }), options: [(false, "Today"), (true, "All")], theme: theme).fixedSize()
+            DockChoice(label: "Which", selection: Binding(get: { widget.showsAll }, set: { widget.showsAll = $0 }), options: [(false, "Today"), (true, "All")], theme: theme.beside(heading: "Reminders")).fixedSize()
         }
         CardField(prompt: "Add one, like “bank at 4”", text: $widget.typed, symbol: "plus", theme: theme) { widget.add() }
         if let text = widget.understood { preview(text) }
@@ -88,10 +88,10 @@ struct RemindersCard: View {
             Button { widget.tick(item) } label: {
                 ZStack {
                     if done {
-                        Circle().fill(theme.filling)
+                        theme.disc.fill(theme.filling)
                         Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Color(theme.onFilling))
                     } else {
-                        Circle().strokeBorder(Color(item.color), lineWidth: 2)
+                        theme.disc.strokeBorder(Color(item.color), lineWidth: 2)
                     }
                 }
                 .frame(width: 20, height: 20).contentShape(Circle())

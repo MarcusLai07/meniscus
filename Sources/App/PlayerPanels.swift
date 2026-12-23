@@ -5,7 +5,7 @@ import BarModel
 import SwiftUI
 
 extension Theme {
-    /// What the sound and signing in are drawn with. Their words follow Text size as Liquid draws them; the older styles keep the
+    /// What the sound and signing in are drawn with. Their words follow Text size as Liquid draws them; Classic keeps the
     /// sizes they had before it came, as they draw what they drew.
     var overTheSite: Theme {
         switch kit {
@@ -13,7 +13,7 @@ extension Theme {
             var theme = self
             theme.textLook = TextLook()
             return theme
-        case .liquid: return self
+        case .liquid, .cut: return self
         }
     }
 }
@@ -41,7 +41,7 @@ struct PlayerPanel<Content: View>: View {
     private var room: (CGFloat, EdgeInsets) {
         switch theme.kit {
         case .standard: (gap, edges)
-        case .liquid: (15, EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20))
+        case .liquid, .cut: (15, EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20))
         }
     }
 }
@@ -58,7 +58,7 @@ struct PlayerTitle: View {
         HStack {
             switch theme.kit {
             case .standard: Text(text).font(theme.font(17, .semibold))
-            case .liquid: Text(text).font(theme.font(17, .bold))
+            case .liquid, .cut: Text(text).font(theme.font(17, .bold))
             }
             Spacer()
             Group {
@@ -66,7 +66,7 @@ struct PlayerTitle: View {
                 case .standard:
                     Button(action: action) { cross.font(.system(size: 12, weight: .medium)).frame(width: 28, height: 28).contentShape(Rectangle()) }
                         .buttonStyle(HoverButtonStyle(theme: theme))
-                case .liquid:
+                case .liquid, .cut:
                     Button(action: action) { cross.font(.system(size: 13, weight: .bold)).foregroundStyle(Color(theme.quiet)).frame(width: 28, height: 28).contentShape(Circle()) }
                         .buttonStyle(HoverButtonStyle(theme: theme, radius: 14))
                 }
@@ -85,7 +85,7 @@ struct PlayerSeam: View {
     var body: some View {
         switch theme.kit {
         case .standard: Divider().overlay(Color(theme.text).opacity(0.1))
-        case .liquid: theme.seam.frame(height: 1)
+        case .liquid, .cut: theme.seam.frame(height: 1)
         }
     }
 }
@@ -99,7 +99,7 @@ struct PlayerLink: View {
     var body: some View {
         switch theme.kit {
         case .standard: Button(text, action: action).buttonStyle(.plain).underline().foregroundStyle(Color(theme.secondaryText))
-        case .liquid: Button(text, action: action).buttonStyle(.plain).underline().foregroundStyle(Color(theme.link))
+        case .liquid, .cut: Button(text, action: action).buttonStyle(.plain).underline().foregroundStyle(Color(theme.link))
         }
     }
 }
@@ -121,7 +121,7 @@ struct SoundSwitch: ToggleStyle {
                 }
                 .buttonStyle(.plain)
                 .animation(Motion.spring, value: configuration.isOn)
-            case .liquid: LiquidSwitch(theme: theme).makeBody(configuration: configuration)
+            case .liquid, .cut: LiquidSwitch(theme: theme).makeBody(configuration: configuration)
             }
         }
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
@@ -145,7 +145,7 @@ struct SoundVolume: View {
                 bar
                 Text(figure).font(theme.font(13, digits: true)).frame(width: 40, alignment: .trailing)
             }
-        case .liquid:
+        case .liquid, .cut:
             HStack(spacing: 10) {
                 Button(action: mute) { speaker.font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28).contentShape(Circle()) }
                     .buttonStyle(HoverButtonStyle(theme: theme, radius: 14))
@@ -162,7 +162,7 @@ struct SoundVolume: View {
         Group {
             switch theme.kit {
             case .standard: LevelBar(value: value, theme: theme, set: set)
-            case .liquid: GeometryReader { LiquidSlider(value: Binding(get: { value }, set: set), width: $0.size.width, theme: theme) }.frame(height: LiquidSlider.height)
+            case .liquid, .cut: GeometryReader { LiquidSlider(value: Binding(get: { value }, set: set), width: $0.size.width, theme: theme) }.frame(height: LiquidSlider.height)
             }
         }
         .accessibilityElement()
@@ -204,7 +204,7 @@ struct EqualizerTitle: View {
     var body: some View {
         switch theme.kit {
         case .standard: Text("Equalizer").font(theme.font(14, .medium))
-        case .liquid: Text("Equalizer").font(theme.font(15, .bold))
+        case .liquid, .cut: Text("Equalizer").font(theme.font(15, .bold))
         }
     }
 }
@@ -230,7 +230,7 @@ struct EqualizerPresets: View {
                     }
                 }
             }
-        case .liquid:
+        case .liquid, .cut:
             LiquidRail(theme: theme) {
                 ForEach(Equalizer.presets) { preset in
                     button(preset) { LiquidSegment(name: preset.name, chosen: preset.name == chosen, size: 12.5, height: 28, wide: true, theme: theme, space: space) }
@@ -268,7 +268,7 @@ struct EqualizerBands: View {
             }
             .frame(height: 138)
             .opacity(on ? 1 : 0.5)
-        case .liquid:
+        case .liquid, .cut:
             LiquidEqualizer(gains: gains, on: on, tall: last, theme: theme, set: set)
                 .accessibilityHidden(true)
                 // One of each band, as large as its tenth.
@@ -345,7 +345,7 @@ struct SoundRemark: View {
         }
         switch theme.kit {
         case .standard: line.font(theme.font(11)).foregroundStyle(Color(theme.secondaryText))
-        case .liquid: line.font(theme.font(12, .medium)).foregroundStyle(Color(theme.quiet))
+        case .liquid, .cut: line.font(theme.font(12, .medium)).foregroundStyle(Color(theme.quiet))
         }
     }
 }
@@ -360,7 +360,7 @@ struct SignInWords: View {
     var body: some View {
         switch theme.kit {
         case .standard: Text(text).foregroundStyle(Color(theme.secondaryText))
-        case .liquid: Text(text).font(theme.font(13.5, .medium)).foregroundStyle(Color(theme.quiet)).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
+        case .liquid, .cut: Text(text).font(theme.font(13.5, .medium)).foregroundStyle(Color(theme.quiet)).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -373,7 +373,7 @@ struct SignInWays<Rows: View>: View {
     var body: some View {
         switch theme.kit {
         case .standard: VStack(alignment: .leading, spacing: 12) { rows }
-        case .liquid: VStack(alignment: .leading, spacing: 8) { rows }
+        case .liquid, .cut: VStack(alignment: .leading, spacing: 8) { rows }
         }
     }
 }
@@ -398,12 +398,12 @@ struct SignInRow: View {
                 .frame(height: 38)
                 .background(RoundedRectangle(cornerRadius: min(theme.radius, 10), style: .continuous).fill(Color(theme.text).opacity(0.08)))
                 .contentShape(Rectangle())
-            case .liquid:
-                let row = RoundedRectangle(cornerRadius: 20, style: .continuous)
+            case .liquid, .cut:
+                let row = theme.block(20)
                 HStack(spacing: 11) {
                     Image(systemName: elsewhere ? "arrow.up.forward" : "person.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(elsewhere ? theme.text : theme.onLiquid))
                         .frame(width: 28, height: 28)
-                        .background { if elsewhere { Circle().fill(theme.vessel) } else { Circle().fill(theme.dip) } }
+                        .background { if elsewhere { theme.disc.fill(theme.vessel) } else { theme.disc.fill(theme.dip) } }
                     Text(title).font(theme.font(14.5, .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
                 }
@@ -435,7 +435,7 @@ struct SignInRemark: View {
                     Text(text)
                 }
             }
-        case .liquid:
+        case .liquid, .cut:
             HStack(spacing: 10) {
                 if let symbol {
                     Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)

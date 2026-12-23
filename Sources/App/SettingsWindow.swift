@@ -247,7 +247,7 @@ private struct LookPage: View {
                 SettingsChoice(label: "Text size", selection: Binding(get: { look.text.size }, set: { size in change { $0.text.size = size } }),
                                options: TextLook.Size.allCases.map { ($0, $0.name) }, kind: .few, theme: theme)
                 // Only Liquid draws its words heavier than macOS does. Its own window keeps the line, or the styles would move as they are tried.
-                if look.theme.kit == .liquid || theme.kit == .liquid {
+                if look.theme.kit != .standard || theme.kit != .standard {
                     SettingsSwitch(label: "Bold text", isOn: Binding(get: { look.text.isBold }, set: { bold in change { $0.text.isBold = bold } }), theme: theme)
                         .disabled(look.theme.kit != .liquid)
                 }
@@ -475,7 +475,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let view = NSHostingView(rootView: SettingsView(model: model, clock: clock, updates: .shared))
         switch kit {
         case .standard: break
-        case .liquid:
+        case .liquid, .cut:
             // The page goes up under the title bar, whose buttons follow its colours.
             window.styleMask.insert(.fullSizeContentView)
             (window.titlebarAppearsTransparent, window.titleVisibility) = (true, .hidden)
@@ -490,7 +490,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             }
         }
         window.contentView = view
-        if kit == .liquid { window.setContentSize(kit.settings.window) }
+        if kit != .standard { window.setContentSize(kit.settings.window) }
         return window
     }
 

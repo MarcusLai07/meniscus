@@ -49,7 +49,7 @@ struct BackdropView: View {
     @ViewBuilder private func piece(_ shape: BarShape, _ theme: Theme) -> some View {
         let theme = shape.solid ? theme.solid : theme
         switch shape.role {
-        case .bar: Color(theme.barFill ?? RGBA(0, alpha: 0))
+        case .bar: Color(theme.barFill ?? RGBA(0, alpha: 0)).overlay(alignment: .bottom) { if theme.cut?.meter == .scale { BarRuler(theme: theme) } }
         case .menus: Island(theme: theme, fill: theme.menusFill, sides: shape.sides)
         case .items: Island(theme: theme, fill: theme.itemsFill, sides: shape.sides)
         }

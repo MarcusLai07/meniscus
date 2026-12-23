@@ -19,6 +19,7 @@ struct HiddenCoverState: Equatable {
     /// The arrow, and the pieces that reach into the cover, in its own coordinates.
     var handle: CGRect = .zero
     var haze: [Haze]?
+    var ruler: BarPlace?
     var pieces: [BarShape] = []
 }
 
@@ -48,6 +49,7 @@ struct HiddenCoverView: View {
                     let end = theme.opaqueBar || theme.isClear ? nil : state.pieces.map(\.rect.minX).filter { $0 > 0 }.max().map { $0 + min(theme.radius, 14) }
                     Stretch(theme: theme, fades: state.pieces.contains { $0.rect.minX < 0 } ? [] : .leading, haze: state.haze)
                         .frame(width: min(end ?? proxy.size.width, proxy.size.width))
+                    if let place = state.ruler { BarRuler(place: place, theme: theme).frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottomLeading).clipped() }
                     // The backdrop's pieces lie under the real icons, so the parts of them that reach in
                     // here are drawn again, at the same place.
                     ForEach(Array(state.pieces.enumerated()), id: \.offset) { _, piece in Island(theme: piece.solid ? theme.solid : theme, fill: theme.itemsFill, sides: piece.sides).at(piece.rect) }
@@ -127,7 +129,7 @@ struct RevealView: View {
         }
         .padding(.vertical, Self.padding).padding(.horizontal, theme.panel.sides)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PanelBack(theme: theme, glow: 3))
+        .panelBack(theme, glow: 3)
     }
 
     @ViewBuilder private func label(_ entry: RevealEntry) -> some View {

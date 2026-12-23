@@ -10,6 +10,8 @@ enum ClockFace: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var name: String { rawValue.capitalized }
+    /// The first is the style's own, and called as it is.
+    func name(in theme: Theme) -> String { self == .liquid ? theme.cut == nil ? name : theme.style.name : name }
     var next: ClockFace { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % Self.allCases.count] }
 }
 
@@ -22,11 +24,13 @@ struct ClockRow: View {
         // Once a second: a hand that glides took a fifth of a processor core. Liquid lies still for a minute.
         TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: face == .liquid ? 60 : 1)) { context in
             let now = moment ?? context.date
-            HStack(spacing: 16) {
-                AnalogClock(theme: theme, face: face, date: now).frame(width: 108, height: 108).accessibilityHidden(true)
-                DigitalClock(theme: theme, face: face, date: now)
+            if theme.cut != nil, face == .liquid { CutClock(theme: theme, date: now) } else {
+                HStack(spacing: 16) {
+                    AnalogClock(theme: theme, face: face, date: now).frame(width: 108, height: 108).accessibilityHidden(true)
+                    DigitalClock(theme: theme, face: face, date: now)
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
         }
     }
 }
@@ -182,7 +186,7 @@ struct AnalogClock: View {
             var dial = Dial(context: context, theme: theme, middle: CGPoint(x: size.width / 2, y: size.height / 2),
                             radius: min(size.width, size.height) / 2 * 0.87, hour: hour, minute: minute, second: second, day: day)
             switch face {
-            case .liquid: dial.liquid()
+            case .liquid: if theme.cut == nil { dial.liquid() } else { dial.gauge() }
             case .neon: dial.neon()
             case .classic: dial.classic()
             case .minimal: dial.minimal()
@@ -274,6 +278,19 @@ private struct Dial {
         marks(Color(theme.onLiquid))
         context = all
         context.stroke(circle(middle, radius - 0.5), with: .color(text.opacity(0.2)), lineWidth: 1)
+    }
+
+    /// A cut style's own: marks and two hands. It lies still for a minute, as Liquid's does.
+    mutating func gauge() {
+        radius /= 0.87
+        ticks(60, from: 1, to: 5, 1, Color(theme.hair), skipping: 5)
+        ticks(12, from: 1, to: 9, 2, text)
+        if radius > 40 {
+            for number in [3, 6, 9, 12] { context.draw(Text("\(number)").font(theme.font(11 * unit, .semibold)).foregroundColor(text), at: point(Double(number) / 12, radius - 17 * unit)) }
+        }
+        hand(hour, 0.44, 4, text)
+        hand(minute, 0.72, 2.6, text)
+        dot(middle, 4, Color(theme.link))
     }
 
     /// A ring that fills as the minute passes.

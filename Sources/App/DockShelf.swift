@@ -243,10 +243,10 @@ struct ShelfDesktopsView: View {
                     Button { model.go(to: tile.id) } label: {
                         ZStack {
                             if lit {
-                                RoundedRectangle(cornerRadius: small ? s / 4 : s / 4, style: .continuous).fill(theme.pour).opacity(0.3)
-                                RoundedRectangle(cornerRadius: s / 4, style: .continuous).strokeBorder(theme.pour, lineWidth: 2)
+                                theme.block(s / 4).fill(theme.pour).opacity(0.3)
+                                theme.block(s / 4).strokeBorder(theme.pour, lineWidth: 2)
                             } else {
-                                RoundedRectangle(cornerRadius: s / 4, style: .continuous).fill(Color(theme.text).opacity(0.07))
+                                theme.block(s / 4).fill(Color(theme.text).opacity(0.07))
                             }
                             if small {
                                 Circle().fill(Color(lit ? theme.text : theme.secondaryText)).frame(width: s / 8, height: s / 8)
@@ -294,7 +294,7 @@ struct ShelfMusicView: View {
                         MusicCover(image: model.cover, theme: theme, size: s * 0.8)
                             .padding(s * 0.1)
                             .overlay {
-                                RoundedRectangle(cornerRadius: s / 4, style: .continuous)
+                                theme.block(s / 4)
                                     .trim(from: 0, to: model.playback.fraction(now: context.date))
                                     .stroke(theme.pour, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                             }
@@ -314,8 +314,8 @@ struct ShelfMusicView: View {
                                 TimelineView(.periodic(from: .now, by: 1)) { context in
                                     GeometryReader { proxy in
                                         ZStack(alignment: .leading) {
-                                            Capsule().fill(Color(theme.text).opacity(0.16))
-                                            Capsule().fill(theme.pour).frame(width: proxy.size.width * model.playback.fraction(now: context.date))
+                                            theme.tablet.fill(Color(theme.text).opacity(0.16))
+                                            theme.tablet.fill(theme.pour).frame(width: proxy.size.width * model.playback.fraction(now: context.date))
                                         }
                                     }
                                     .frame(height: 3)
@@ -394,7 +394,7 @@ struct ShelfTubeView: View {
                     Capsule().fill(Color(theme.text)).frame(width: 3, height: height - 6).offset(x: x(now) - 1.5, y: 3)
                 }
                 .frame(width: proxy.size.width, height: height)
-                .clipShape(Capsule())
+                .clipShape(theme.tablet)
             }
             .offset(y: look.hidden ? proxy.size.height : 0)
         }
@@ -436,6 +436,6 @@ private struct ShelfCard: View {
         .padding(theme.card.padding)
         .frame(width: DayCardView.width, alignment: .leading)
         .foregroundStyle(Color(theme.text))
-        .background(PanelBack(theme: theme))
+        .panelBack(theme)
     }
 }

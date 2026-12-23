@@ -100,8 +100,9 @@ struct PillView: View {
                 .padding(.horizontal, 4)
                 .frame(maxHeight: .infinity)
                 .background(
-                    Capsule().fill(Color(model.state.theme.accent).opacity(open ? 0.28 : 0)).padding(.vertical, 3)
+                    model.state.theme.tablet.fill(Color(model.state.theme.accent).opacity(open ? 0.28 : 0)).padding(.vertical, 3)
                 )
+                .tinted(open ? 0.3 : 0, model.state.theme)
                 .reaching(up: model.state.seat.top)
         }
         .buttonStyle(HoverButtonStyle(theme: model.state.theme, radius: 12, inset: 3, top: model.state.seat.top))
@@ -161,25 +162,46 @@ struct ClockText: View {
         TimelineView(.everyMinute) { context in
             let now = moment ?? context.date
             let _ = Draws.count("clock")
+            let fields = self.theme.cut?.meter == .field, theme = fields ? self.theme.onField(0) : self.theme
             ViewThatFits(in: .horizontal) {
                 if let cue {
-                    counting(cue, now)
+                    counting(cue, now, theme)
+                } else if theme.cut?.meter == .bar || theme.cut?.meter == .dots {
+                    parted(now, day: true, theme)
+                    parted(now, day: false, theme)
                 } else {
                     Text(Self.text(now, weekday: true, day: true))
                     Text(Self.text(now, weekday: true, day: false))
                 }
-                Text(Self.text(now, weekday: false, day: false))
+                if theme.cut?.meter == .dots { Figure(text: Self.text(now, weekday: false, day: false), size: 13, theme: theme) } else { Text(Self.text(now, weekday: false, day: false)) }
             }
             .font(theme.font(13, digits: true))
             .lineLimit(1)
+            .padding(.horizontal, fields ? 6 : 0)
+            .barField(0, fields ? self.theme : .classic)
         }
         .help(cue.map { "“\($0.event.title)” \($0.minutes == 0 ? "starts now" : "in \($0.minutes) min")" } ?? "")
     }
 
-    private func counting(_ cue: Cue, _ now: Date) -> some View {
+    /// The day on a tab, or the time in dots.
+    private func parted(_ now: Date, day: Bool, _ theme: Theme) -> some View {
+        let words = ClockWords.now, date = [words.weekday, day ? words.day : nil].compactMap { $0?.string(from: now) }.joined(separator: " "), time = Self.text(now, weekday: false, day: false)
+        return HStack(spacing: 6) {
+            if theme.cut?.meter == .bar {
+                Text(date).padding(.horizontal, 5).barField(0, theme)
+                Text(time)
+            } else {
+                Text(date).font(theme.font(11.5)).foregroundStyle(Color(theme.isClear ? theme.text : theme.secondaryText))
+                Figure(text: time, size: 13, theme: theme)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func counting(_ cue: Cue, _ now: Date, _ theme: Theme) -> some View {
         HStack(spacing: 5) {
             CueMark(theme: theme, color: cue.event.color)
-            Text(cue.text).fontWeight(.semibold).foregroundStyle(Neon.sweep(theme))
+            Text(cue.text).fontWeight(.semibold).foregroundStyle(theme.cut == nil ? AnyShapeStyle(Neon.sweep(theme)) : AnyShapeStyle(Color(theme.legible(theme.liquid[0]))))
             Text(Self.text(now, weekday: false, day: false))
         }
     }

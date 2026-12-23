@@ -23,7 +23,7 @@ struct TraySettings: View {
                 }
                 side
             }
-        case .liquid:
+        case .liquid, .cut:
             VStack(alignment: .leading, spacing: 10) {
                 SettingsTitle(text: "More widgets", theme: theme).padding(.horizontal, 6).padding(.top, 6)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {

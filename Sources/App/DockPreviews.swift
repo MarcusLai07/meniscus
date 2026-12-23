@@ -51,7 +51,7 @@ struct PreviewView: View {
         Group { if scrolls { ScrollView(.vertical, showsIndicators: false) { content } } else { content } }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .foregroundStyle(Color(model.theme.text))
-            .background(PanelBack(theme: model.theme))
+            .panelBack(model.theme)
     }
 
     private var content: some View {
@@ -96,14 +96,14 @@ private struct PreviewCard: View {
                 .opacity(lit ? 1 : 0.5)
         }
         .padding(8)
-        .background { RoundedRectangle(cornerRadius: theme.kit == .liquid ? 18 : 8, style: .continuous).fill(Color(theme.text).opacity(lit ? 0.12 : Theme.trayTint * 0.6)) }
+        .background { theme.block(theme.kit == .standard ? 8 : 18).fill(Color(theme.text).opacity(lit ? 0.12 : Theme.trayTint * 0.6)) }
         .onHover { isOver = $0 }
         .animation(Motion.spring, value: isOver)
     }
 
     /// Until it is there, and for a window that opened seconds ago, the app's icon.
     @ViewBuilder private var picture: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = model.theme.block(6)
         if let image = model.pictures[one.id] {
             Image(decorative: image, scale: 2).resizable().interpolation(.high).aspectRatio(contentMode: .fit).clipShape(shape)
         } else {

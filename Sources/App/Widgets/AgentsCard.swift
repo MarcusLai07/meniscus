@@ -14,7 +14,7 @@ struct AgentsCard: View {
             case .connect: connect
             case .shell: shell
             default:
-                tabs
+                if theme.cut == nil { tabs }
                 switch shown {
                 case .asks: asks
                 case .usage: usage
@@ -47,6 +47,9 @@ struct AgentsCard: View {
         }
     }
 
+    /// Under the heading in a cut style, where the heading is part of the panel's edge.
+    @ViewBuilder private var under: some View { if theme.cut != nil { tabs } }
+
     private func quiet(_ text: String) -> some View {
         Text(text).font(theme.font(12, .medium)).foregroundStyle(Color(theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
     }
@@ -60,7 +63,7 @@ struct AgentsCard: View {
     private func box<Content: View>(long: Bool, most: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
         let inside = VStack(alignment: .leading, spacing: 6) { content() }.padding(theme.pool.padding).frame(maxWidth: .infinity, alignment: .leading)
         return Group { if long { ScrollView { inside }.frame(height: most) } else { inside } }
-            .background(RoundedRectangle(cornerRadius: theme.pool.radius, style: .continuous).fill(theme.tray))
+            .background(CardGround(theme: theme, radius: theme.pool.radius))
     }
 
     private func back(_ title: String) -> some View {
@@ -75,9 +78,10 @@ struct AgentsCard: View {
     @ViewBuilder private var asks: some View {
         if let question = widget.held ?? widget.state.questions.first {
             let count = widget.state.questions.count, isGone = widget.held != nil
-            CardTitle(text: "Claude Code asks", theme: theme) {
+            CardTitle(text: "Claude Code asks", isName: true, theme: theme) {
                 Text(question.project + (count > 1 && !isGone ? " · 1 of \(count)" : ""))
             }
+            under
             HStack(alignment: .firstTextBaseline) {
                 Text(question.asks).font(theme.font(13.5, .bold)).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
@@ -164,6 +168,7 @@ struct AgentsCard: View {
     @ViewBuilder private var running: some View {
         let all = rows, isNew = widget.settingsFile.connection != .whole
         CardTitle("Now", theme: theme)
+        under
         if let trouble = widget.trouble { CardNote(symbol: "exclamationmark.triangle", text: trouble, theme: theme) }
         if isNew, all.isEmpty {
             CardAsk(symbol: "terminal", title: "Connect Claude Code", text: "See its questions here and answer them, and how much is used.",
@@ -206,6 +211,7 @@ struct AgentsCard: View {
     @ViewBuilder private var usage: some View {
         let used = widget.state.usage
         CardTitle("Usage", theme: theme)
+        under
         if used == AgentUsage() {
             CardNote(symbol: "gauge.with.dots.needle.33percent", text: "No reading yet. It comes with Claude Code’s status line, after an answer, on a Claude subscription.", theme: theme)
         } else {
@@ -237,6 +243,7 @@ struct AgentsCard: View {
 
     @ViewBuilder private var gitHub: some View {
         CardTitle("Waiting on you", theme: theme)
+        under
         if let trouble = widget.gitHubTrouble { CardNote(symbol: "exclamationmark.triangle", text: trouble, theme: theme) }
         if let pulls = widget.pulls {
             if pulls.isEmpty { CardNote(symbol: "checkmark", text: "Nothing waits on you.", theme: theme) }

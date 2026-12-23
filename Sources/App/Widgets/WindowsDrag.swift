@@ -11,7 +11,7 @@ struct WindowPool: View {
     var theme: Theme
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: theme.kit == .liquid ? 26 : 12, style: .continuous)
+        let shape = theme.block(theme.kit == .standard ? 12 : 26)
         ZStack {
             shape.fill(theme.filling).opacity(0.3)
             shape.strokeBorder(theme.filling, lineWidth: 2.5)

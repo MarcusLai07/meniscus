@@ -21,7 +21,7 @@ extension PanelPictures {
             // As it is until the person turns it off.
             theme.levels = true
             return (name, theme)
-        }
+        } + PanelPictures.cuts
         for kind in kinds {
             let samples = kind.type.samples(host)
             if samples.isEmpty { print("widget \(kind.rawValue) has no samples") }
@@ -44,7 +44,7 @@ extension PanelPictures {
                             let _ = widget.show(face: face.id)
                             let part = WidgetStrip.Part(kind, widget.glance, theme)
                             VStack(spacing: 6) {
-                                TrayTileView(widget: widget, live: nil, wide: widget.wide, look: look).foregroundStyle(Color(theme.text)).padding(8).background(Island(theme: theme, radius: 18))
+                                TrayTileView(widget: widget, live: nil, wide: widget.wide, look: look).foregroundStyle(Color(theme.text)).padding(8).background(Island(theme: theme, radius: 18, glass: theme.cut != nil))
                                 GlanceWords(glance: widget.glance, theme: theme)
                                 .foregroundStyle(Color(theme.text)).frame(width: part.width, height: 27).background(Island(theme: theme))
                                 Text(face.name).font(.system(size: 10)).foregroundStyle(.white.opacity(0.8))
@@ -83,7 +83,7 @@ extension PanelPictures {
                             TrayTileView(widget: widget, live: nil, look: look)
                             if let live { TrayTileView(widget: widget, live: live, look: look) }
                         }
-                        .foregroundStyle(Color(theme.text)).padding(10).background(Island(theme: theme, radius: theme.dock(icon: 48, height: 68).radius))
+                        .foregroundStyle(Color(theme.text)).padding(10).background(Island(theme: theme, radius: theme.dock(icon: 48, height: 68).radius, glass: theme.cut != nil))
                         GlanceWords(glance: widget.glance, theme: theme)
                         .foregroundStyle(Color(theme.text)).frame(width: part.width, height: 27).padding(.horizontal, 2).background(Island(theme: theme))
                     }

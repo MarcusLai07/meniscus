@@ -12,7 +12,7 @@ struct MailMark: View {
 
     var body: some View {
         let colour = theme.liquid[MailRules.colour(detail?.address ?? "", of: theme.liquid.count)]
-        Circle().fill(Color(colour)).frame(width: size, height: size)
+        theme.disc.fill(Color(colour)).frame(width: size, height: size)
             .overlay { Text(detail.map { MailRules.initial($0.name) } ?? "").font(theme.font(size * 0.42, .bold)).foregroundStyle(Color(colour.ink)) }
             .accessibilityHidden(true)
     }
@@ -100,7 +100,7 @@ struct MailCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(detail?.name ?? "Reading…").font(theme.font(13.5, .bold)).lineLimit(1)
-                        Circle().fill(theme.filling).frame(width: 7, height: 7)
+                        theme.disc.fill(theme.filling).frame(width: 7, height: 7)
                         Spacer(minLength: 4)
                         if !isOver { Text(StampWords.stamp(head.date, now: now)).font(theme.font(11.5, .medium, digits: true)).foregroundStyle(quiet).lineLimit(1).fixedSize() }
                     }
@@ -150,6 +150,8 @@ struct MailCard: View {
             Text(verbatim: reading.detail.subject).font(theme.font(15, .bold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         }
+        // A subject is too long for a tab, and other headings hang over the panel's edge there.
+        .padding(.top, theme.cut?.heading == .tab ? 14 : 0)
         HStack(spacing: 10) {
             MailMark(detail: reading.detail, size: 34, theme: theme)
             VStack(alignment: .leading, spacing: 1) {

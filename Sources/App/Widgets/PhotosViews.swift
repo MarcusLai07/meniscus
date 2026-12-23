@@ -31,7 +31,7 @@ struct PhotosCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.pool.gap) {
-            CardTitle(text: "Photos", theme: theme) {
+            CardTitle(text: "Photos", isName: true, theme: theme) {
                 if widget.access.reads { albumMenu }
             }
             switch widget.access {
@@ -69,7 +69,7 @@ struct PhotosCard: View {
                 Text(verbatim: widget.album.name).font(theme.font(12.5, .medium)).lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold))
             }
-            .foregroundStyle(quiet).contentShape(Rectangle())
+            .foregroundStyle(Color(theme.beside(heading: "Photos").secondaryText)).contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).accessibilityLabel("Album")
     }

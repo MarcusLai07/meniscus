@@ -37,7 +37,8 @@ public struct TextLook: Hashable, Sendable {
     /// Both by their place from ultra light, 0, to black, 8. Regular is 3 and semibold 5.
     public func weight(_ drawn: Int, _ kit: Kit) -> Int {
         switch kit {
-        case .standard: drawn
+        // A cut style's own weights are part of how it looks.
+        case .standard, .cut: drawn
         case .liquid: isBold ? min(drawn + 1, 8) : drawn > 3 ? min(drawn - 1, 5) : drawn
         }
     }

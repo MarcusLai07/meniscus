@@ -33,7 +33,7 @@ struct LiquidEqualizer: View {
                         }
                     }
             }
-            .frame(height: pull?.tall ?? tall ? 194 : 150)
+            .frame(height: (pull?.tall ?? tall ? 194 : 150) - (theme.cut?.face == .compressed ? 8 : 0))
             HStack(spacing: 0) {
                 ForEach(gains.indices, id: \.self) { band in
                     Text(EqualizerBands.name(band)).font(theme.font(11.5, .semibold)).lineLimit(1).frame(maxWidth: .infinity)
@@ -44,14 +44,16 @@ struct LiquidEqualizer: View {
     }
 
     private var tank: some View {
-        let glass = RoundedRectangle(cornerRadius: 26, style: .continuous), level = Array(repeating: 0.0, count: gains.count)
+        let glass = theme.block(26), level = Array(repeating: 0.0, count: gains.count)
         return ZStack {
             glass.fill(theme.vessel)
-            theme.pour.opacity(on ? 1 : 0.4).mask(Curve(gains: Gains(on ? gains : level)))
+            if let cut = theme.cut, cut.meter != .scale, cut.meter != .rule { Columns(gains: Gains(on ? gains : level), theme: theme).opacity(on ? 1 : 0.4) } else {
+                theme.pour.opacity(on ? 1 : 0.4).mask(Curve(gains: Gains(on ? gains : level)))
+            }
             Ways().stroke(Color(theme.text).opacity(0.12), lineWidth: 1.5)
             Middle().stroke(Color(theme.text).opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
             glass.strokeBorder(theme.rim, lineWidth: 1)
-            Floats(gains: Gains(gains)).fill(.white).shadow(color: .black.opacity(0.35), radius: 1.5, y: 0.5).opacity(on ? 1 : 0.5)
+            Floats(gains: Gains(gains), shape: theme.disc).fill(.white).shadow(color: .black.opacity(0.35), radius: 1.5, y: 0.5).opacity(on ? 1 : 0.5)
         }
         .clipShape(glass)
         // From one preset to the next. What is pulled stays under the pointer.
@@ -63,7 +65,7 @@ struct LiquidEqualizer: View {
     private func figure(_ band: Int, in size: CGSize) -> some View {
         let gain = gains[band], float = Equalizer.float(band, gain: gain, in: size), width: CGFloat = 38
         return Text(gain == 0 ? "0" : String(format: "%+g", gain)).font(theme.font(11, .bold, digits: true)).foregroundStyle(Color(theme.text))
-            .frame(width: width, height: 18).background(Capsule().fill(Color(theme.panelFill)))
+            .frame(width: width, height: 18).background(theme.tablet.fill(Color(theme.panelFill)))
             .position(x: min(max(float.x, width / 2 + 4), size.width - width / 2 - 4), y: float.y + (float.y > 36 ? -21 : 21))
             .allowsHitTesting(false)
     }
@@ -91,15 +93,33 @@ private struct Curve: Shape {
     }
 }
 
+/// One of the style's meters for each band, from the foot up to its float.
+private struct Columns: View, Animatable {
+    var gains: Gains
+    var theme: Theme
+    var animatableData: Gains { get { gains } set { gains = newValue } }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size, touch = theme.cut?.meter == .field, width = touch ? size.width / CGFloat(max(gains.each.count, 1)) : theme.cut?.meter == .dots ? 8 : 18
+            ForEach(gains.each.indices, id: \.self) { band in
+                let float = Equalizer.float(band, gain: gains.each[band], in: size)
+                CutMeter(level: 1 - float.y / size.height, theme: theme, upright: true).frame(width: width, height: size.height).position(x: float.x, y: size.height / 2)
+            }
+        }
+    }
+}
+
 private struct Floats: Shape {
     var gains: Gains
+    var shape: Tablet
     var animatableData: Gains { get { gains } set { gains = newValue } }
 
     func path(in rect: CGRect) -> Path {
         Path { path in
             for (band, gain) in gains.each.enumerated() {
                 let middle = Equalizer.float(band, gain: gain, in: rect.size)
-                path.addEllipse(in: CGRect(x: rect.minX + middle.x - 7, y: rect.minY + middle.y - 7, width: 14, height: 14))
+                path.addPath(shape.path(in: CGRect(x: rect.minX + middle.x - 7, y: rect.minY + middle.y - 7, width: 14, height: 14)))
             }
         }
     }

@@ -118,6 +118,7 @@ swift run meniscus --panels DIR  # pictures of the panels and the pill in every 
                                 #   signing in say something else to VoiceOver in Liquid than in the
                                 #   other styles
 swift run meniscus --panels DIR --only weather,mail  # those widgets' pictures alone
+scripts/pictures.sh DIR [NAMES]  # the same pictures in a sixth of the time, or those with these words in their names
 swift run meniscus --check weather  # what that widget can read on this Mac, in counts; asks for nothing
 scripts/same-pictures.sh OLD NEW  # compares two folders of those, byte for byte: they all show the
                                 #   same moment, so only a change to the drawing makes a difference,

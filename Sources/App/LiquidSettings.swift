@@ -42,7 +42,8 @@ struct LiquidRail<Choices: View>: View {
     @ViewBuilder var choices: Choices
 
     var body: some View {
-        HStack(spacing: 2) { choices }.padding(3).background(Capsule().fill(Color(theme.text).opacity(0.08)))
+        if theme.cut != nil { HStack(spacing: theme.cut?.meter == .field ? 0 : 2) { choices }.modifier(CutRail(theme: theme)) }
+        else { HStack(spacing: 2) { choices }.padding(3).background(Capsule().fill(Color(theme.text).opacity(0.08))) }
     }
 }
 
@@ -57,6 +58,10 @@ struct LiquidSegment: View {
     var space: Namespace.ID
 
     var body: some View {
+        if theme.cut != nil { CutSegment(name: name, chosen: chosen, size: size, height: height, wide: wide, theme: theme) } else { drawn }
+    }
+
+    private var drawn: some View {
         Text(name).font(theme.font(size, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             .foregroundStyle(Color(chosen ? theme.onLiquid : theme.quiet))
             .padding(.horizontal, wide ? 4 : 13)
@@ -87,7 +92,7 @@ struct LiquidSegments<Value: Hashable>: View {
         .fixedSize(horizontal: !wide, vertical: true)
         // Only here: what is chosen goes to the real bar in the same moment, where nothing should swim after it.
         .animation(Motion.spring, value: selection)
-        .modifier(Moved(theme: theme, around: Capsule()) { direction in
+        .modifier(Moved(theme: theme, around: theme.tablet) { direction in
             let to = (options.firstIndex { $0.0 == selection } ?? 0) + (direction == .left || direction == .up ? -1 : 1)
             if options.indices.contains(to) { selection = options[to].0 }
         })
@@ -120,15 +125,15 @@ struct LiquidMenu<Value: Hashable>: View {
             }
             .foregroundStyle(Color(theme.text))
             .padding(.leading, 14).padding(.trailing, 11).frame(height: 32)
-            .background(Capsule().fill(Color(theme.text).opacity(0.09)))
-            .contentShape(Capsule())
+            .background { if theme.cut == nil { Capsule().fill(Color(theme.text).opacity(0.09)) } else { Ground(theme: theme, shape: theme.tablet, fill: theme.soft) } }
+            .contentShape(theme.tablet)
         }
         .menuStyle(.button).buttonStyle(AsDrawn()).menuIndicator(.hidden)
         .focused($focused).focusEffectDisabled()
         .accessibilityRepresentation {
             Picker(label, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.menu).labelsHidden()
         }
-        .overlay { if focused { Capsule().inset(by: -3).strokeBorder(Color(theme.focus), lineWidth: 2) } }
+        .overlay { if focused { theme.tablet.inset(by: -3).strokeBorder(Color(theme.focus), lineWidth: 2) } }
         .compositingGroup().opacity(isEnabled ? 1 : 0.45)
         // A long name gives way.
         .fixedSize(horizontal: false, vertical: true)
@@ -159,12 +164,12 @@ struct LiquidSwitch: ToggleStyle {
         var body: some View {
             let theme = style.theme, size = style.small ? CGSize(width: 36, height: 20) : CGSize(width: 42, height: 24)
             Button { isOn.toggle() } label: {
-                ZStack(alignment: isOn ? .trailing : .leading) {
+                if theme.cut != nil { CutSwitchFace(isOn: isOn, tint: style.tint, small: style.small, theme: theme).contentShape(Rectangle()) } else { ZStack(alignment: isOn ? .trailing : .leading) {
                     Capsule().fill(Color(theme.text).opacity(0.16))
                     Group { if let tint = style.tint { Color(tint) } else { theme.pour } }.mask(Filling(level: isOn ? 1 : 0))
                     Circle().fill(.white).shadow(color: .black.opacity(0.3), radius: 1, y: 0.5).padding(3)
                 }
-                .frame(width: size.width, height: size.height).clipShape(Capsule()).contentShape(Capsule())
+                .frame(width: size.width, height: size.height).clipShape(Capsule()).contentShape(Capsule()) }
             }
             .buttonStyle(.plain)
             .animation(Motion.spring, value: isOn)
@@ -185,13 +190,15 @@ struct LiquidSlider: View {
     var body: some View {
         let knob = Self.height, way = width - knob, x = way * min(max(value, 0), 1)
         ZStack(alignment: .leading) {
-            LiquidTube(level: (x + knob / 2) / width, theme: theme).frame(height: 14)
-            Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 2, y: 1).frame(width: knob, height: knob).offset(x: x)
+            if theme.cut != nil { CutSliderFace(value: value, width: width, height: knob, theme: theme) } else {
+                LiquidTube(level: (x + knob / 2) / width, theme: theme).frame(height: 14)
+                Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 2, y: 1).frame(width: knob, height: knob).offset(x: x)
+            }
         }
         .frame(width: width, height: knob)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0).onChanged { value = min(max(($0.location.x - knob / 2) / way, 0), 1) })
-        .modifier(Moved(theme: theme, around: Capsule()) { direction in
+        .modifier(Moved(theme: theme, around: theme.tablet) { direction in
             // Up is more, as everywhere.
             value = min(max(value + (direction == .left || direction == .down ? -0.05 : 0.05), 0), 1)
         })
@@ -207,21 +214,21 @@ struct LiquidSwatch: View {
     var theme: Theme
 
     var body: some View {
-        let own = Theme(palette, style: .liquid)
+        let own = Theme(palette, style: theme.kit == .cut ? theme.style : .liquid)
         ZStack {
             if palette.id == "custom" {
-                Circle().fill(Color(theme.text).opacity(0.1))
+                theme.disc.fill(Color(theme.text).opacity(0.1))
                 Image(systemName: "eyedropper").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color(theme.text))
             } else {
-                Circle().fill(Color(palette.base))
-                Circle().fill(own.vessel)
-                own.pour.mask(Level(level: 0.55, climb: 2))
-                Circle().strokeBorder(Color(theme.text).opacity(0.25), lineWidth: 1)
+                theme.disc.fill(Color(palette.base))
+                theme.disc.fill(own.vessel)
+                if theme.cut == nil { own.pour.mask(Level(level: 0.55, climb: 2)) } else { LinearGradient(colors: palette.glow.map { Color($0) }, startPoint: .leading, endPoint: .trailing).mask(Along(level: 0.55, upright: true)) }
+                theme.disc.strokeBorder(Color(theme.text).opacity(0.25), lineWidth: 1)
             }
         }
-        .clipShape(Circle()).frame(width: 42, height: 42)
-        .overlay { if chosen { Circle().inset(by: -5).strokeBorder(Color(theme.mark), lineWidth: 2) } }
-        .padding(5).contentShape(Circle())
+        .clipShape(theme.disc).frame(width: 42, height: 42)
+        .overlay { if chosen { theme.disc.inset(by: -5).strokeBorder(Color(theme.mark), lineWidth: 2) } }
+        .padding(5).contentShape(theme.disc)
     }
 }
 
@@ -231,8 +238,13 @@ struct StylePicture: View {
     var palette: Palette
 
     var body: some View {
-        let theme = Theme(palette, style: style), drawn = CGSize(width: 82, height: 40), scale = 114 / drawn.width
-        ZStack(alignment: .top) {
+        let theme = Theme(palette, style: style)
+        Group { if theme.cut != nil { CutPicture(theme: theme) } else { pieces(theme) } }.accessibilityHidden(true)
+    }
+
+    private func pieces(_ theme: Theme) -> some View {
+        let drawn = CGSize(width: 82, height: 40)
+        return ZStack(alignment: .top) {
             Color(RGBA(0x5F7CA6))
             Color(theme.barFill ?? RGBA(0, alpha: 0)).frame(height: 21)
             HStack(spacing: 8) {
@@ -242,9 +254,7 @@ struct StylePicture: View {
             .padding(.top, 3)
         }
         .frame(width: drawn.width, height: drawn.height, alignment: .top).clipped()
-        .scaleEffect(scale).frame(width: 114, height: 56)
-        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .accessibilityHidden(true)
+        .scaleEffect(114 / drawn.width).frame(width: 114, height: 56)
     }
 
     @ViewBuilder private func piece(_ theme: Theme, _ fill: RGBA?, _ width: CGFloat) -> some View {
@@ -253,6 +263,33 @@ struct StylePicture: View {
         } else {
             Capsule().fill(Color(theme.text).opacity(0.6)).frame(width: width - 4, height: 3).frame(width: width, height: 15)
         }
+    }
+}
+
+/// A cut style at a glance: its bar, and under it a time and a level as it shows them.
+struct CutPicture: View {
+    var theme: Theme
+
+    var body: some View {
+        let strip = theme.barFill != nil
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                bar(Text("Aa").font(theme.font(9.5, .bold)))
+                Spacer()
+                bar(CutMeter(level: 0.6, theme: theme).frame(width: 26, height: 6))
+            }
+            .padding(.horizontal, strip ? 9 : 5).frame(height: 18).background(Color(theme.barFill ?? RGBA(0, alpha: 0)))
+            VStack(alignment: .leading, spacing: 3) {
+                Figure(text: "10:09", size: 14, weight: .heavy, theme: theme)
+                CutMeter(level: 0.7, theme: theme).frame(width: 46, height: 5)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5).background(Color(theme.panelFill)).clipShape(theme.block(9)).padding(.leading, 9).padding(.top, 5)
+        }
+        .foregroundStyle(Color(theme.text)).frame(width: 114, height: 56, alignment: .topLeading).background(Color(RGBA(0x5F7CA6)))
+    }
+
+    @ViewBuilder private func bar(_ content: some View) -> some View {
+        if theme.barFill != nil { content } else { content.padding(.horizontal, 6).frame(height: 14).background(Island(theme: theme)) }
     }
 }
 
@@ -270,15 +307,15 @@ struct LiquidStyles: View {
             ForEach(BarStyle.allCases, id: \.self) { one in
                 let chosen = one == style
                 VStack(spacing: 8) {
-                    StylePicture(style: one, palette: palette)
-                        .overlay { if chosen { RoundedRectangle(cornerRadius: 19, style: .continuous).inset(by: -4).strokeBorder(Color(theme.mark), lineWidth: 2) } }
+                    StylePicture(style: one, palette: palette).clipShape(theme.block(15))
+                        .overlay { if chosen { theme.block(19).inset(by: -4).strokeBorder(Color(theme.mark), lineWidth: 2) } }
                     Text(one.name).font(theme.font(12.5, .semibold)).foregroundStyle(Color(chosen ? theme.text : theme.quiet))
                 }
                 .contentShape(Rectangle()).onTapGesture { style = one }
             }
         }
         .padding(.top, 2)
-        .modifier(Moved(theme: theme, around: RoundedRectangle(cornerRadius: 22, style: .continuous)) { direction in
+        .modifier(Moved(theme: theme, around: theme.block(22)) { direction in
             let all = BarStyle.allCases, steps: [MoveCommandDirection: Int] = [.left: -1, .right: 1, .up: -Self.row, .down: Self.row]
             let to = (all.firstIndex(of: style) ?? 0) + (steps[direction] ?? 0)
             if all.indices.contains(to) { style = all[to] }
