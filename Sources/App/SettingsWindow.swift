@@ -479,7 +479,7 @@ private struct GeneralPage: View {
             if let version = updates.version {
                 SettingsGroup(
                     title: "Updates",
-                    note: "It looks once a day on its own page on GitHub, with the GitHub CLI’s sign-in, which it doesn’t keep. "
+                    note: "It looks once a day on its own page on GitHub, and needs no sign-in for it. "
                         + "An update restarts Meniscus, so music in its player stops. The version before goes to the Trash.", theme: theme
                 ) {
                     if tank == nil { SettingsLine(label: "This is Meniscus \(version)", theme: theme) { check } }
