@@ -24,7 +24,7 @@ struct SettingsWidget<Lines: View>: View {
                 if let toggle { SettingsSwitch(label: toggle.label, isOn: toggle.isOn, theme: theme) }
                 lines
             }
-        case .liquid:
+        case .liquid, .cut:
             HStack(spacing: 16) {
                 WidgetPicture(widget: picture, theme: theme)
                 VStack(alignment: .leading, spacing: 7) {
@@ -76,7 +76,7 @@ struct WidgetPicture: View {
             }
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(theme.block(16))
         .opacity(widget.isOff ? 0.4 : 1)
         .accessibilityHidden(true)
     }
@@ -96,7 +96,7 @@ struct WidgetPicture: View {
             }
         }
         .padding(.horizontal, 5).frame(width: 80, height: 30, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color(theme.panelFill)))
+        .background(theme.block(11).fill(Color(theme.panelFill)))
     }
 
     /// Something that hangs from the top, as on the bar.
@@ -172,22 +172,22 @@ struct WidgetPicture: View {
     private var day: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
-            let tube = Capsule().fill(Color(theme.panelFill))
+            let tube = theme.tablet.fill(Color(theme.panelFill))
             tube.overlay { LinearGradient(colors: theme.liquid.map { Color($0) }, startPoint: .top, endPoint: .bottom).opacity(0.85).mask { Level(level: 0.64, climb: 1.4).fill() } }
-                .clipShape(Capsule())
+                .clipShape(theme.tablet)
                 .frame(width: 17, height: 58).offset(x: 10, y: 7)
-            Path { path in
+            if theme.cut == nil { Path { path in
                 path.move(to: CGPoint(x: 26, y: 40))
                 path.addQuadCurve(to: CGPoint(x: 38, y: 45), control: CGPoint(x: 29, y: 45))
                 path.addLine(to: CGPoint(x: 38, y: 49))
                 path.addQuadCurve(to: CGPoint(x: 26, y: 54), control: CGPoint(x: 29, y: 49))
                 path.closeSubpath()
             }
-            .fill(Color(theme.panelFill))
+            .fill(Color(theme.panelFill)) }
             VStack(alignment: .leading, spacing: 4) { line(26, 2.6); line(16, 2.6) }
                 .scaleEffect(x: widget == .timeline(.right) ? -1 : 1)
                 .frame(width: 54, height: 22)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(theme.panelFill)))
+                .background(theme.block(10).fill(Color(theme.panelFill)))
                 .offset(x: 36, y: 36)
         }
     }
@@ -272,7 +272,7 @@ struct SettingsNews: View {
         Group {
             switch theme.kit {
             case .standard: Text(Self.plain(notes)).font(.callout)
-            case .liquid: Text(coloured).font(theme.font(13.5, .regular)).lineSpacing(4).tint(Color(theme.link)).fixedSize(horizontal: false, vertical: true)
+            case .liquid, .cut: Text(coloured).font(theme.font(13.5, .regular)).lineSpacing(4).tint(Color(theme.link)).fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)

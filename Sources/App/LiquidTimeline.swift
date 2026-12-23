@@ -62,8 +62,8 @@ struct LiquidEvent: View {
     var theme: Theme
 
     var body: some View {
-        Capsule().fill(Color(color))
-            .background { Capsule().fill(Color(on || pointed ? theme.text : theme.panelFill)).padding(-1).opacity(over && !pointed ? 0 : 1) }
+        theme.tablet.fill(Color(color))
+            .background { theme.tablet.fill(Color(on || pointed ? theme.text : theme.panelFill)).padding(-1).opacity(over && !pointed ? 0 : 1) }
             .scaleEffect(x: pointed && alone ? 1.25 : 1)
             .opacity(over && !pointed ? 0.4 : 1)
     }

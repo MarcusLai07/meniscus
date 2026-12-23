@@ -42,11 +42,16 @@ struct WindowsCard: View {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
                 }
             } else {
-                DockChoice(label: "Show", selection: $widget.page, options: [(.layouts, "Layouts"), (.sets, "Saved sets")], theme: theme)
+                if theme.cut == nil { tabs }
                 if widget.page == .layouts { layouts } else { sets }
             }
         }
     }
+
+    private var tabs: some View { DockChoice(label: "Show", selection: $widget.page, options: [(.layouts, "Layouts"), (.sets, "Saved sets")], theme: theme) }
+
+    /// Under the heading in a cut style, where the heading is part of the panel's edge.
+    @ViewBuilder private var under: some View { if theme.cut != nil { tabs } }
 
     private func words(_ text: String) -> some View {
         Text(text).font(theme.font(12, .medium)).foregroundStyle(Color(theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
@@ -60,7 +65,8 @@ struct WindowsCard: View {
     // MARK: Layouts
 
     @ViewBuilder private var layouts: some View {
-        CardTitle("Windows", note: widget.target ?? "", theme: theme)
+        CardTitle("Windows", note: widget.target ?? "", isName: true, theme: theme)
+        under
         let rows = stride(from: 0, to: WindowLayout.card.count, by: 3).map { Array(WindowLayout.card[$0 ..< $0 + 3]) }
         VStack(spacing: 8) {
             ForEach(rows.indices, id: \.self) { row in
@@ -110,6 +116,7 @@ struct WindowsCard: View {
                 Text("\(WindowSets.most) at most")
             }
         }
+        under
         if widget.naming != nil {
             CardPool(theme: theme) {
                 CardField(prompt: "Name this set", text: $widget.typed, theme: theme) { widget.save() }
@@ -142,7 +149,7 @@ struct WindowsCard: View {
             CardButton(title: "Set", theme: theme) { widget.restore(set) }.fixedSize()
         }
         .padding(.horizontal, 10).frame(height: 46)
-        .background(RoundedRectangle(cornerRadius: theme.pool.radius, style: .continuous).fill(theme.tray))
+        .background(CardGround(theme: theme, radius: theme.pool.radius))
     }
 
     private var editor: some View {

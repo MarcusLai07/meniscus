@@ -45,7 +45,7 @@ public struct RGBA: Hashable, Sendable {
     }
 
     /// Text on a button of these colours: white as on macOS's own, or black where white wouldn't read on one of them.
-    static func ink(on colours: [RGBA]) -> RGBA {
+    public static func ink(on colours: [RGBA]) -> RGBA {
         let white = RGBA(0xFFFFFF)
         return colours.allSatisfy { $0.contrast(with: white) >= 3.5 } ? white : RGBA(0x000000)
     }
@@ -86,10 +86,9 @@ public struct RGBA: Hashable, Sendable {
 public struct Palette: Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
-    /// The bar, the islands and the panels.
+    /// The bar, its pieces and the panels.
     public var base: RGBA
     /// A part that stands out on the base.
-    public var raised: RGBA
     public var text: RGBA
     public var second: RGBA
     public var accent: RGBA
@@ -98,11 +97,10 @@ public struct Palette: Hashable, Sendable, Identifiable {
     /// How it is drawn until the person picks a style.
     public var style: BarStyle
 
-    init(_ id: String, _ name: String, _ base: UInt32, _ raised: UInt32, _ text: UInt32, _ second: UInt32, _ accent: UInt32, glow: [UInt32], _ style: BarStyle = .islands) {
+    init(_ id: String, _ name: String, _ base: UInt32, _ text: UInt32, _ second: UInt32, _ accent: UInt32, glow: [UInt32], _ style: BarStyle = .classic) {
         self.id = id
         self.name = name
         self.base = RGBA(base)
-        self.raised = RGBA(raised)
         self.text = RGBA(text)
         self.second = RGBA(second)
         self.accent = RGBA(accent)
@@ -112,10 +110,9 @@ public struct Palette: Hashable, Sendable, Identifiable {
 
     /// Everything from two colours: the text is whichever of light and dark reads on the background.
     public init(base: RGBA, accent: RGBA) {
-        self.init("custom", "Custom", 0, 0, 0, 0, 0, glow: [])
+        self.init("custom", "Custom", 0, 0, 0, 0, glow: [])
         let ink = base.ink
         self.base = base
-        raised = base.mixed(with: ink, 0.12)
         text = ink.mixed(with: base, 0.06)
         second = ink.mixed(with: base, 0.38)
         self.accent = accent
@@ -123,21 +120,21 @@ public struct Palette: Hashable, Sendable, Identifiable {
     }
 
     public static let all: [Palette] = [
-        Palette("classic", "Classic", 0x1C1C1E, 0x2C2C2E, 0xF5F5F7, 0xA1A1A6, 0x0A84FF, glow: [0x22D3EE, 0x8B5CF6, 0xFF3EA5]),
-        Palette("meniscus", "Meniscus", 0x120E26, 0x241C47, 0xF3F0FF, 0xB4ABD9, 0x7A5CFF, glow: [0x39D5FF, 0x8E74FF, 0xFF4FA3], .liquid),
-        Palette("notch", "Black", 0x000000, 0x1C1C1E, 0xFFFFFF, 0x98989D, 0x30D158, glow: [0x30D158, 0x64D2FF, 0xBF5AF2], .flat),
-        Palette("mono", "Mono", 0x161616, 0x2E2E30, 0xF5F5F7, 0xA1A1A6, 0xD1D1D6, glow: [0xFFFFFF, 0xB0B0B5, 0x77777C]),
-        Palette("nord", "Nord", 0x2E3440, 0x434C5E, 0xECEFF4, 0xB5BDCB, 0x88C0D0, glow: [0x88C0D0, 0x5E81F4, 0xB48EAD], .solid),
-        Palette("ocean", "Ocean", 0x0B1B2B, 0x173552, 0xE3F1FF, 0x8FB0CC, 0x3FA9F5, glow: [0x5EEAD4, 0x3FA9F5, 0x6366F1]),
-        Palette("tokyo", "Tokyo Night", 0x1A1B26, 0x2F344D, 0xC0CAF5, 0x949DC5, 0x7AA2F7, glow: [0x7DCFFF, 0x7AA2F7, 0xBB9AF7]),
-        Palette("catppuccin", "Catppuccin", 0x1E1E2E, 0x45475A, 0xCDD6F4, 0xAFB7D3, 0xCBA6F7, glow: [0x89DCEB, 0xCBA6F7, 0xF38BA8], .solid),
-        Palette("dracula", "Dracula", 0x282A36, 0x44475A, 0xF8F8F2, 0xB4B7CF, 0xBD93F9, glow: [0x8BE9FD, 0xBD93F9, 0xFF79C6]),
-        Palette("synthwave", "Synthwave", 0x241B2F, 0x3D2F57, 0xFFFFFF, 0xB6A9D6, 0xFF7EDB, glow: [0x36F9F6, 0xB967FF, 0xFF7EDB], .neon),
-        Palette("rose", "Rosé Pine", 0x191724, 0x2F2B45, 0xE0DEF4, 0x9D98BA, 0xEB6F92, glow: [0x9CCFD8, 0xC4A7E7, 0xEB6F92]),
-        Palette("ember", "Ember", 0x1C1412, 0x3A2822, 0xF6E9E2, 0xC7A99C, 0xFF7A3D, glow: [0xFFD166, 0xFF7A3D, 0xEF2D56]),
-        Palette("gruvbox", "Gruvbox", 0x282828, 0x3C3836, 0xEBDBB2, 0xBDAE93, 0xFABD2F, glow: [0xFABD2F, 0xFE8019, 0xFB4934], .solid),
-        Palette("everforest", "Everforest", 0x2D353B, 0x3D484D, 0xD3C6AA, 0xADB7AC, 0xA7C080, glow: [0xDBBC7F, 0xA7C080, 0x7FBBB3]),
-        Palette("phosphor", "Phosphor", 0x050805, 0x0F2414, 0x33FF66, 0x1F9E42, 0x33FF66, glow: [0xB6FF3C, 0x33FF66, 0x00E5B0], .outline),
+        Palette("classic", "Classic", 0x1C1C1E, 0xF5F5F7, 0xA1A1A6, 0x0A84FF, glow: [0x22D3EE, 0x8B5CF6, 0xFF3EA5]),
+        Palette("meniscus", "Meniscus", 0x120E26, 0xF3F0FF, 0xB4ABD9, 0x7A5CFF, glow: [0x39D5FF, 0x8E74FF, 0xFF4FA3], .liquid),
+        Palette("notch", "Black", 0x000000, 0xFFFFFF, 0x98989D, 0x30D158, glow: [0x30D158, 0x64D2FF, 0xBF5AF2]),
+        Palette("mono", "Mono", 0x161616, 0xF5F5F7, 0xA1A1A6, 0xD1D1D6, glow: [0xFFFFFF, 0xB0B0B5, 0x77777C]),
+        Palette("nord", "Nord", 0x2E3440, 0xECEFF4, 0xB5BDCB, 0x88C0D0, glow: [0x88C0D0, 0x5E81F4, 0xB48EAD]),
+        Palette("ocean", "Ocean", 0x0B1B2B, 0xE3F1FF, 0x8FB0CC, 0x3FA9F5, glow: [0x5EEAD4, 0x3FA9F5, 0x6366F1]),
+        Palette("tokyo", "Tokyo Night", 0x1A1B26, 0xC0CAF5, 0x949DC5, 0x7AA2F7, glow: [0x7DCFFF, 0x7AA2F7, 0xBB9AF7]),
+        Palette("catppuccin", "Catppuccin", 0x1E1E2E, 0xCDD6F4, 0xAFB7D3, 0xCBA6F7, glow: [0x89DCEB, 0xCBA6F7, 0xF38BA8]),
+        Palette("dracula", "Dracula", 0x282A36, 0xF8F8F2, 0xB4B7CF, 0xBD93F9, glow: [0x8BE9FD, 0xBD93F9, 0xFF79C6]),
+        Palette("synthwave", "Synthwave", 0x241B2F, 0xFFFFFF, 0xB6A9D6, 0xFF7EDB, glow: [0x36F9F6, 0xB967FF, 0xFF7EDB]),
+        Palette("rose", "Rosé Pine", 0x191724, 0xE0DEF4, 0x9D98BA, 0xEB6F92, glow: [0x9CCFD8, 0xC4A7E7, 0xEB6F92]),
+        Palette("ember", "Ember", 0x1C1412, 0xF6E9E2, 0xC7A99C, 0xFF7A3D, glow: [0xFFD166, 0xFF7A3D, 0xEF2D56]),
+        Palette("gruvbox", "Gruvbox", 0x282828, 0xEBDBB2, 0xBDAE93, 0xFABD2F, glow: [0xFABD2F, 0xFE8019, 0xFB4934]),
+        Palette("everforest", "Everforest", 0x2D353B, 0xD3C6AA, 0xADB7AC, 0xA7C080, glow: [0xDBBC7F, 0xA7C080, 0x7FBBB3]),
+        Palette("phosphor", "Phosphor", 0x050805, 0x33FF66, 0x1F9E42, 0x33FF66, glow: [0xB6FF3C, 0x33FF66, 0x00E5B0]),
     ]
 
     public static func named(_ id: String?) -> Palette { all.first { $0.id == id } ?? all[0] }
@@ -147,32 +144,33 @@ public struct Palette: Hashable, Sendable, Identifiable {
 public enum BarStyle: String, CaseIterable, Sendable {
     /// Pieces that hang from the screen's edge and run together, as if they were wet (docs/THEMES.md).
     case liquid
-    /// Pieces of one colour, with the desktop between them.
-    case islands
-    /// Islands with a glowing edge.
-    case neon
-    /// A filled bar with raised pieces on it.
-    case solid
-    /// A filled bar with the pieces drawn in line.
-    case outline
-    /// One plain bar.
-    case flat
+    /// Pieces of one colour, with the desktop between them. It was called Islands while Neon, Solid, Outline and Flat were beside it.
+    case classic
+    /// Text and boxes of it, as in a terminal.
+    case console
+    /// Scales and needles, as on a dashboard.
+    case instrument
+    /// Dots.
+    case matrix
+    /// Fields of colour that touch.
+    case blocks
+    /// Thick outlines and hard shadows.
+    case sticker
+    /// Set as a newspaper is.
+    case broadsheet
 
-    public var name: String {
-        switch self {
-        case .liquid: "Liquid"
-        case .islands: "Islands"
-        case .neon: "Neon"
-        case .solid: "Solid"
-        case .outline: "Outline"
-        case .flat: "Flat"
-        }
+    /// As it is saved. A name of the older five is Classic now.
+    public init?(stored: String) {
+        if ["islands", "neon", "solid", "outline", "flat"].contains(stored) { self = .classic } else { self.init(rawValue: stored) }
     }
+
+    public var name: String { rawValue.capitalized }
 
     public var kit: Kit {
         switch self {
         case .liquid: .liquid
-        case .islands, .neon, .solid, .outline, .flat: .standard
+        case .classic: .standard
+        case .console, .instrument, .matrix, .blocks, .sticker, .broadsheet: .cut
         }
     }
 }
@@ -180,9 +178,11 @@ public enum BarStyle: String, CaseIterable, Sendable {
 /// Which set of parts draws a style (docs/THEMES.md): the bar's pieces, the panels, their buttons and gauges. Each part
 /// in `App` switches over this without a `default`, so one that lacks a drawing doesn't compile.
 public enum Kit: Sendable {
-    /// The one that Islands, Neon, Solid, Outline and Flat share.
+    /// Classic's.
     case standard
     case liquid
+    /// That of the six styles which a `Cut` describes.
+    case cut
 }
 
 /// What the person chose.
@@ -212,7 +212,7 @@ public struct Look: Hashable, Sendable {
     /// Another look for one run, as "STYLE", "STYLE/PALETTE" or "STYLE/PALETTE/OPACITY"; what it leaves out stays as in `mine`.
     public static func trial(_ text: String, over mine: Look) -> Look? {
         let parts = text.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard let style = BarStyle(rawValue: parts[0]), parts.count <= 3 else { return nil }
+        guard let style = BarStyle(stored: parts[0]), parts.count <= 3 else { return nil }
         var look = mine
         look.style = style
         if parts.count > 1 {
@@ -294,18 +294,17 @@ public struct Theme: Hashable, Sendable, Identifiable {
         id = palette.id
         name = palette.name
         self.style = style
-        let piece = style == .solid ? palette.raised : palette.base
         self.opacity = opacity
-        barFill = [.liquid, .islands, .neon].contains(style) ? nil : palette.base.faded(opacity)
-        menusFill = style == .flat ? nil : piece
+        let isStrip = style.cut?.isStrip == true
+        barFill = isStrip ? palette.base.faded(opacity) : nil
+        menusFill = isStrip ? nil : palette.base
         itemsFill = menusFill
-        pillFill = piece
+        pillFill = palette.base
         edge = switch style {
         case .liquid: [palette.text.faded(0.13)]
-        case .islands: [palette.base.ink.faded(0.12)]
-        case .neon: palette.glow
-        case .outline: [palette.accent.faded(0.55)]
-        case .solid, .flat: []
+        case .classic: [palette.base.ink.faded(0.12)]
+        case .matrix: [palette.text.faded(0.13)]
+        case .console, .instrument, .blocks, .sticker, .broadsheet: []
         }
         text = palette.text
         secondaryText = palette.second
@@ -314,10 +313,14 @@ public struct Theme: Hashable, Sendable, Identifiable {
         glow = palette.glow
         radius = switch style {
         case .liquid: 13
-        case .islands, .neon, .flat: 12
-        case .solid: 7
-        case .outline: 5
+        case .classic, .instrument, .matrix: 12
+        case .sticker: 7
+        case .console, .blocks, .broadsheet: 0
         }
+        // Its fields are as high as the bar.
+        if style == .blocks { inset = 0 }
+        // Its ruler is under the pieces.
+        if style == .instrument { inset = Cut.ruler }
     }
 
     public static let all: [Theme] = Palette.all.map { Theme($0) }
@@ -367,6 +370,7 @@ public struct Theme: Hashable, Sendable, Identifiable {
 
     /// Text on liquid: white where it reads on all of the glow, else black.
     public var onLiquid: RGBA {
+        if let cut { return .ink(on: [paint(cut)]) }
         let white = RGBA(0xFFFFFF)
         return glow.allSatisfy { $0.contrast(with: white) >= 4.5 } ? white : RGBA(0x000000)
     }
@@ -413,6 +417,7 @@ public struct Theme: Hashable, Sendable, Identifiable {
 
     /// What liquid is made of, from first to last: the glow, lightened where `onLiquid` wouldn't read on it, or between it and the next.
     public var liquid: [RGBA] {
+        if let cut { return Array(repeating: paint(cut), count: 3) }
         let ink = onLiquid
         func lighter(_ colours: [RGBA], _ part: Double) -> [RGBA] { colours.map { $0.mixed(with: RGBA(0xFFFFFF), part) } }
         // A hair more than 4.5, as the darkest spot may lie between two steps.

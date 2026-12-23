@@ -38,11 +38,12 @@ struct TrayTileView: View {
     var press: () -> Void = {}
 
     var body: some View {
-        let s = look.side, shape = RoundedRectangle(cornerRadius: s / 4, style: .continuous)
+        let s = look.side, radius = look.theme.cut?.control == nil && look.theme.cut != nil ? s / 2 : s / 4, shape = RoundedRectangle(cornerRadius: look.theme.cut?.control == 0 ? 0 : radius, style: .continuous), look = isOpen ? look : onField
         Button(action: press) {
             Group { if live != nil { widget.liveTile(look) } else if wide != nil { widget.wideTile(look) } else { widget.tile(look) } }
                 .frame(width: (live ?? wide).map { look.size($0) } ?? s, height: s)
-                .background { if isOpen { shape.fill(look.theme.filling).opacity(0.3) } else { shape.fill(Color(look.theme.text).opacity(0.07)) } }
+                .background { if isOpen { shape.fill(look.theme.filling).opacity(0.3) } else if let cut = look.theme.cut { tileGround(cut, shape) } else { shape.fill(Color(look.theme.text).opacity(0.07)) } }
+                .foregroundStyle(Color(look.theme.text))
                 .clipShape(shape)
                 .overlay { if isOpen { shape.strokeBorder(look.theme.filling, lineWidth: 2) } }
                 .contentShape(shape)
@@ -51,7 +52,7 @@ struct TrayTileView: View {
         .overlay(alignment: .topTrailing) {
             if let badge = widget.badge, live == nil {
                 Text(badge).font(look.font(11, .heavy)).foregroundStyle(Color(look.theme.onFilling)).padding(.horizontal, look.size(5))
-                    .frame(minWidth: look.size(18), minHeight: look.size(18)).background(Capsule().fill(look.theme.filling))
+                    .frame(minWidth: look.size(18), minHeight: look.size(18)).background(look.theme.tablet.fill(look.theme.filling))
                     .fixedSize().offset(x: look.size(5), y: -look.size(5)).allowsHitTesting(false)
             }
         }
@@ -59,6 +60,30 @@ struct TrayTileView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(widget.kind.title).accessibilityValue([widget.badge, widget.glance.text].compactMap { $0 }.first ?? "")
         .accessibilityAddTraits(.isButton).accessibilityAction(.default, press)
+    }
+}
+
+extension TrayTileView {
+    /// Where the style has fields of colour, a tile is one of them. One with levels of its own isn't: they are colours already.
+    fileprivate var onField: TileLook {
+        guard let cut = look.theme.cut, cut.meter == .field || cut.meter == .bar, wide == nil, widget.kind != .system else { return look }
+        var look = look
+        look.theme = look.theme.onField(WidgetKind.allCases.firstIndex(of: widget.kind) ?? 0)
+        return look
+    }
+
+    @ViewBuilder fileprivate func tileGround(_ cut: Cut, _ shape: RoundedRectangle) -> some View {
+        let theme = onField.theme, isField = theme.panelFill != look.theme.panelFill
+        switch cut.meter {
+        case .cells: shape.strokeBorder(Color(theme.panelFill.mixed(with: theme.text, 0.4)), lineWidth: 1)
+        case .rule: EmptyView()
+        default:
+            ZStack {
+                shape.fill(Color(isField ? theme.panelFill : theme.soft))
+                if cut.line > 0 { shape.strokeBorder(Color(look.theme.outline), lineWidth: 2) }
+            }
+            .foregroundStyle(Color(theme.text))
+        }
     }
 }
 
@@ -175,7 +200,7 @@ private struct WidgetGlanceView: View {
         Button(action: press) {
             GlanceWords(glance: widget.glance, theme: theme)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { if isOpen { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.filling).opacity(0.35).padding(.vertical, 2) } }
+            .background { if isOpen { theme.block(8).fill(theme.filling).opacity(0.35).padding(.vertical, 2) } }
             .reaching(up: top)
         }
         .buttonStyle(.plain)

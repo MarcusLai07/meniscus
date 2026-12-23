@@ -71,7 +71,8 @@ final class MusicWindow: NSPanel {
         card = theme.player.card.height
         box.layer?.cornerRadius = theme.player.corner
         box.layer?.backgroundColor = NSColor(theme.panelFill).cgColor
-        box.layer?.borderColor = NSColor(theme.pillStroke ?? RGBA(0xFFFFFF, alpha: 0.1)).cgColor
+        box.layer?.borderColor = NSColor(theme.playerEdge?.colour ?? theme.pillStroke ?? RGBA(0xFFFFFF, alpha: 0.1)).cgColor
+        box.layer?.borderWidth = theme.playerEdge?.width ?? 1
         // Which goes by the corners.
         invalidateShadow()
     }

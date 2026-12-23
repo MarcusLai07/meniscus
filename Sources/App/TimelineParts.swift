@@ -18,6 +18,7 @@ extension Theme {
     var card: CardMeasures {
         switch kit {
         case .standard: CardMeasures(padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12), away: 8, reach: 0, ends: 14, title: 13, line: 11)
+        case .cut: CardMeasures(padding: EdgeInsets(top: 14, leading: 16, bottom: 14 + (cut?.shadow ?? 0), trailing: 16), away: 8, reach: 0, ends: corner(14), title: 14.5, line: 12)
         case .liquid:
             CardMeasures(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16), away: Neck.length, reach: Neck.length + Neck.overlap, ends: DayRulerView.width / 2, title: 15, line: 12)
         }
@@ -34,6 +35,7 @@ struct RulerBack: View {
     var body: some View {
         switch theme.kit {
         case .standard: Island(theme: theme, radius: 14, glass: true)
+        case .cut: Island(theme: theme, radius: theme.cut?.control == nil ? 14 : theme.corner(14), glass: true)
         case .liquid: LiquidRuler(theme: theme, now: now, holds: holds)
         }
     }
@@ -50,7 +52,7 @@ struct RulerMarks: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid:
+        case .liquid, .cut:
             let hours = marks(places.filter { $0.long == 2 }, [8, 8, 8]), parts = marks(places.filter { $0.long < 2 }, [4, 4, 4])
             ZStack {
                 parts.stroke(Color(theme.text).opacity(0.4), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
@@ -106,7 +108,7 @@ struct RulerHour: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid:
+        case .liquid, .cut:
             Text(name).font(theme.font(11, .bold, digits: true)).foregroundStyle(Color(over && !theme.isClear ? theme.secondaryText : theme.text)).opacity(over && theme.isClear ? 0.7 : 1)
                 .fixedSize().legible(theme)
         case .standard:
@@ -129,7 +131,7 @@ struct RulerEvent: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid: LiquidEvent(color: color, on: on, over: over, pointed: pointed, alone: alone, theme: theme)
+        case .liquid, .cut: LiquidEvent(color: color, on: on, over: over, pointed: pointed, alone: alone, theme: theme)
         case .standard:
             Capsule().fill(Color(color))
                 .scaleEffect(x: pointed && alone ? 1.25 : 1)
@@ -148,6 +150,12 @@ struct RulerNow: View {
         switch theme.kit {
         // The liquid's surface shows it already.
         case .liquid: EmptyView()
+        case .cut:
+            ZStack(alignment: leading ? .trailing : .leading) {
+                Color(theme.liquid[0]).frame(height: 3)
+                theme.disc.fill(Color(theme.liquid[0])).frame(width: 9, height: 9)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .standard:
             ZStack(alignment: leading ? .trailing : .leading) {
                 Capsule().fill(Neon.sweep(theme)).frame(height: 2)
@@ -167,7 +175,7 @@ struct CardMark: View {
     var body: some View {
         switch theme.kit {
         case .standard: Capsule().fill(Color(color)).frame(width: 3)
-        case .liquid: Drop().fill(Color(color)).frame(width: 10, height: 14).padding(.top, 2)
+        case .liquid, .cut: Bead(color: color, theme: theme).frame(width: 10, height: 14).padding(.top, 2)
         }
     }
 }
@@ -182,6 +190,7 @@ struct CardBack: View {
 
     var body: some View {
         switch theme.kit {
+        case .cut: CutBack(theme: theme)
         case .liquid: LiquidCard(theme: theme, leading: leading, neck: neck)
         case .standard:
             let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)

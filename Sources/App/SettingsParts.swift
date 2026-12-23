@@ -21,7 +21,7 @@ extension Kit {
     var settings: SettingsMeasures {
         switch self {
         case .standard: SettingsMeasures(window: CGSize(width: 460, height: 580), tabs: EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20), previewAbove: false, widens: 0)
-        case .liquid: SettingsMeasures(window: CGSize(width: 600, height: 712), tabs: EdgeInsets(top: 46, leading: 24, bottom: 0, trailing: 24), previewAbove: true, widens: -10, tank: 168)
+        case .liquid, .cut: SettingsMeasures(window: CGSize(width: 600, height: 712), tabs: EdgeInsets(top: 46, leading: 24, bottom: 0, trailing: 24), previewAbove: true, widens: -10, tank: 168)
         }
     }
 }
@@ -34,7 +34,7 @@ struct SettingsBack<Content: View>: View {
     var body: some View {
         switch theme.kit {
         case .standard: content
-        case .liquid:
+        case .liquid, .cut:
             content
                 .foregroundStyle(Color(theme.text)).tint(Color(theme.accent))
                 .background(Color(theme.panelFill))
@@ -57,7 +57,7 @@ struct SettingsPageBody<Groups: View>: View {
     var body: some View {
         switch theme.kit {
         case .standard: Form { groups }.formStyle(.grouped)
-        case .liquid:
+        case .liquid, .cut:
             ScrollView {
                 VStack(spacing: 15) { groups }.padding(.horizontal, 24).padding(.top, 15).padding(.bottom, 24)
             }
@@ -96,7 +96,7 @@ struct SettingsGroup<Lines: View, Trailing: View>: View {
             } footer: {
                 if let note { SettingsNote(text: note, theme: theme) }
             }
-        case .liquid:
+        case .liquid, .cut:
             VStack(alignment: .leading, spacing: 8) {
                 if let title {
                     HStack {
@@ -131,7 +131,13 @@ struct SettingsGroup<Lines: View, Trailing: View>: View {
 struct SettingsCard: View {
     var theme: Theme
 
-    var body: some View { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(theme.tray) }
+    var body: some View {
+        // Settings has many lines, so that every style keeps them together.
+        if let cut = theme.cut {
+            let shape = Tablet(radius: cut.card)
+            if cut.hasCards { Ground(theme: theme, shape: shape, fill: theme.cardFill) } else { shape.strokeBorder(Color(theme.hair), lineWidth: 1) }
+        } else { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(theme.tray) }
+    }
 }
 
 /// Over a group.
@@ -142,7 +148,7 @@ struct SettingsTitle: View {
     var body: some View {
         switch theme.kit {
         case .standard: Text(text)
-        case .liquid: Text(text).font(theme.font(15.5, .bold)).frame(minHeight: 20).accessibilityAddTraits(.isHeader)
+        case .liquid, .cut: Text(text).font(theme.font(theme.cut?.heading == .engraved ? 12.5 : 15.5, .bold)).named(theme).frame(minHeight: 20).accessibilityAddTraits(.isHeader)
         }
     }
 }
@@ -156,7 +162,7 @@ struct SettingsNote: View {
         Group {
             switch theme.kit {
             case .standard: Text(text).font(.caption).foregroundStyle(.secondary)
-            case .liquid: Text(text).font(theme.font(12.5, .medium)).foregroundStyle(Color(theme.quiet)).lineSpacing(1.5)
+            case .liquid, .cut: Text(text).font(theme.font(12.5, .medium)).foregroundStyle(Color(theme.quiet)).lineSpacing(1.5)
             }
         }
         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
@@ -171,7 +177,7 @@ struct SettingsRemark: View {
     var body: some View {
         switch theme.kit {
         case .standard: Text(text).foregroundStyle(.secondary)
-        case .liquid: Text(text).font(theme.font(13.5, .medium)).foregroundStyle(Color(theme.quiet)).fixedSize(horizontal: false, vertical: true)
+        case .liquid, .cut: Text(text).font(theme.font(13.5, .medium)).foregroundStyle(Color(theme.quiet)).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -184,7 +190,7 @@ struct SettingsWords: View {
     var body: some View {
         switch theme.kit {
         case .standard: Text(text)
-        case .liquid: Text(text).font(theme.font(13.5, .medium)).fixedSize(horizontal: false, vertical: true)
+        case .liquid, .cut: Text(text).font(theme.font(13.5, .medium)).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -198,7 +204,7 @@ struct SettingsLine<Control: View>: View {
     var body: some View {
         switch theme.kit {
         case .standard: LabeledContent(label) { control }
-        case .liquid:
+        case .liquid, .cut:
             HStack(spacing: 10) {
                 Text(label).font(theme.font(14.5, .semibold)).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
@@ -233,11 +239,11 @@ struct SettingsSwitch: View {
             } else {
                 Toggle(label, isOn: $isOn)
             }
-        case .liquid:
+        case .liquid, .cut:
             let vessel = Toggle(label, isOn: $isOn).toggleStyle(LiquidSwitch(theme: theme, tint: tint, small: small || tint != nil))
             HStack(spacing: 10) {
                 if !small {
-                    if let tint { Drop().fill(Color(tint)).frame(width: 11, height: 15).opacity(isOn ? 1 : 0.45) }
+                    if let tint { Bead(color: tint, theme: theme).frame(width: 11, height: 15).opacity(isOn ? 1 : 0.45) }
                     Text(label).font(theme.font(tint == nil ? 14.5 : 14, .semibold)).foregroundStyle(Color(tint == nil || isOn ? theme.text : theme.quiet))
                         .lineLimit(tint == nil ? nil : 1).fixedSize(horizontal: false, vertical: true)
                         .accessibilityHidden(true)
@@ -268,7 +274,7 @@ struct SettingsSlider: View {
                     Text(percent).monospacedDigit().foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
                 }
             }
-        case .liquid:
+        case .liquid, .cut:
             SettingsLine(label: label, theme: theme) {
                 LiquidSlider(value: $value, theme: theme)
                     .accessibilityRepresentation {
@@ -300,7 +306,7 @@ struct SettingsChoice<Value: Hashable>: View {
     var body: some View {
         switch theme.kit {
         case .standard: own
-        case .liquid:
+        case .liquid, .cut:
             switch kind {
             case .tabs: LiquidSegments(label: label, selection: $selection, options: options, size: 14, height: 32, wide: true, theme: theme)
             case .few:
@@ -332,8 +338,8 @@ struct SettingsStyles: View {
 
     var body: some View {
         switch theme.kit {
-        case .standard: SettingsChoice(label: "Style", selection: $style, options: BarStyle.allCases.map { ($0, $0.name) }, kind: .tabs, theme: theme)
-        case .liquid: LiquidStyles(label: "Style", style: $style, palette: palette, theme: theme)
+        case .standard: SettingsChoice(label: "Style", selection: $style, options: BarStyle.allCases.map { ($0, $0.name) }, theme: theme)
+        case .liquid, .cut: LiquidStyles(label: "Style", style: $style, palette: palette, theme: theme)
         }
     }
 }
@@ -356,7 +362,7 @@ struct SettingsSwatch: View {
             .frame(width: 32, height: 32)
             .padding(3)
             .contentShape(Circle())
-        case .liquid: LiquidSwatch(palette: palette, chosen: chosen, theme: theme)
+        case .liquid, .cut: LiquidSwatch(palette: palette, chosen: chosen, theme: theme)
         }
     }
 }
@@ -372,17 +378,17 @@ struct SettingsFace: View {
         case .standard:
             VStack(spacing: 5) {
                 AnalogClock(theme: theme, face: face, date: Self.sample).frame(width: 50, height: 50)
-                Text(face.name).font(.caption).foregroundStyle(chosen ? Color(theme.text) : Color(theme.secondaryText))
+                Text(face.name(in: theme)).font(.caption).foregroundStyle(chosen ? Color(theme.text) : Color(theme.secondaryText))
             }
             .frame(maxWidth: .infinity).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(theme.panelFill)).padding(.horizontal, 2))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accentColor, lineWidth: chosen ? 2 : 0).padding(.horizontal, 2))
             .contentShape(Rectangle())
-        case .liquid:
-            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        case .liquid, .cut:
+            let shape = theme.block(18)
             VStack(spacing: 6) {
                 AnalogClock(theme: theme, face: face, date: Self.sample).frame(width: 62, height: 62)
-                Text(face.name).font(theme.font(12.5, .semibold)).foregroundStyle(Color(chosen ? theme.text : theme.quiet))
+                Text(face.name(in: theme)).font(theme.font(12.5, .semibold)).foregroundStyle(Color(chosen ? theme.text : theme.quiet))
             }
             .frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 9)
             .background { if chosen { shape.fill(Color(theme.text).opacity(0.08)) } }
@@ -405,7 +411,7 @@ struct SettingsColour: View {
         let well = ColorPicker(label, selection: $colour, supportsOpacity: false)
         switch theme.kit {
         case .standard: well
-        case .liquid:
+        case .liquid, .cut:
             HStack(spacing: 10) {
                 Text(label).font(theme.font(14.5, .semibold)).accessibilityHidden(true)
                 Spacer(minLength: 6)
@@ -425,7 +431,7 @@ struct SettingsButton: View {
     var body: some View {
         switch theme.kit {
         case .standard: if strong { Button(title, action: action).buttonStyle(.borderedProminent) } else { Button(title, action: action) }
-        case .liquid: LiquidButton(title: title, height: strong ? 36 : 30, full: strong, theme: theme, action: action)
+        case .liquid, .cut: LiquidButton(title: title, height: strong ? 36 : 30, full: strong, theme: theme, action: action)
         }
     }
 }
@@ -439,7 +445,7 @@ struct SettingsAlert: View {
     var body: some View {
         switch theme.kit {
         case .standard: Label(text, systemImage: symbol).fixedSize(horizontal: false, vertical: true)
-        case .liquid:
+        case .liquid, .cut:
             Label {
                 Text(text).font(theme.font(13.5, .medium))
             } icon: {

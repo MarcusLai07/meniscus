@@ -156,7 +156,7 @@ struct ClockPanel: View {
     var body: some View {
         PanelChrome(theme: theme) {
             VStack(spacing: theme.panel.gap) {
-                ClockRow(theme: theme, face: model.face)
+                clock
                     .contentShape(Rectangle())
                     .onTapGesture { model.face = model.face.next }
                     .help("Click for another clock")
@@ -173,11 +173,17 @@ struct ClockPanel: View {
         .animation(Motion.spring, value: model.events)
     }
 
+    @ViewBuilder private var clock: some View {
+        // A cut style's own clock says the day already, and is the panel's heading.
+        if theme.cut != nil, model.face != .liquid { CutHeading(text: now.formatted(.dateTime.weekday(.wide)), theme: theme) { Text(now.formatted(.dateTime.day().month(.wide))) }.accessibilityHidden(true) }
+        ClockRow(theme: theme, face: model.face)
+    }
+
     // MARK: The month
 
     private var header: some View {
         HStack(spacing: 4) {
-            Text(month.formatted(.dateTime.month(.wide).year())).font(theme.font(theme.panel.title, .semibold)).contentTransition(.opacity)
+            Text(month.formatted(.dateTime.month(.wide).year())).font(theme.font(theme.panel.title, .semibold)).titled(theme).contentTransition(.opacity)
             Spacer()
             if picked != nil || !agenda.calendar.isDate(month, equalTo: now, toGranularity: .month) {
                 SmallButton(title: "Today", theme: theme) { turn(to: now) }

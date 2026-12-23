@@ -280,15 +280,16 @@ struct WidgetCard: View {
     @ObservedObject var widget: Widget
     var theme: Theme
     var onHeight: (CGFloat) -> Void = { _ in }
+    private var edge: CGFloat { theme.kit == .liquid ? 16 : 14 }
 
     var body: some View {
         widget.card(theme)
-            .padding(theme.kit == .liquid ? 16 : 14)
+            .padding(theme.cut != nil ? theme.room : EdgeInsets(top: edge, leading: edge, bottom: edge, trailing: edge))
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .foregroundStyle(Color(theme.text))
-            .background(PanelBack(theme: theme))
+            .panelBack(theme)
             // For what macOS draws itself, as a cursor in a field.
             .environment(\.colorScheme, theme.isDark ? .dark : .light)
     }

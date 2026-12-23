@@ -112,6 +112,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         if let index = CommandLine.arguments.firstIndex(of: "--panels") {
             let folder = CommandLine.arguments.dropFirst(index + 1).first ?? "."
+            func after(_ word: String) -> String? { CommandLine.arguments.firstIndex(of: word).flatMap { CommandLine.arguments.dropFirst($0 + 1).first } }
+            // `--share 2/6`: the second of six runs that draw them together. `--named dock,tray`: those whose names have one of these.
+            if let share = after("--share")?.split(separator: "/").compactMap({ Int($0) }), share.count == 2, share[1] > 0, 1 ... share[1] ~= share[0] { PanelPictures.share = (share[0] - 1, share[1]) }
+            PanelPictures.named = after("--named")?.split(separator: ",").map(String.init) ?? []
             // `--only system,calls`: just those widgets' pictures.
             if let only = CommandLine.arguments.firstIndex(of: "--only") {
                 PanelPictures.saveWidgets(to: folder, CommandLine.arguments.dropFirst(only + 1).first?.split(separator: ",").compactMap { WidgetKind(rawValue: String($0)) } ?? [])

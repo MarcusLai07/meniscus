@@ -9,14 +9,14 @@ extension Theme {
     /// What fills a meter, a chosen thing and a strong button, and the ink on it.
     var filling: LinearGradient {
         switch kit {
-        case .liquid: pour
+        case .liquid, .cut: pour
         case .standard: Neon.sweep(self)
         }
     }
 
     var onFilling: RGBA {
         switch kit {
-        case .liquid: onLiquid
+        case .liquid, .cut: onLiquid
         case .standard: onGlow
         }
     }
@@ -25,6 +25,7 @@ extension Theme {
     var pool: (radius: CGFloat, padding: CGFloat, gap: CGFloat) {
         switch kit {
         case .liquid: (18, 12, 10)
+        case .cut: cut?.hasCards == true ? (corner(20), 12, cut?.meter == .field ? 6 : 10) : (0, 0, 14)
         case .standard: (9, 10, 8)
         }
     }
@@ -63,8 +64,9 @@ struct TileWords: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(large).font(look.font(17, .bold))
-            Text(small).font(look.font(11, .medium)).foregroundStyle(Color(look.theme.secondaryText))
+            // Dots don't give way as letters do: the tile is round, and has room for so many.
+            Figure(text: large, size: Figure.size(large, look.size(17), in: look.size(36), look.theme), theme: look.theme).padding(.bottom, look.theme.cut?.meter == .dots ? look.size(3) : 0)
+            Text(small).font(look.font(11, .medium)).foregroundStyle(Color(look.theme.secondaryText)).named(look.theme)
         }
         .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, look.size(3))
     }
@@ -77,9 +79,51 @@ struct TileFigure: View {
     var look: TileLook
 
     var body: some View {
+        switch look.theme.cut?.meter {
+        case .scale where figure.level != nil: dial
+        case .dots where figure.level != nil: ring
+        default: plain
+        }
+    }
+
+    private var colour: RGBA { look.theme.level(figure.strain) ?? look.theme.liquid[0] }
+
+    private var dial: some View {
+        VStack(spacing: look.size(-1.5)) {
+            HalfDial(level: figure.level ?? 0, colour: colour, theme: look.theme).frame(width: look.size(30), height: look.size(19))
+            Text(figure.value).font(look.font(alone ? 13 : 12, .bold))
+            name
+        }
+        .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, look.size(1))
+    }
+
+    private var ring: some View {
+        VStack(spacing: look.size(1)) {
+            if alone {
+                // The tile is round, so its ring goes round all of it.
+                ZStack {
+                    DotRing(level: figure.level ?? 0, colour: colour, count: 24, theme: look.theme)
+                    VStack(spacing: look.size(2)) {
+                        Figure(text: figure.value.replacingOccurrences(of: "%", with: ""), size: look.size(12), theme: look.theme)
+                        name
+                    }
+                    .padding(.horizontal, look.size(6))
+                }
+                .padding(look.size(2.5))
+            } else { ZStack {
+                DotRing(level: figure.level ?? 0, colour: colour, count: 18, theme: look.theme)
+                Figure(text: figure.value.replacingOccurrences(of: "%", with: ""), size: look.size(10), theme: look.theme).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, look.size(4))
+            }
+            .frame(width: look.size(30), height: look.size(30))
+            name }
+        }
+        .lineLimit(1).minimumScaleFactor(0.6)
+    }
+
+    private var plain: some View {
         VStack(spacing: look.size(alone ? 1 : 1.5)) {
             if !alone { name }
-            Text(figure.value).font(look.font(alone ? 16 : 14, .bold))
+            Figure(text: figure.value, size: look.size(alone ? 16 : 14), theme: look.theme)
             if alone { name }
             if let level = figure.level {
                 CardMeter(level: level, strain: figure.strain, height: look.size(3.5), theme: look.theme).frame(width: look.size(30)).padding(.top, look.size(1))
@@ -88,7 +132,7 @@ struct TileFigure: View {
         .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, look.size(alone ? 3 : 1))
     }
 
-    private var name: some View { Text(figure.name).font(look.font(alone ? 10.5 : 9.5, .semibold)).foregroundStyle(Color(look.theme.secondaryText)) }
+    private var name: some View { Text(look.theme.cut?.meter == .scale || look.theme.cut?.meter == .dots ? figure.short ?? figure.name : figure.name).font(look.font(alone && look.theme.cut?.meter != .dots ? 10.5 : 9.5, .semibold)).foregroundStyle(Color(look.theme.secondaryText)).named(look.theme) }
 }
 
 /// How far something goes, upright.
@@ -100,8 +144,10 @@ struct TileColumn: View {
     var theme: Theme
 
     var body: some View {
-        Capsule().fill(Color(theme.text).opacity(0.14)).frame(width: width, height: height)
-            .overlay(alignment: .bottom) { Capsule().fill(Color(colour)).frame(height: max(height * min(level, 1), width)) }
+        if theme.cut != nil { CutMeter(level: level, theme: theme, colour: colour, upright: true).frame(width: width, height: height) } else {
+            Capsule().fill(Color(theme.text).opacity(0.14)).frame(width: width, height: height)
+                .overlay(alignment: .bottom) { Capsule().fill(Color(colour)).frame(height: max(height * min(level, 1), width)) }
+        }
     }
 }
 
@@ -116,8 +162,10 @@ struct TileRing: View {
     var body: some View {
         let line = StrokeStyle(lineWidth: look.size(size / 8.5), lineCap: .round)
         ZStack {
-            Circle().stroke(Color(look.theme.text).opacity(0.18), style: line)
-            Circle().trim(from: 0, to: min(max(level, 0), 1)).stroke(look.theme.filling, style: line).rotationEffect(.degrees(-90))
+            if look.theme.cut?.meter == .dots { DotRing(level: level, colour: look.theme.liquid[0], count: 18, theme: look.theme).padding(-look.size(size / 17)) } else {
+                Circle().stroke(Color(look.theme.text).opacity(0.18), style: line)
+                Circle().trim(from: 0, to: min(max(level, 0), 1)).stroke(look.theme.filling, style: line).rotationEffect(.degrees(-90))
+            }
             Image(systemName: symbol).font(.system(size: look.size(size * 0.38), weight: .semibold))
         }
         .padding(look.size(size / 17)).frame(width: look.size(size), height: look.size(size))
@@ -139,9 +187,9 @@ struct TileLine<Mark: View>: View {
                 Text(title).font(look.font(13, .bold))
                 Text(line).font(look.font(11, .medium)).foregroundStyle(Color(look.theme.secondaryText))
             }
-            .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            .lineLimit(1).minimumScaleFactor(look.theme.cut == nil ? 1 : 0.75).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, look.size(9))
+        .padding(.horizontal, look.size(look.theme.cut == nil ? 9 : 7))
     }
 
     /// How wide the tile has to be for its words, up to 170. For `Widget.live`.
@@ -156,10 +204,16 @@ struct TileLine<Mark: View>: View {
 /// A card's first line: what it is, and a word on the right.
 struct CardTitle<Trailing: View>: View {
     var text: String
+    /// The word on the right is somebody's name for something, which keeps its case.
+    var isName = false
     var theme: Theme
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
+        if theme.cut != nil { CutHeading(text: text, isName: isName, theme: theme) { trailing }.padding(.bottom, theme.cut?.heading == .band ? 4 : 0) } else { drawn }
+    }
+
+    private var drawn: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(text).font(theme.font(17, .bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
@@ -170,7 +224,7 @@ struct CardTitle<Trailing: View>: View {
 }
 
 extension CardTitle where Trailing == Text {
-    init(_ text: String, note: String = "", theme: Theme) { self.init(text: text, theme: theme) { Text(note) } }
+    init(_ text: String, note: String = "", isName: Bool = false, theme: Theme) { self.init(text: text, isName: isName, theme: theme) { Text(note) } }
 }
 
 /// What belongs together on a card lies on one of these.
@@ -182,7 +236,8 @@ struct CardPool<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) { content }
             .padding(theme.pool.padding).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: theme.pool.radius, style: .continuous).fill(theme.tray))
+            .padding(.top, theme.cut.map { $0.meter == .scale || $0.meter == .rule } == true ? 10 : 0)
+            .background(CardGround(theme: theme, radius: theme.pool.radius))
     }
 }
 
@@ -195,6 +250,10 @@ struct CardMeter: View {
     var theme: Theme
 
     var body: some View {
+        if theme.cut != nil { CutMeter(level: level, theme: theme, colour: theme.level(strain)).frame(height: max(height, theme.cut?.meter == .cells ? 8 : height)) } else { drawn }
+    }
+
+    private var drawn: some View {
         GeometryReader { proxy in
             Capsule().fill(Color(theme.text).opacity(0.18)).overlay(alignment: .leading) {
                 if level > 0 { (theme.pour(strain) ?? theme.filling).mask(alignment: .leading) { Capsule().frame(width: max(proxy.size.width * min(level, 1), height)) } }
@@ -218,11 +277,11 @@ struct CardFigure: View {
         CardPool(theme: theme, spacing: 5) {
             HStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).frame(width: 15)
-                Text(title).font(theme.font(12, .semibold))
+                Text(title).font(theme.font(12, .semibold)).named(theme)
             }
             .foregroundStyle(Color(theme.secondaryText))
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(theme.font(18, .bold, digits: true)).fixedSize()
+                Figure(text: value, size: 18, theme: theme).fixedSize()
                 Spacer(minLength: 0)
                 Text(note).font(theme.font(11.5, .medium, digits: true)).foregroundStyle(Color(theme.secondaryText))
             }
@@ -244,7 +303,7 @@ struct CardButton: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid: LiquidButton(title: title, symbol: symbol, height: 34, full: strong, wide: wide, theme: theme, action: action)
+        case .liquid, .cut: LiquidButton(title: title, symbol: symbol, height: 34, full: strong, wide: wide, theme: theme, action: action)
         case .standard:
             Button(action: action) {
                 HStack(spacing: 5) {
@@ -274,7 +333,10 @@ struct CardIcon: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: size * 0.43, weight: .semibold)).foregroundStyle(Color(filled ? theme.onFilling : theme.text))
                 .frame(width: size, height: size)
-                .background { if filled { Circle().fill(theme.filling) } else { Circle().fill(Color(theme.text).opacity(0.1)) } }
+                .background {
+                    if theme.cut != nil { if theme.cut?.hasCards == true || filled { Ground(theme: theme, shape: theme.disc, fill: filled ? theme.liquid[0] : theme.soft) } else { theme.disc.fill(Color(theme.panelFill)) } }
+                    else if filled { Circle().fill(theme.filling) } else { Circle().fill(Color(theme.text).opacity(0.1)) }
+                }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain).help(name).accessibilityLabel(name)
@@ -324,7 +386,7 @@ struct CardField: View {
             TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color(theme.secondaryText))).textFieldStyle(.plain).font(theme.font(13, .medium)).onSubmit(done)
         }
         .padding(.horizontal, 12).frame(height: 34)
-        .background(RoundedRectangle(cornerRadius: theme.kit == .liquid ? 17 : 8, style: .continuous).fill(theme.tray))
+        .background { if let cut = theme.cut { if cut.hasCards { Ground(theme: theme, shape: theme.tablet, fill: theme.soft) } else { theme.block(8).strokeBorder(Color(theme.hair), lineWidth: 1) } } else { theme.block(theme.kit == .liquid ? 17 : 8).fill(theme.tray) } }
         .accessibilityLabel(prompt)
     }
 }
@@ -342,7 +404,7 @@ struct CardGraph: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid:
+        case .liquid, .cut:
             // It holds its first value back to the left edge, which would be a past nobody read.
             let read = points.first.map { min(max((moment ?? Date()).timeIntervalSince($0.time) / span, 0), 1) } ?? 0
             LiquidPast(points: points, top: top, span: span, columns: 60, scale: scale, theme: theme)

@@ -20,7 +20,22 @@ struct Island: View {
         let _ = Draws.count("piece")
         switch theme.kit {
         case .standard: box
+        case .cut: cut
         case .liquid: if let sides { HangingPiece(theme: theme, fill: fill ?? theme.pillFill, sides: sides) } else { box }
+        }
+    }
+
+    /// On a strip of its own colour it isn't there at all.
+    private var cut: some View {
+        GeometryReader { proxy in
+            let radius = min(radius ?? theme.radius, proxy.size.height / 2), shape = Tablet(radius: radius)
+            ZStack {
+                if glass, theme.isClear { Glass(radius: radius) }
+                Ground(theme: theme, shape: shape, fill: glass ? (fill ?? theme.pillFill).faded(theme.opacity) : theme.tint(fill ?? theme.pillFill), shadow: true)
+                if let line = theme.edge.first { shape.strokeBorder(Color(line), lineWidth: 1) } else if glass, theme.cut?.line == 0 { shape.strokeBorder(Color(theme.text).opacity(0.14), lineWidth: 1) }
+                // On the bar a thin line parts one from the next.
+                if theme.cut?.meter == .rule, !glass { Color(theme.hair).frame(width: 1, height: 14).frame(maxWidth: .infinity, alignment: .leading) }
+            }
         }
     }
 
@@ -31,11 +46,7 @@ struct Island: View {
             ZStack {
                 if glass, theme.isClear { Glass(radius: radius) }
                 shape.fill(Color(glass ? fill.faded(theme.opacity) : theme.tint(fill)))
-                if theme.edge.count > 1 {
-                    let sweep = LinearGradient(colors: theme.edge.map { Color($0) }, startPoint: .leading, endPoint: .trailing)
-                    shape.strokeBorder(sweep, lineWidth: 2.5).blur(radius: 2.5).opacity(0.7)
-                    shape.strokeBorder(sweep, lineWidth: 1.2)
-                } else if let line = theme.edge.first {
+                if let line = theme.edge.first {
                     shape.strokeBorder(Color(line), lineWidth: 1)
                 }
             }
@@ -57,6 +68,7 @@ struct Lid: View {
         let _ = Draws.count("lid")
         switch theme.kit {
         case .standard: box
+        case .cut: box
         case .liquid: if let sides { hanging(sides) } else { box }
         }
     }
@@ -111,10 +123,11 @@ struct HoverButtonStyle: ButtonStyle {
         var body: some View {
             Group {
                 switch style.theme.kit {
-                case .standard, .liquid:
+                case .standard, .liquid, .cut:
                     configuration.label
                         .background(RoundedRectangle(cornerRadius: style.radius ?? min(style.theme.radius, 8), style: .continuous)
                             .fill(Color(style.theme.text).opacity(style.ink != nil ? 0 : configuration.isPressed ? 0.2 : over ? 0.1 : 0)).padding(.vertical, style.inset).padding(.top, style.top))
+                        .tinted(configuration.isPressed ? 0.25 : over ? 0.15 : 0, style.theme)
                         .overlay {
                             if let ink = style.ink {
                                 RoundedRectangle(cornerRadius: style.radius ?? 0, style: .continuous).fill(Color(ink)).opacity(configuration.isPressed ? 0.24 : over ? 0.12 : 0).allowsHitTesting(false)
@@ -141,6 +154,7 @@ struct BatteryGlyph: View {
         Group {
             switch theme.kit {
             case .standard: outline
+            case .cut: CutBattery(sample: sample, theme: theme)
             case .liquid: LiquidBattery(sample: sample, theme: theme)
             }
         }
@@ -193,13 +207,13 @@ struct CallMark: View {
     var body: some View {
         switch theme.kit {
         case .standard: mark(theme.onGlow, Neon.sweep(theme))
-        case .liquid: mark(theme.onLiquid, theme.pour)
+        case .liquid, .cut: mark(theme.onLiquid, theme.pour)
         }
     }
 
     private func mark(_ ink: RGBA, _ fill: LinearGradient) -> some View {
         Image(systemName: "video.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(Color(ink))
-            .frame(width: 22, height: 16).background(Capsule().fill(fill))
+            .frame(width: 22, height: 16).background(theme.tablet.fill(fill))
     }
 }
 
@@ -211,7 +225,7 @@ struct CueMark: View {
     var body: some View {
         switch theme.kit {
         case .standard: Circle().fill(Color(color)).frame(width: 6, height: 6).shadow(color: Color(color).opacity(0.9), radius: 3)
-        case .liquid: Drop().fill(Color(color)).frame(width: 7, height: 10)
+        case .liquid, .cut: Bead(color: color, theme: theme).frame(width: 7, height: 10)
         }
     }
 }
@@ -227,12 +241,28 @@ struct DesktopLight: View {
         switch theme.kit {
         case .standard: box
         case .liquid: LiquidLight(theme: theme)
+        case .cut: CutLight(theme: theme, radius: radius)
         }
     }
 
     private var box: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return shape.fill(Color(theme.accent).opacity(0.6)).overlay(shape.strokeBorder(Color(theme.accent), lineWidth: 1))
+    }
+}
+
+/// A cut style's light: filled where the style fills, and a line under it where it has lines.
+struct CutLight: View {
+    var theme: Theme
+    var radius: CGFloat
+
+    var body: some View {
+        let shape = Tablet(radius: radius)
+        switch theme.cut?.meter {
+        case .scale, .rule: Color(theme.liquid[0]).frame(height: 3).frame(maxHeight: .infinity, alignment: .bottom)
+        case .field, .bar: Ground(theme: theme, shape: shape, fill: theme.fields[0].fill, shadow: true)
+        default: ZStack { shape.fill(Color(theme.liquid[0]).opacity(0.35)); shape.strokeBorder(Color(theme.liquid[0]), lineWidth: 1.5) }
+        }
     }
 }
 
@@ -245,7 +275,7 @@ struct PieceLight: View {
     var body: some View {
         switch theme.kit {
         case .standard: box
-        case .liquid: if let sides { Hanging(sides: sides, top: theme.inset).fill(Color(theme.accent).opacity(strength)) } else { box }
+        case .liquid, .cut: if let sides { Hanging(sides: sides, top: theme.inset).fill(Color(theme.accent).opacity(strength)) } else { box }
         }
     }
 
@@ -267,7 +297,7 @@ struct SongLevel: View {
 
     var body: some View {
         switch theme.kit {
-        case .standard: EmptyView()
+        case .standard, .cut: EmptyView()
         case .liquid:
             if let sides, playback.song != nil {
                 Group {
@@ -296,14 +326,14 @@ struct TitleLight: View {
     var body: some View {
         switch theme.kit {
         case .standard: RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(theme.accent))
-        case .liquid: Capsule().fill(theme.pour).padding(.vertical, 3)
+        case .liquid, .cut: theme.tablet.fill(theme.pour).padding(.vertical, 3)
         }
     }
 
     static func ink(_ theme: Theme) -> RGBA {
         switch theme.kit {
         case .standard: theme.onAccent
-        case .liquid: theme.onLiquid
+        case .liquid, .cut: theme.onLiquid
         }
     }
 }
@@ -321,6 +351,7 @@ struct PrivacyLamp: View {
         switch theme.kit {
         case .standard: Circle().fill(color).frame(width: Self.size, height: Self.size)
         // A little larger than its place: a drop is mostly tip.
+        case .cut: theme.disc.fill(color).frame(width: Self.size, height: Self.size)
         case .liquid: Drop().fill(color).frame(width: 9, height: 13).frame(width: Self.size, height: Self.size)
         }
     }

@@ -94,7 +94,7 @@ struct ToolsCard: View {
         HStack(spacing: 8) {
             Text(name).font(theme.font(13, .medium)).foregroundStyle(Color(theme.secondaryText))
             Spacer(minLength: 0)
-            if let dot { Circle().fill(Color(rgb(dot))).frame(width: 14, height: 14).accessibilityHidden(true) }
+            if let dot { theme.disc.fill(Color(rgb(dot))).frame(width: 14, height: 14).accessibilityHidden(true) }
             Text(value).font(theme.font(13, .bold, digits: true))
             CardButton(title: widget.copied == key ? "Copied" : "Copy", theme: theme, action: copy)
         }
@@ -156,8 +156,8 @@ private struct ColourPage: View {
     var body: some View {
         if let colour = widget.colours.first {
             HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(rgb(colour))).frame(width: 68, height: 68)
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color(theme.text).opacity(0.15)))
+                theme.block(16).fill(Color(rgb(colour))).frame(width: 68, height: 68)
+                    .overlay(theme.block(16).strokeBorder(Color(theme.text).opacity(0.15)))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     value(colour.hex, "hex", theme.font(17, .bold, digits: true))
@@ -169,7 +169,7 @@ private struct ColourPage: View {
                 ForEach(Array(widget.colours.enumerated()), id: \.offset) { index, one in
                     if index > 0 { Spacer(minLength: 4) }
                     Button { widget.choose(one) } label: {
-                        Circle().fill(Color(rgb(one))).frame(width: 26, height: 26).overlay(Circle().strokeBorder(Color(theme.text).opacity(0.15)))
+                        theme.disc.fill(Color(rgb(one))).frame(width: 26, height: 26).overlay(theme.disc.strokeBorder(Color(theme.text).opacity(0.15)))
                     }
                     .buttonStyle(.plain).help(one.hex).accessibilityLabel(one.hex)
                 }
@@ -229,7 +229,7 @@ private struct ShotPage: View {
     }
 
     private func thumbnail(_ shot: ToolShot) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = theme.block(12)
         return Button { widget.open(shot) } label: {
             Color(theme.text).opacity(0.08).frame(maxWidth: .infinity).frame(height: 84)
                 .overlay { if let picture = shot.picture { Image(nsImage: picture).resizable().scaledToFill() } }
@@ -265,14 +265,14 @@ private struct ConvertPage: View {
         return HStack(spacing: 8) {
             TextField("", text: Binding(get: { widget.field(side) }, set: { widget.type($0, side: side) }),
                       prompt: Text("–").foregroundStyle(Color(theme.secondaryText)))
-                .textFieldStyle(.plain).font(theme.font(22, .heavy, digits: true))
+                .textFieldStyle(.plain).font(theme.font(22, .heavy, digits: true)).frame(height: theme.cut == nil ? nil : 40)
                 .accessibilityLabel(side == 0 ? "First amount" : "Second amount")
             LiquidMenu(label: side == 0 ? "First unit" : "Second unit",
                        selection: Binding(get: { widget.unit(side, of: quantity) }, set: { widget.set(unit: $0, side: side) }), options: options, theme: theme)
                 .fixedSize()
         }
         .padding(.leading, 12).padding(.trailing, 8).frame(height: 52)
-        .background(RoundedRectangle(cornerRadius: theme.pool.radius, style: .continuous).fill(theme.tray))
+        .background(CardGround(theme: theme, radius: theme.pool.radius))
     }
 
     @ViewBuilder private var money: some View {
@@ -353,7 +353,7 @@ private struct SoundsPage: View {
             Image(systemName: "speaker.wave.2").font(.system(size: 13, weight: .semibold)).frame(width: 20).accessibilityHidden(true)
             let volume = Binding(get: { widget.volume }, set: { widget.set(volume: $0) })
             switch theme.kit {
-            case .liquid: LiquidSlider(value: volume, width: 258, theme: theme).accessibilityRepresentation { Slider(value: volume, in: 0 ... 1) { Text("Volume") } }
+            case .liquid, .cut: LiquidSlider(value: volume, width: 258, theme: theme).accessibilityRepresentation { Slider(value: volume, in: 0 ... 1) { Text("Volume") } }
             case .standard: Slider(value: volume, in: 0 ... 1).labelsHidden().accessibilityLabel("Volume")
             }
         }
@@ -386,8 +386,10 @@ private struct HabitsPage: View {
         if !widget.habits.isFull {
             CardField(prompt: habits.isEmpty ? "Name a habit, then Return" : "Add a habit", text: $widget.newHabit, symbol: "plus", theme: theme) { widget.addHabit() }
         }
-        words(habits.isEmpty ? "A drop a day, for the last seven days. Up to five habits." : "Click today’s drop, the last one, to fill it.", theme)
+        words(habits.isEmpty ? "A \(mark) a day, for the last seven days. Up to five habits." : "Click today’s \(mark), the last one, to fill it.", theme)
     }
+
+    private var mark: String { theme.cut == nil ? "drop" : "mark" }
 
     private func row(_ habit: Habit, _ week: [String]) -> some View {
         HStack(spacing: 6) {
@@ -396,8 +398,8 @@ private struct HabitsPage: View {
             ForEach(week.indices, id: \.self) { index in
                 let full = habit.days.contains(week[index]), today = index == week.count - 1
                 let drop = ZStack {
-                    if full { Circle().fill(theme.filling) } else { Circle().fill(Color(theme.text).opacity(0.18)) }
-                    if today { Circle().inset(by: -2.5).strokeBorder(Color(theme.text).opacity(0.6), lineWidth: 1.5) }
+                    if full { theme.disc.fill(theme.filling) } else { theme.disc.fill(Color(theme.text).opacity(0.18)) }
+                    if today { theme.disc.inset(by: -2.5).strokeBorder(Color(theme.text).opacity(0.6), lineWidth: 1.5) }
                 }
                 .frame(width: 14, height: 14).frame(width: 18, height: 22)
                 if today {

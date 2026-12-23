@@ -27,7 +27,7 @@ struct WeatherCard: View {
     }
 
     private var title: some View {
-        CardTitle(text: "Weather", theme: theme) {
+        CardTitle(text: "Weather", isName: true, theme: theme) {
             Button { widget.isChoosing = true } label: {
                 HStack(spacing: 3) {
                     Text(widget.place?.name ?? "")
@@ -83,13 +83,20 @@ struct WeatherCard: View {
         }
         return VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .bottomLeading) {
-                SkyCurve(values: [current.temperature].compactMap { $0 } + coming.compactMap(\.temperature)).fill(theme.filling)
-                Text(widget.degrees(current.temperature)).font(theme.font(38, .heavy, digits: true)).foregroundStyle(Color(theme.onFilling))
-                    .padding(.leading, 14).padding(.bottom, 4)
+                let values = [current.temperature].compactMap { $0 } + coming.compactMap(\.temperature)
+                if theme.cut != nil {
+                    CutGraph(values: Cut.hills(values), theme: theme).frame(height: 48)
+                    Figure(text: widget.degrees(current.temperature), size: 38, weight: .heavy, theme: theme).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .padding(.leading, theme.beside(14)).padding(.top, theme.cut?.meter == .dots ? 12 : 4)
+                } else {
+                    SkyCurve(values: values).fill(theme.filling)
+                    Text(widget.degrees(current.temperature)).font(theme.font(38, .heavy, digits: true)).foregroundStyle(Color(theme.onFilling))
+                        .padding(.leading, 14).padding(.bottom, 4)
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 104, maxHeight: 104, alignment: .bottomLeading)
             .overlay(alignment: .topTrailing) {
-                if let rain { Text(rain).font(theme.font(12.5, .bold, digits: true)).lineLimit(1).padding(.horizontal, 14).padding(.top, 10) }
+                if let rain { Text(rain).font(theme.font(12.5, .bold, digits: true)).lineLimit(1).padding(.horizontal, theme.beside(14)).padding(.top, 10) }
             }
             .background(theme.tray).clipShape(RoundedRectangle(cornerRadius: theme.pool.radius, style: .continuous))
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -97,8 +104,8 @@ struct WeatherCard: View {
                 Spacer(minLength: 0)
                 if let today { Text("High \(widget.degrees(today.high))  Low \(widget.degrees(today.low))").fixedSize() }
             }
-            .font(theme.font(12.5, .semibold, digits: true)).foregroundStyle(Color(theme.secondaryText)).lineLimit(1).minimumScaleFactor(0.8)
-            .padding(.horizontal, 4)
+            .font(theme.font(12.5, .semibold, digits: true)).foregroundStyle(Color(theme.secondaryText)).lineLimit(theme.cut == nil ? 1 : 2).minimumScaleFactor(0.8)
+            .padding(.horizontal, theme.beside(4))
         }
         .accessibilityElement(children: .combine)
     }
@@ -161,10 +168,10 @@ struct WeatherCard: View {
     /// From the day's low to its high, on the scale of all four.
     private func bar(_ day: Forecast.Day, least: Double, span: Double) -> some View {
         GeometryReader { proxy in
-            Capsule().fill(Color(theme.text).opacity(0.18)).overlay(alignment: .leading) {
+            theme.tablet.fill(Color(theme.text).opacity(0.18)).overlay(alignment: .leading) {
                 if let low = day.low, let high = day.high {
                     let from = proxy.size.width * (low - least) / span, long = max(proxy.size.width * (high - low) / span, 6)
-                    theme.filling.mask(alignment: .leading) { Capsule().frame(width: long).offset(x: min(from, proxy.size.width - long)) }
+                    theme.filling.mask(alignment: .leading) { theme.tablet.frame(width: long).offset(x: min(from, proxy.size.width - long)) }
                 }
             }
         }

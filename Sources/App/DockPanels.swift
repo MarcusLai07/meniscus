@@ -143,7 +143,7 @@ struct DockChoice<Value: Hashable>: View {
         .accessibilityElement(children: .contain).accessibilityLabel(label)
     }
 
-    private var ink: RGBA { theme.kit == .liquid ? theme.onLiquid : theme.onGlow }
-    private var fill: LinearGradient { theme.kit == .liquid ? theme.dip : Neon.sweep(theme) }
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: theme.kit == .liquid ? 11 : 6, style: .continuous) }
+    private var ink: RGBA { theme.kit == .standard ? theme.onGlow : theme.onLiquid }
+    private var fill: LinearGradient { theme.kit == .standard ? Neon.sweep(theme) : theme.dip }
+    private var shape: RoundedRectangle { theme.block(theme.kit == .standard ? 6 : 11) }
 }

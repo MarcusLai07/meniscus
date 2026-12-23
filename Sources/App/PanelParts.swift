@@ -6,7 +6,8 @@ import SwiftUI
 /// The neon look the panels share, from the theme's glow colours.
 enum Neon {
     static func sweep(_ theme: Theme) -> LinearGradient {
-        LinearGradient(colors: theme.glow.map { Color($0) }, startPoint: .topLeading, endPoint: .bottomTrailing)
+        // A cut style has one colour, and no light in it.
+        LinearGradient(colors: (theme.cut == nil ? theme.glow : theme.liquid).map { Color($0) }, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 
@@ -35,9 +36,26 @@ extension Theme {
         case .standard:
             PanelMeasures(padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14), gap: 12, small: 6, gauges: 11, clock: CGSize(width: 320, height: 560), battery: 300,
                           title: 14, header: 20, month: 6, weeks: 1, rows: 4, day: .always, sides: 7, over: 5)
+        case .cut:
+            PanelMeasures(padding: room, gap: 14, small: cut?.hasCards == false ? 4 : 7, gauges: 14, clock: CGSize(width: 320, height: 640), battery: 320,
+                          title: 15, header: 26, month: 0, weeks: 0, rows: cut?.hasCards == false ? 0 : 6, day: .unlessToday, sides: 16, over: corner(8))
         case .liquid:
             PanelMeasures(padding: EdgeInsets(top: 22, leading: 14, bottom: 20, trailing: 14), gap: 14, small: 7, gauges: 14, clock: CGSize(width: 320, height: 666), battery: 320,
                           title: 16, header: 28, month: 0, weeks: 0, rows: 7, day: .unlessToday, sides: 16, over: 10)
+        }
+    }
+}
+
+extension Theme {
+    /// Between a cut style's panel and what is on it: its line, or its shadow, takes some.
+    var room: EdgeInsets {
+        switch cut?.heading {
+        case .inLine: EdgeInsets(top: 10, leading: 20, bottom: 20, trailing: 20)
+        case .engraved: cut?.control == nil ? EdgeInsets(top: 18, leading: 20, bottom: 20, trailing: 20) : EdgeInsets(top: 14, leading: 18, bottom: 18, trailing: 18)
+        case .band: EdgeInsets(top: 8, leading: 14, bottom: 14, trailing: 14)
+        case .tab: EdgeInsets(top: 0, leading: 16, bottom: 21, trailing: 21)
+        case .ruled: EdgeInsets(top: 22, leading: 18, bottom: 18, trailing: 18)
+        case nil: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
         }
     }
 }
@@ -54,6 +72,7 @@ struct PanelBack: View {
     var body: some View {
         switch theme.kit {
         case .standard: box
+        case .cut: CutBack(theme: theme)
         case .liquid:
             // The liquid it is poured of is there already; otherwise it is a drop of its own.
             if !isPoured {
@@ -88,7 +107,7 @@ struct PanelChrome<Content: View>: View {
             .padding(theme.panel.padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .foregroundStyle(Color(theme.text))
-            .background(PanelBack(theme: theme))
+            .panelBack(theme)
     }
 }
 
@@ -102,7 +121,7 @@ struct PanelButton: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid: LiquidButton(title: title, height: 38, full: false, wide: true, theme: theme, action: action)
+        case .liquid, .cut: LiquidButton(title: title, height: 38, full: false, wide: true, theme: theme, action: action)
         case .standard:
             Button(action: action) {
                 Text(title)
@@ -125,7 +144,7 @@ struct SmallButton: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid: LiquidButton(title: title, height: 24, full: false, theme: theme, action: action)
+        case .liquid, .cut: LiquidButton(title: title, height: 24, full: false, theme: theme, action: action)
         case .standard:
             Button(action: action) {
                 Text(title).font(theme.font(11, .medium)).padding(.horizontal, 8).frame(height: 18)
@@ -145,7 +164,7 @@ struct JoinButton: View {
     var body: some View {
         Group {
             switch theme.kit {
-            case .liquid: LiquidButton(title: "Join", symbol: "video.fill", height: 30, theme: theme, action: action)
+            case .liquid, .cut: LiquidButton(title: "Join", symbol: "video.fill", height: 30, theme: theme, action: action)
             case .standard:
                 Button(action: action) {
                     Label("Join", systemImage: "video.fill").font(theme.font(10.5, .bold))
@@ -170,9 +189,9 @@ struct PanelNote: View {
     var body: some View {
         switch theme.kit {
         case .standard: words(14, 11).padding(.vertical, 4)
-        case .liquid:
-            words(17, 12.5).padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: LiquidRow.height, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(theme.tray))
+        case .liquid, .cut:
+            words(17, 12.5).padding(.horizontal, theme.beside(14)).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: LiquidRow.height, alignment: .leading)
+                .background(CardGround(theme: theme, radius: 18))
         }
     }
 
@@ -210,7 +229,7 @@ struct WeekdayNames: View {
     var body: some View {
         switch theme.kit {
         case .standard: row(10, height: 16)
-        case .liquid: row(11.5, height: 20)
+        case .liquid, .cut: row(11.5, height: 20).named(theme)
         }
     }
 
@@ -233,6 +252,7 @@ struct MonthWeek: View {
     var body: some View {
         switch theme.kit {
         case .standard: row(cell)
+        case .cut: row { CutDay(day: $0, theme: theme) }
         case .liquid: row { LiquidWeek.cell($0, theme) }.background { LiquidWeek(days: days, theme: theme) }
         }
     }
@@ -281,7 +301,7 @@ struct SectionTitle: View {
         switch theme.kit {
         // As tall with smaller words, or a list under it shows a sliver of its next row.
         case .standard: Text(text).font(theme.font(11, .semibold)).foregroundStyle(Neon.sweep(theme)).frame(minHeight: 14)
-        case .liquid: Text(text).font(theme.font(14, .bold)).foregroundStyle(Color(theme.secondaryText)).frame(minHeight: 17)
+        case .liquid, .cut: Text(text).font(theme.font(theme.cut?.heading == .engraved ? 11.5 : 14, .bold)).foregroundStyle(Color(theme.secondaryText)).frame(minHeight: 17).named(theme)
         }
     }
 }
@@ -293,6 +313,7 @@ struct NowLine: View {
     var body: some View {
         Group {
             switch theme.kit {
+            case .cut: Color(theme.liquid[0]).frame(height: 2).padding(.vertical, 3)
             case .liquid: LiquidSurface().stroke(theme.pour, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).frame(height: 8)
             case .standard:
                 HStack(spacing: 0) {
@@ -315,7 +336,7 @@ struct Badge: View {
 
     var body: some View {
         switch theme.kit {
-        case .liquid: Text(text).font(theme.font(12.5, .semibold, digits: true)).foregroundStyle(Color(theme.text)).fixedSize()
+        case .liquid, .cut: Text(text).font(theme.font(12.5, .semibold, digits: true)).foregroundStyle(Color(theme.text)).fixedSize()
         case .standard:
             Text(text).font(theme.font(10, .bold, digits: true)).foregroundStyle(Color(plain ? theme.secondaryText : theme.onGlow))
                 .padding(.horizontal, plain ? 0 : 6).padding(.vertical, 2)
@@ -349,9 +370,9 @@ struct EventRow: View {
                     .frame(height: 38)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(theme.text).opacity(next ? 0.09 : 0.05)))
                     .opacity(gone >= 1 ? 0.5 : 1)
-            case .liquid:
-                content(8, title: 14, .bold, size: 12, scale: 0.8, over: gone > 0 && gone < 1) { Drop().fill(Color(event.color)).frame(width: 10, height: 14) }
-                    .padding(.leading, 14).padding(.trailing, 9)
+            case .liquid, .cut:
+                content(8, title: 14, .bold, size: 12, scale: 0.8, over: gone > 0 && gone < 1) { Bead(color: event.color, theme: theme).frame(width: 10, height: theme.cut.map { $0.meter == .scale || $0.meter == .rule } == true ? 30 : 14) }
+                    .padding(.leading, theme.beside(14)).padding(.trailing, theme.beside(9))
                     .frame(height: LiquidRow.height)
                     .background(LiquidRow(color: event.color, gone: gone, theme: theme))
                     .opacity(gone >= 1 ? 0.5 : 1)

@@ -62,7 +62,7 @@ struct FolderView: View {
         let theme = model.theme, shown = model.shown, kinds = DockFolder.kinds(in: model.entries)
         PanelChrome(theme: theme) {
             VStack(alignment: .leading, spacing: 8) {
-                header.frame(height: 24)
+                header
                 search
                 HStack(spacing: 6) {
                     Text("Sort").font(theme.font(11.5)).foregroundStyle(Color(theme.secondaryText))
@@ -85,9 +85,9 @@ struct FolderView: View {
     }
 
     @ViewBuilder private var header: some View {
-        let theme = model.theme
+        let own = model.theme, heading = own.cut?.heading, theme = heading == .band || heading == .tab ? own.onField(0) : own
         HStack(spacing: 8) {
-            if model.isGroup {
+            Group { if model.isGroup {
                 TextField("Name", text: $model.name).textFieldStyle(.plain).font(theme.font(theme.panel.title, .bold)).focused($field, equals: .name)
                     .onSubmit { rename(); field = .search }
                     .onChange(of: field) { old, _ in if old == .name { rename() } }
@@ -108,10 +108,12 @@ struct FolderView: View {
                         .buttonStyle(.plain).allowsHitTesting(!last).layoutPriority(last ? 1 : 0)
                     }
                 }
-            }
+            } }
+            .foregroundStyle(Color(theme.text)).fixedSize(horizontal: heading == .tab && model.isGroup, vertical: false).folderTab(own)
             Spacer(minLength: 0)
-            if let url = model.steps.last?.url { SmallButton(title: "Open in Finder", theme: theme) { openInFinder(url) }.fixedSize() }
+            if let url = model.steps.last?.url { SmallButton(title: "Open in Finder", theme: heading == .tab ? own : theme) { openInFinder(url) }.fixedSize() }
         }
+        .frame(height: heading == .tab ? 30 : 24).padding(.bottom, heading == .band ? 10 : 0).heads(heading == .band || heading == .ruled)
     }
 
     private var search: some View {
@@ -128,7 +130,7 @@ struct FolderView: View {
             }
         }
         .padding(.horizontal, 10).frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: theme.kit == .liquid ? 15 : 7, style: .continuous).fill(theme.tray))
+        .background(theme.block(theme.kit == .standard ? 7 : 15).fill(theme.tray))
     }
 
     @ViewBuilder private func content(_ shown: [DockEntry]) -> some View {
@@ -176,7 +178,7 @@ private struct FolderCell: View {
         }
         .padding(.top, 6).padding(.horizontal, 3)
         .frame(width: FolderView.cell.width, height: FolderView.cell.height)
-        .background(RoundedRectangle(cornerRadius: theme.kit == .liquid ? 14 : 7, style: .continuous).fill(Color(theme.text).opacity(isOver || lit ? 0.12 : 0)))
+        .background(theme.block(theme.kit == .standard ? 7 : 14).fill(Color(theme.text).opacity(isOver || lit ? 0.12 : 0)))
         .contentShape(Rectangle())
         // Read when it comes into view.
         .onAppear { if image == nil { image = icon(entry) } }

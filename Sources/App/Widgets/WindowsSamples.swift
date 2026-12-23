@@ -28,13 +28,13 @@ enum WindowsSample {
             VStack(alignment: .leading, spacing: 10) {
                 CardTitle("Drag to an edge", theme: theme)
                 ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.tray)
+                    theme.block(12).fill(theme.tray)
                     WindowPool(theme: theme).frame(width: 137, height: 154).offset(x: 6, y: 8)
                     MadeUpWindow(colour: RGBA(0x8A56D6)).frame(width: 130, height: 90).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).offset(x: 40, y: 45)
                     Image(systemName: "cursorarrow").font(.system(size: 20, weight: .bold)).offset(x: 16, y: 78)
                 }
                 .frame(height: 170)
-                Text("The liquid shows where it will land. Let go to put it there, clear of the dock.")
+                Text("\(theme.cut == nil ? "The liquid" : "The colour") shows where it will land. Let go to put it there, clear of the dock.")
                     .font(theme.font(12.5, .medium)).foregroundStyle(Color(theme.secondaryText)).fixedSize(horizontal: false, vertical: true)
             }
         }

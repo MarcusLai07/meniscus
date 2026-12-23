@@ -407,3 +407,34 @@ in the theme's own colours, as before. `Look.levels` says so, `BarModel/Levels.s
 - Memory follows macOS's own pressure, normal, warning or critical, and not how full it is: a Mac at ease fills most of it.
 - The adapter is green until the battery has to help it. What charges the battery is green.
 - The network has no bad end and keeps the theme's colours. The number beside each says the same as its colour.
+
+## Six more styles, and one Classic (2026-12-23)
+
+**Go.** Drawn on [Meniscus, new styles](https://claude.ai/artifact/EC5xPR73q9dbE46Ac47hh9). You chose all six, built in turn, and that
+Islands, Neon, Solid, Outline and Flat become one style, **Classic**, without a choice of edge. That replaces what is said above of the
+five keeping what they draw, and Instrument and Blocks are built as drawn there, not as in the first draft.
+
+| Style | The bar | Typeface | A panel | A title | A level |
+| --- | --- | --- | --- | --- | --- |
+| Console | One strip | SF Mono | Square, a line set in | Set into the line | Cells |
+| Instrument | One strip, its lower edge the day as a ruler with a needle | SF, condensed | 12 pt round | Small capitals | Scales and dials |
+| Matrix | Capsules | SF Mono, large figures of dots | 30 pt round, black by its colours | Small capitals | Dots |
+| Blocks | One strip of colour fields that touch | SF, compressed, heavy | Square, fields that touch | On its field | The field fills |
+| Sticker | Pieces with a thick line and a hard shadow | SF, expanded, heavy | The same | A tab of its own on the top edge | A thick bar |
+| Broadsheet | One strip, thin rules between | New York | Square | Under a double rule | A thin line |
+
+**How.** The six share one new set of parts, the kit `cut`. A `Cut` (`BarModel/Cut.swift`) describes a style, and the parts in
+`App/CutParts.swift` draw what it says; only what one style alone has, as a dial, is a drawing of its own. Where the words and their
+places are Liquid's, its parts are used and only what they are made of differs.
+
+**Calls of the designer**
+
+- **Classic is what Islands was.** Whoever had one of the five gets it, with their colours. A stored name of the five is read as Classic.
+- **Every style works in every colour set.** The canvas shows each in one.
+- **No font files.** All six typefaces come with macOS 15. Matrix' dots are drawn.
+- **Words keep their case,** except Console's titles, buttons and names of its own, which are small, and Instrument's and Matrix' titles,
+  which are capitals. A song, an event, a city, an album or the app beside a title is never changed.
+- **macOS's icons stay macOS's.** Only what is behind them is ours.
+- **The Timeline stays on the desktop's edge** in all six. Instrument's ruler of the day on the bar is besides it.
+  The pieces on the bar end above the ruler. Where macOS fills the bar itself, as with a window right behind it, there is none.
+- **The settings window** has Liquid's layout in all six, made of each style's parts.

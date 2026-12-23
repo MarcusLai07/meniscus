@@ -59,7 +59,7 @@ struct CallsCard: View {
     // MARK: In a call
 
     @ViewBuilder private func inCall(_ call: CallsWidget.Running) -> some View {
-        CardTitle(widget.title, note: widget.meeting?.link.map { CallWords.short($0.service) } ?? "", theme: theme)
+        CardTitle(widget.title, note: widget.meeting?.link.map { CallWords.short($0.service) } ?? "", isName: true, theme: theme)
         let muted = widget.muted == true
         TimelineView(.periodic(from: call.since, by: 1)) { context in
             let now = moment ?? context.date, next = upcoming(now: now)
