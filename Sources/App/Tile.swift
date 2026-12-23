@@ -123,18 +123,32 @@ final class Tile: NSPanel {
 
     func show() {
         isPlaced = true
-        if !isVisible, !held { orderFrontRegardless() }
+        guard !isVisible, !held else { return }
+        rejoinDesktops()
+        orderFrontRegardless()
     }
 
     /// Right under another window of ours, which is there already.
     func show(under other: NSWindow) {
         isPlaced = true
-        if !isVisible, !held { order(.below, relativeTo: other.windowNumber) }
+        guard !isVisible, !held else { return }
+        rejoinDesktops()
+        order(.below, relativeTo: other.windowNumber)
     }
 
     func hide() {
         isPlaced = false
         if isVisible { orderOut(nil) }
+    }
+}
+
+extension NSWindow {
+    /// For one that is about to show again. macOS can tie a hidden one to a single desktop, most likely while a display is away:
+    /// AppKit still has it on all of them, so the same setting once more does nothing (research/026).
+    func rejoinDesktops() {
+        guard collectionBehavior.contains(.canJoinAllSpaces) else { return }
+        collectionBehavior.remove(.canJoinAllSpaces)
+        collectionBehavior.insert(.canJoinAllSpaces)
     }
 }
 

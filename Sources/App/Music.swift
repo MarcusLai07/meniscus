@@ -466,6 +466,7 @@ final class Music {
         window.level = look == .card ? .normal : NSWindow.Level(rawValue: 26)
         if look.hangs {
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+            window.rejoinDesktops()
             let frame = panelFrame()
             fit(frame.height)
             window.setFrame(Geometry.appKit(frame), display: true)
@@ -539,6 +540,7 @@ final class Music {
     private func showCard() {
         window.alphaValue = 1
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        window.rejoinDesktops()
         window.split(browsing: false)
         settle(animated: false)
         lower()

@@ -219,6 +219,9 @@ Surface also owns three housekeeping rules from the experiments:
 - **Re-place on `NSWindow.didChangeScreenNotification`.** Every Space change moves all
   our tiles; putting each back from its own notification holds, and comes ~0.5 s sooner
   than `activeSpaceDidChange` (005 D).
+- **On every desktop again, each time one shows.** macOS can tie a hidden window to one desktop, most likely while a display is away,
+  and pop-ups then didn't show on the others ([research/026](../research/026-pop-ups-on-one-desktop.md)). So `Tile.show` and the
+  player take `.canJoinAllSpaces` away and put it back first.
 - **A stand-in on every other desktop.** Our tiles are on all desktops, and macOS takes those away with the one that slides out, so
   the next one came in with macOS's own bar for a quarter of a second ([research/024](../research/024-a-see-through-bar-on-film.md) C).
   So each desktop that has shown gets two windows that stay on it (`StandIn`), one under the real items and one over them, with the same
