@@ -103,8 +103,8 @@ private struct Columns: View, Animatable {
         GeometryReader { proxy in
             let size = proxy.size, touch = theme.cut?.meter == .field, width = touch ? size.width / CGFloat(max(gains.each.count, 1)) : theme.cut?.meter == .dots ? 8 : 18
             ForEach(gains.each.indices, id: \.self) { band in
-                let float = Equalizer.float(band, gain: gains.each[band], in: size)
-                CutMeter(level: 1 - float.y / size.height, theme: theme, upright: true).frame(width: width, height: size.height).position(x: float.x, y: size.height / 2)
+                let float = Equalizer.float(band, gain: gains.each[band], in: size), level: Double = 1 - Double(float.y / size.height)
+                CutMeter(level: level, theme: theme, upright: true).frame(width: width, height: size.height).position(x: float.x, y: size.height / 2)
             }
         }
     }

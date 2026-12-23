@@ -953,7 +953,7 @@ final class DockController {
 
     fileprivate func filesOver(_ files: [URL], at point: CGPoint?, on id: UInt32) -> NSDragOperation {
         guard let model = docks[id]?.model else { return [] }
-        let drop = point.flatMap { drop(files, at: $0, on: id) }
+        let drop: DockDrop? = point.flatMap { self.drop(files, at: $0, on: id) }
         // The tile they would go to lifts, and a line shows where they would be pinned.
         let lifted = drop?.tile.flatMap { model.shown.indices.contains($0) ? model.shown[$0].id : nil }
         if model.lifted != lifted { model.lifted = lifted }

@@ -1,0 +1,44 @@
+# Builds everything and runs the tests on every pull request, and on main after a push.
+#
+# A pull request from a fork is a stranger's code: it runs on GitHub's Mac with no secrets, and can only read this repository.
+# Never change `pull_request` to `pull_request_target`, which would hand it the owner's rights.
+name: Tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest macOS the app runs on, with the oldest Xcode that knows Liquid Glass.
+          - name: macOS 15
+            runner: macos-15
+            xcode: "26.0.1"
+          # What releases are built with.
+          - name: macOS 27
+            runner: xcode-27
+            xcode: "27.3"
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      # v7.0.1, by its commit, as a tag can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - name: Build
+        run: swift build --build-tests
+      - name: Test
+        run: swift test --skip-build

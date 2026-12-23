@@ -10,12 +10,15 @@ Only the owner can push to this repository. You work in a copy of your own:
 2. Change what you want, and commit it to that branch.
 3. Push the branch to your fork, and open a pull request to `main` here.
 
+GitHub then builds it and runs the tests, on macOS 15 and on macOS 27. Until one of your pull requests has been merged, that waits
+until the owner allows it.
+
 For anything larger than a fix, open an issue first and say what you have in mind. It may be planned already, or not fit.
 The owner reads each pull request and decides what goes in.
 
 ## Building it
 
-You need a Mac with macOS 15 or later and Xcode's Swift 6. There is nothing to install besides.
+You need a Mac with macOS 15.6 or later and Xcode 26 or later. There is nothing to install besides.
 
 ```sh
 swift build

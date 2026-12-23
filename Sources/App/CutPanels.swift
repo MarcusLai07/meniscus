@@ -319,8 +319,9 @@ struct HalfDial: View {
         Canvas { context, size in
             let radius = min(size.width / 2, size.height * 0.68), middle = CGPoint(x: size.width / 2, y: radius)
             func point(_ part: Double, _ length: CGFloat) -> CGPoint {
-                let turn = (-120 + part * 240) / 180 * .pi
-                return CGPoint(x: middle.x + sin(turn) * length, y: middle.y - cos(turn) * length)
+                let turn: Double = (-120 + part * 240) / 180 * .pi
+                let across = CGFloat(sin(turn)), up = CGFloat(cos(turn))
+                return CGPoint(x: middle.x + across * length, y: middle.y - up * length)
             }
             for mark in 0 ... 10 {
                 let part = Double(mark) / 10

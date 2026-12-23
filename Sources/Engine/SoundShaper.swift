@@ -296,7 +296,7 @@ private final class Renderer: @unchecked Sendable {
     }
 
     func takePeaks() -> (Float, Float) {
-        shared.withLockUnchecked { defer { $0.peaks = (0, 0) }; return $0.peaks }
+        shared.withLockUnchecked { state in defer { state.peaks = (0, 0) }; return state.peaks }
     }
 
     func render(_ input: UnsafePointer<AudioBufferList>, _ output: UnsafeMutablePointer<AudioBufferList>) {
