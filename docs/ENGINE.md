@@ -622,7 +622,14 @@ pictures still have them.
    - **Wishes** are a set of hidden `ItemID`s, saved as JSON under `wishes`. Battery,
      Control Center, Clock (under the pill) and the overflow indicator can't be hidden.
      Settings (from the right-click menu of the pill or any cover) lists the items on the
-     bar left to right, then hidden items not on the bar now, so none is lost; it also
+     bar left to right, then hidden items not on the bar now, so none is lost. Since 2026-12-24 that
+     includes a shown item macOS has no room for, as "No room on the bar now" (`Order.crowdedOut`). Its
+     closed overflow lists nothing, and takes the leftmost first, so such an item is one no bar lists, whose
+     app is running, and whose left neighbours when it was last read in this run are all gone too (macOS's
+     warning aside, which stays where it is); for one not read in this run, the order says what sits left of it.
+     One gone from among others that stay left on its own. Items of `com.apple.` processes aren't guessed at,
+     as they come and go with what they show. It can be hidden but not dragged until it has room. Still missed:
+     an item that was in the overflow before the app started and was never put in an order. It also
      offers Screen Recording and the "⋯" switch. Items keyed by ordinal (`#n`) move to
      another item if their app adds or removes one before them (4.1).
    - **Covers** go over each run of hidden neighbours (split at a shown item or a gap

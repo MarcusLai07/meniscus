@@ -268,9 +268,10 @@ enum PanelPictures {
         }
         let settings = SettingsModel()
         var clock = ClockModel(access: .allowed, sample: [], calendars: calendars, off: ["Work"])
+        // The first has no room on the bar, the second is pinned, the last two are hidden.
         settings.state.items = (1 ... 7).map { index in
             SettingsItem(id: ItemID(owner: "sample.\(index)", key: "#0"), name: "App \(index)", detail: "", icon: NSImage(systemSymbolName: "\(index).square", accessibilityDescription: nil),
-                         pictureWidth: 22, hidden: index > 5, onBar: true, movable: index != 2)
+                         pictureWidth: 22, hidden: index > 5, onBar: true, movable: index > 2, noRoom: index == 1)
         }
         settings.state.look = Look(palette: "custom")
         let usual = Kit.standard.settings.window

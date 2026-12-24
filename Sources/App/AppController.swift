@@ -37,6 +37,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let desktops = DesktopsWatch(every: 30)
     /// Pictures of items for the settings window, from its last capture.
     private var settingsPictures: [ItemID: CGImage] = [:]
+    /// What sat left of each item read on the bar since the start (`Order.remember`): one macOS later has no room for is
+    /// still known.
+    private var leftOf: [ItemID: [ItemID]] = [:]
     /// A hidden item shown while its menu is open (D4): back under its cover once a menu has
     /// opened and closed again, or after `uncoverTimeout` if none opened.
     private var uncovering: (id: ItemID, seen: Bool, fallback: DispatchWorkItem)?
@@ -213,6 +216,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
         observer.onChange = { [weak self] snapshots in
+            if let self { Order.remember(snapshots, in: &self.leftOf) }
             self?.windows.readNow()
             self?.surface.update(snapshots: snapshots)
             self?.tidyOverflow()
@@ -1142,12 +1146,27 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     /// The settings rows: the items on the focused bar from left to right, as they will be once they are
-    /// arranged, then any other bar's, then hidden items not on any bar now.
+    /// arranged, those macOS has no room for first, as its overflow holds the leftmost; then any other bar's,
+    /// then hidden items not on any bar now.
     private func refreshSettings(capture: Bool = false) {
         let wishes = self.wishes
         let ordered = observer.snapshots.sorted { $0.focused && !$1.focused }
-        var seen = Set<ItemID>()
-        var rows: [SettingsItem] = []
+        // An item not on the bar, by its app.
+        func away(_ id: ItemID, hidden: Bool, noRoom: Bool = false) -> SettingsItem {
+            var url: URL?, name = id.owner, symbol: String?
+            if case let .apple(apple) = Identity.kind(of: id) {
+                (name, symbol) = (Self.appleName(apple), Self.appleSymbols[apple])
+            } else if let found = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id.owner) {
+                (url, name) = (found, FileManager.default.displayName(atPath: found.path))
+            }
+            return SettingsItem(id: id, name: name, detail: "", icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) }, symbol: symbol,
+                                picture: nil, pictureWidth: 22, hidden: hidden, onBar: noRoom, movable: false, noRoom: noRoom)
+        }
+        // Named as the observer names them.
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier ?? $0.localizedName })
+        let crowded = Order.crowdedOut(ordered, left: leftOf, running: running, wishes: wishes)
+        var seen = Set(crowded)
+        var rows = crowded.map { away($0, hidden: false, noRoom: true) }
         for snapshot in ordered {
             for item in snapshot.items where Wishes.canHide(item) && seen.insert(item.id).inserted {
                 let name = name(of: item), face = Self.face(of: item)
@@ -1160,14 +1179,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let order = Order.arranged(rows.map(\.id), by: wishes.order)
         rows.sort { order.firstIndex(of: $0.id)! < order.firstIndex(of: $1.id)! }
         for id in wishes.hidden.sorted(by: { $0.description < $1.description }) where !seen.contains(id) {
-            var url: URL?, name = id.owner, symbol: String?
-            if case let .apple(apple) = Identity.kind(of: id) {
-                (name, symbol) = (Self.appleName(apple), Self.appleSymbols[apple])
-            } else if let found = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id.owner) {
-                (url, name) = (found, FileManager.default.displayName(atPath: found.path))
-            }
-            rows.append(SettingsItem(id: id, name: name, detail: "", icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) }, symbol: symbol,
-                                     picture: nil, pictureWidth: 22, hidden: true, onBar: false, movable: false))
+            rows.append(away(id, hidden: true))
         }
         let screens = NSScreen.screens.map { DisplayChoice(id: $0.uuid, name: $0.localizedName) }
         let display = defaults.string(forKey: "timelineDisplay")

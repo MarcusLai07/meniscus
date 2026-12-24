@@ -118,6 +118,32 @@ public enum Order {
         return next
     }
 
+    /// Notes what sits left of each item on the bar with focus, for `crowdedOut`: the last read with an item in it says.
+    public static func remember(_ snapshots: [BarSnapshot], in left: inout [ItemID: [ItemID]]) {
+        guard let bar = snapshots.first(where: \.focused) else { return }
+        let ids = placed(bar).map(\.id)
+        for (index, id) in ids.enumerated() { left[id] = Array(ids[..<index]) }
+    }
+
+    /// Shown items macOS has no room for, as far as can be told. The bar with focus has its overflow closed, which lists
+    /// nothing it holds; these are on no bar now, and their app is `running`. The overflow takes the leftmost, so what sat
+    /// left of one when it was last read is gone too (`left`, from `remember`); one still there means it left the bar on its
+    /// own. One never read in this run sits where the order puts it. macOS's own come and go with what they show, so they
+    /// aren't guessed at, and its warning stays where it is. From left to right, those in the order first.
+    public static func crowdedOut(_ snapshots: [BarSnapshot], left: [ItemID: [ItemID]], running: Set<String>, wishes: Wishes) -> [ItemID] {
+        guard snapshots.first(where: \.focused)?.overflow == .collapsed else { return [] }
+        let listed = Set(snapshots.flatMap(\.items).map(\.id))
+        let read = left.keys.sorted { (left[$0]!.count, $0.description) < (left[$1]!.count, $1.description) }
+        var taken = Set<ItemID>()
+        return (wishes.order + read).filter { id in
+            guard !id.owner.hasPrefix("com.apple."), running.contains(id.owner), !wishes.hidden.contains(id), !listed.contains(id)
+            else { return false }
+            let before = left[id] ?? Array(wishes.order.prefix { $0 != id })
+            guard before.allSatisfy({ !listed.contains($0) || Wishes.warnings.contains($0.owner) }) else { return false }
+            return taken.insert(id).inserted
+        }
+    }
+
     /// What an item sits before: the first shown item to its right, to remember when it is
     /// about to be hidden.
     public static func neighbour(of id: ItemID, on snapshot: BarSnapshot, wishes: Wishes) -> ItemID? {
