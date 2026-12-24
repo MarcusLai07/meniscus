@@ -435,15 +435,22 @@ themselves by holding ⌘ and dragging them on the bar.
 - **Never moved:** Battery, Control Center, Clock and the overflow indicator; macOS 27.3's icon for apps that
   control the Mac, as a press opens its panel and a drag starts with one (2026-12-21). It may be hidden where it stands:
   the hidden items gather beside it, and shown ones between are moved past it;
-  and its live activities, such as the Now Playing pill, which come and go and have no place in the order; and items known
+  and its live activities and other pills, such as Now Playing, which come and go and have no place in the order; and items known
   only by their place among several of one app's, because moving one would swap their names.
-  If hidden, those keep a cover where they are.
+  If hidden, those keep a cover where they are. A pill is a `com.apple.MenuBarAgent` item whose name starts with
+  `live-activity-` or has `-pill-` in it, never one of its `com.apple.menuextra.` icons. The one for a microphone in use
+  (`av-module-pill-`, with an identifier new each call; the camera's is thought to be the same, not yet seen) was taken
+  for an icon until 2026-12-24: dragged past the hidden ones, put back by macOS and dragged again, the pointer went to
+  and fro during a call.
 - **`Mover`** does one drag: our windows let it through, real mouse input is held back for
   that half second so a hand can't pull the item off the bar, and the button is let go only
   once Accessibility shows the item in its new place. It checks again afterwards and tries a
   second time, more slowly.
 - **`Gatherer`** waits for a good moment: the bar with focus, in its place; no menu, panel,
-  settings window or Mission Control; no button down, no click, scroll or key, and the pointer
+  settings window or Mission Control; no camera in use and no other app recording, as someone on a call keeps still
+  without being away and may share the screen (2026-12-24). `PrivacyWatch` only tells that a device with a microphone
+  runs, which a headset playing music does too, so then every process but ours is asked (`Microphone.anyoneRecording`,
+  off the main thread); an answer counts for 2 s, and until the next is in it counts as recording; no button down, no click, scroll or key, and the pointer
   still, for 2 s (`GatherPace`). One drag follows another only while the pointer stays where the last one put it
   back. Until 2026-12-21 any came within 1.5 s of the last, whatever the mouse did, and after a macOS update the
   pointer was taken from someone using the Mac again and again. After eight drags in a minute, the

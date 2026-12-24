@@ -792,6 +792,7 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         if name.hasPrefix("twin") { return ItemID(owner: "twin", key: "#\(Int(name.dropFirst(4))! - 1)") }
         if name == "override" { return ItemID(owner: "com.apple.accessibility.AXVisualSupportAgent", key: "#0") }
         if name == "playing" { return ItemID(owner: agent, key: "live-activity-pill-com.apple.MediaRemoteUIService") }
+        if name == "mic" { return ItemID(owner: agent, key: "av-module-pill-0C2D4E6F-1A3B-4C5D-8E9F-A1B2C3D4E5F6") }
         return ItemID(owner: name, key: "#0")
     }
 
@@ -925,6 +926,23 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         let wishes = Wishes(hidden: [id("h1"), id("h2")])
         #expect(Order.next(bar("playing « h1 h2 a clock"), wishes: wishes) == nil)
         #expect(settle("playing « h1 a h2 clock", wishes) == ("playing « h1 h2 a clock", 1))
+    }
+
+    /// Its microphone and camera pill comes with a call, left of everything, and macOS takes it back there: dragged past
+    /// the hidden items, as an icon, it was dragged again and again (seen live 2026-12-24). Its name changes with each call.
+    @Test func macOSsMicrophonePillIsLeftAloneToo() {
+        let mic = bar("mic").items[0]
+        #expect(Wishes.isLiveActivity(mic) && !Wishes.canHide(mic))
+        // Apple's icons are never taken for one, whatever they are called.
+        var icon = bar("a").items[0]
+        icon.id = ItemID(owner: agent, key: "com.apple.menuextra.some-pill-icon")
+        #expect(!Wishes.isLiveActivity(icon))
+        let wishes = Wishes(hidden: [id("h1"), id("h2")])
+        #expect(Order.next(bar("mic h1 h2 a clock"), wishes: wishes) == nil)
+        #expect(Order.placed(bar("mic h1 a clock")).map(\.id) == [id("h1"), id("a"), id("clock")])
+        // An order of one's own has no place for it either.
+        #expect(settle("mic a b clock", order("b a clock")) == ("mic b a clock", 1))
+        #expect(settle("mic h1 a h2 clock", wishes) == ("mic h1 h2 a clock", 1))
     }
 
     /// An icon beside it grew, and macOS put the leftmost shown one into its overflow, which lists nothing while it is

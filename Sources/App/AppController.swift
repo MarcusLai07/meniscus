@@ -40,6 +40,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// What sat left of each item read on the bar since the start (`Order.remember`): one macOS later has no room for is
     /// still known.
     private var leftOf: [ItemID: [ItemID]] = [:]
+    /// Whether another app recorded when last asked (`isRecording`), and when the answer came; nil while one is awaited.
+    private var recorded: (anyone: Bool, at: Date)? = (false, .distantPast)
     /// A hidden item shown while its menu is open (D4): back under its cover once a menu has
     /// opened and closed again, or after `uncoverTimeout` if none opened.
     private var uncovering: (id: ItemID, seen: Bool, fallback: DispatchWorkItem)?
@@ -229,9 +231,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         gatherer.ourWindows = { [weak self] in self?.surface.allWindows ?? [] }
         gatherer.others = { [weak self] in self?.windows.state.others ?? [] }
         // Not while a menu, a panel, Mission Control or the settings window is open, and only
-        // on a bar that is in its place.
+        // on a bar that is in its place. Nor while another app records or a camera is in use: someone on a call
+        // keeps still without being away, and may be sharing the screen.
         gatherer.isClear = { [weak self] bar in
             guard let self, !self.settings.isOpen, !self.surface.panelOpen, self.letOut?.display != bar.display.id, self.music?.model.browsing != true else { return false }
+            guard !self.privacy.state.camera, !self.isRecording() else { return false }
             let state = self.windows.state
             guard state.menuOwners.isEmpty, !state.missionControl else { return false }
             return Layout.barPlace(of: bar.display.frame, bars: state.bars, displays: self.displays.map(\.frame)) == .home(dy: 0)
@@ -965,6 +969,22 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// Whatever opened the overflow, the bar looks as if it were closed.
     private func coverLetOut() { surface.letOut = letOut?.display ?? gatherer.expanded }
+
+    /// Another process records, for the gatherer. `PrivacyWatch` only says that a device with a microphone runs, which a
+    /// headset playing music does too, as do the speakers our equalizer plays through; so then every process is asked
+    /// (`Microphone.anyoneRecording`, ours left out), off the main thread as that takes up to 60 ms. An answer counts for
+    /// 2 s; until the next is in, it counts as yes.
+    private func isRecording() -> Bool {
+        guard privacy.state.microphone else { return false }
+        guard let last = recorded else { return true }
+        guard Date().timeIntervalSince(last.at) > 2 else { return last.anyone }
+        recorded = nil
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let anyone = Microphone.anyoneRecording()
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.recorded = (anyone, Date()) } }
+        }
+        return true
+    }
 
     /// Opens a hidden item's menu: the item comes out from under its cover while the menu is
     /// open, since the menu opens at the item's real place (D4).
