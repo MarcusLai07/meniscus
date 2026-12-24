@@ -8,8 +8,8 @@ import Combine
 import Engine
 import SwiftUI
 
-/// One row: an item on the bar now, or one hidden earlier that isn't there now, so a hidden
-/// item is never lost.
+/// One row: an item on the bar now, one macOS has no room for, or one hidden earlier that isn't
+/// there now, so no item is lost.
 struct SettingsItem: Identifiable, Equatable {
     var id: ItemID
     var name: String
@@ -22,10 +22,12 @@ struct SettingsItem: Identifiable, Equatable {
     var hidden: Bool
     var onBar: Bool
     var movable: Bool
+    /// On the bar, but in macOS's overflow for want of room, which lists nothing while it is closed (`Order.crowdedOut`).
+    var noRoom = false
 
     static func == (lhs: SettingsItem, rhs: SettingsItem) -> Bool {
         lhs.id == rhs.id && lhs.name == rhs.name && lhs.detail == rhs.detail && lhs.hidden == rhs.hidden
-            && lhs.onBar == rhs.onBar && lhs.movable == rhs.movable && (lhs.picture == nil) == (rhs.picture == nil)
+            && lhs.onBar == rhs.onBar && lhs.movable == rhs.movable && lhs.noRoom == rhs.noRoom && (lhs.picture == nil) == (rhs.picture == nil)
     }
 }
 

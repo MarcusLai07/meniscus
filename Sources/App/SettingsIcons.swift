@@ -71,7 +71,9 @@ struct SettingsIcon: View {
     var toggle: () -> Void
 
     var body: some View {
-        let detail = item.onBar ? item.detail : "Not on the bar now"
+        let detail = item.noRoom ? "No room on the bar now" : item.onBar ? item.detail : "Not on the bar now"
+        // Out of reach until it has room, so it can't be dragged meanwhile.
+        let grips = !item.hidden && !item.noRoom
         switch theme.kit {
         case .standard:
             HStack(spacing: 10) {
@@ -84,7 +86,7 @@ struct SettingsIcon: View {
                 Spacer(minLength: 8)
                 eye { $0.frame(width: 26, height: 22) }
                     .foregroundStyle(item.hidden ? .secondary : .primary)
-                if !item.hidden { grip.foregroundStyle(.tertiary) }
+                if grips { grip.foregroundStyle(.tertiary) }
             }
             .frame(height: 32)
         case .liquid, .cut:
@@ -101,7 +103,7 @@ struct SettingsIcon: View {
                 Spacer(minLength: 8)
                 eye { $0.font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 26) }
                     .foregroundStyle(Color(item.hidden ? theme.quiet : theme.mark))
-                Group { if item.hidden { Color.clear } else { grip.foregroundStyle(Color(theme.quiet)) } }.frame(width: 16)
+                Group { if grips { grip.foregroundStyle(Color(theme.quiet)) } else { Color.clear } }.frame(width: 16)
             }
             .frame(height: 38)
         }

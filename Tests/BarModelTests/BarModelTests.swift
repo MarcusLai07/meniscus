@@ -927,6 +927,59 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         #expect(settle("playing « h1 a h2 clock", wishes) == ("playing « h1 h2 a clock", 1))
     }
 
+    /// An icon beside it grew, and macOS put the leftmost shown one into its overflow, which lists nothing while it is
+    /// closed. Settings still lists it, known from an earlier read or the order, as long as its app is running.
+    @Test func anIconWithNoRoomIsStillKnown() {
+        let running: Set<String> = ["x", "y", "h", "a", "b", id("override").owner, agent]
+        let wishes = hide("h")
+        var left: [ItemID: [ItemID]] = [:]
+        Order.remember([bar("« h x a b clock")], in: &left)
+        #expect(left[id("x")] == [id("h")] && left[id("b")] == [id("h"), id("x"), id("a")])
+        #expect(Order.crowdedOut([bar("« a b clock")], left: left, running: running, wishes: wishes) == [id("x")])
+        // Two at once, from the left; the hidden one is listed anyway.
+        #expect(Order.crowdedOut([bar("« b clock")], left: left, running: running, wishes: wishes) == [id("x"), id("a")])
+        // With room for all, an icon that isn't listed isn't on the bar.
+        #expect(Order.crowdedOut([bar("a b clock")], left: left, running: running, wishes: wishes).isEmpty)
+        // Nor while the overflow is open, as everything is listed then.
+        var open = bar("« a b clock")
+        open.items[0].kind = .overflow(expanded: true)
+        #expect(Order.crowdedOut([open], left: left, running: running, wishes: wishes).isEmpty)
+        // Listed, it has room, here or on another bar.
+        var other = bar("x")
+        other.focused = false
+        #expect(Order.crowdedOut([bar("« a b clock"), other], left: left, running: running, wishes: wishes).isEmpty)
+        // Only the bar with focus is read; another one's overflow says nothing.
+        var unfocused = bar("« a b clock")
+        unfocused.focused = false
+        #expect(Order.crowdedOut([unfocused, bar("a b clock")], left: left, running: running, wishes: wishes).isEmpty)
+        // Its app quit.
+        #expect(Order.crowdedOut([bar("« a b clock")], left: left, running: ["a", "b"], wishes: wishes).isEmpty)
+    }
+
+    /// macOS's overflow takes the leftmost, so what sat left of an icon goes first. An icon gone from among others that
+    /// are still there has left the bar: its app shows it only at times, or it was switched off.
+    @Test func anIconThatLeftFromAmongOthersHasNotRunOutOfRoom() {
+        let running: Set<String> = ["x", "a", "b", id("override").owner]
+        var left: [ItemID: [ItemID]] = [:]
+        Order.remember([bar("« override a x b clock")], in: &left)
+        #expect(Order.crowdedOut([bar("« override a b clock")], left: left, running: running, wishes: Wishes()).isEmpty)
+        // macOS's warning stays where it is, so it says nothing.
+        Order.remember([bar("« override x a b clock")], in: &left)
+        #expect(Order.crowdedOut([bar("« override a b clock")], left: left, running: running, wishes: Wishes()) == [id("x")])
+        // Never read in this run, the order says what sits left of it.
+        let arranged = order("a x b")
+        #expect(Order.crowdedOut([bar("« a b clock")], left: [:], running: running, wishes: arranged).isEmpty)
+        #expect(Order.crowdedOut([bar("« b clock")], left: [:], running: running, wishes: arranged) == [id("a"), id("x")])
+    }
+
+    /// macOS's own come and go with what they show, so they aren't guessed at.
+    @Test func macOSsOwnIconsAreNotGuessedAt() {
+        let wifi = ItemID(owner: agent, key: "com.apple.menuextra.wifi"), siri = ItemID(owner: "com.apple.Siri", key: "#0")
+        let left: [ItemID: [ItemID]] = [wifi: [], siri: [], id("override"): []]
+        let running: Set<String> = [agent, "com.apple.Siri", id("override").owner]
+        #expect(Order.crowdedOut([bar("« a clock")], left: left, running: running, wishes: Wishes()).isEmpty)
+    }
+
     @Test func withoutGatheringHiddenItemsAreArrangedToo() {
         let wishes = order("c h a", hidden: [id("h")])
         #expect(Order.next(bar("a h c clock"), wishes: wishes, gather: false) != nil)
