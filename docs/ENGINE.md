@@ -493,8 +493,11 @@ preview opens and closes (`DockResting`), what a folder shows (`DockFolder`), an
   clicks go through wherever nothing is drawn. It never takes the focus. A click on it doesn't close a bar panel unless it
   brings an app forward (`DockAction.bringsForward`, or Open, Show in Finder or New Window from its menu), and a click on
   the bar does count as a click elsewhere for a dock held up by the hotkey.
-- **What it reads.** `DockWatch` observes `NSWorkspace.runningApplications` and each app's `isFinishedLaunching`, which some
-  apps never set, so an app counts as opening for 10 s from its launch at most, and is read once more then. It reads
+- **What it reads.** `DockWatch` observes `NSWorkspace.runningApplications` and hears when an app has finished launching
+  (`didLaunchApplicationNotification`, read again 0.3 s later), which some apps never do, so an app counts as opening for
+  10 s from its launch at most, and is read once more then. Until 2026-12-25 it observed each app's `isFinishedLaunching`:
+  an app that quit before it was ready, as Quick Look making a thumbnail does within 50 ms, was freed with that watch still
+  on it, and Meniscus crashed. Nothing of ours observes another app's `NSRunningApplication` now. It reads
   the macOS Dock's pinned apps from its settings with them (research/023 C). They become the first list, and are read again
   for "Copy the macOS Dock's apps again". Full screen comes from `DesktopsWatch` as for Workspaces: a full-screen app's desktop has no number.
   The Trash looks full while Finder's Empty Trash is enabled, read every 10 s and after a change of ours.

@@ -11,9 +11,11 @@ public final class DockWatch {
     public private(set) var running: [RunningApp] = []
 
     private var apps: NSKeyValueObservation?
-    /// One for each app that hasn't finished launching.
-    private var launching: [NSKeyValueObservation] = []
     private var front: NSObjectProtocol?
+    /// An app that has finished launching. Not a watch on each app's `isFinishedLaunching`: an app that quit before it was
+    /// ready, as Quick Look making a thumbnail does within 50 ms, was freed with the watch still on it, and that crashed us
+    /// (2026-12-25).
+    private var ready: NSObjectProtocol?
     private var told = false
 
     public init() {}
@@ -24,16 +26,22 @@ public final class DockWatch {
         apps = NSWorkspace.shared.observe(\.runningApplications, options: [.initial]) { [weak self] _, _ in
             DispatchQueue.main.async { self?.read(all: true) }
         }
-        front = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+        let centre = NSWorkspace.shared.notificationCenter
+        front = centre.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             self?.read(all: false)
+        }
+        // Comes as the app's `isFinishedLaunching` turns true (tried 2026-12-25), and was once seen 23 ms before it (research
+        // 023 C), so it is read again a moment later.
+        ready = centre.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.read(all: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.read(all: false) }
         }
     }
 
     public func stop() {
         apps = nil
-        launching = []
-        if let front { NSWorkspace.shared.notificationCenter.removeObserver(front) }
-        front = nil
+        for observer in [front, ready].compactMap({ $0 }) { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        (front, ready) = (nil, nil)
         (pinned, running, told) = ([], [], false)
     }
 
@@ -70,16 +78,10 @@ public final class DockWatch {
         return DockList.macOSApps(CFPreferencesCopyAppValue("persistent-apps" as CFString, domain))
     }
 
-    /// `all`: the running apps changed, so the pinned list is read again too, and the apps still launching are watched.
+    /// `all`: the running apps changed, so the pinned list is read again too.
     private func read(all: Bool) {
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-        var pinned = self.pinned
-        if all {
-            pinned = Self.macOSApps()
-            launching = apps.filter { !$0.isFinishedLaunching }.map { app in
-                app.observe(\.isFinishedLaunching) { [weak self] _, _ in DispatchQueue.main.async { self?.read(all: false) } }
-            }
-        }
+        let pinned = all ? Self.macOSApps() : self.pinned
         let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let now = Date()
         let running = apps.compactMap { app -> RunningApp? in
