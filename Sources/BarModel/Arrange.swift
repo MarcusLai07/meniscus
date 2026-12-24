@@ -36,9 +36,13 @@ public struct Wishes: Codable, Hashable, Sendable {
     /// controlling the Mac, whose panel a drag would open. One may be hidden where it stands.
     public static let warnings: Set<String> = ["com.apple.accessibility.AXVisualSupportAgent"]
 
-    /// macOS's live activities, such as Now Playing: pills left of the items, which come and go with what they show.
+    /// macOS's live activities, such as Now Playing: pills left of the items, which come and go with what they show. So
+    /// are its other pills, such as the one for a microphone in use (`av-module-pill-` and an identifier new with each
+    /// call), which macOS takes back to the left after a drag (2026-12-24). Its icons are `com.apple.menuextra.`.
     public static func isLiveActivity(_ item: Item) -> Bool {
-        item.id.owner == "com.apple.MenuBarAgent" && item.id.key.hasPrefix("live-activity-")
+        let key = item.id.key
+        return item.id.owner == "com.apple.MenuBarAgent"
+            && (key.hasPrefix("live-activity-") || (key.contains("-pill-") && !key.hasPrefix("com.apple.menuextra.")))
     }
 
     /// Everything but what the pill already covers, the system's overflow indicator and its live activities.

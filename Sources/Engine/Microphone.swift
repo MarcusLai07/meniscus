@@ -141,6 +141,13 @@ public final class Microphone {
         return Array(processes.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
+    /// Whether any other process records now, one without a bundle identifier too, such as a call's helper: `recording`
+    /// leaves those out. Slow: see `read`.
+    public nonisolated static func anyoneRecording() -> Bool {
+        let own = UInt32(getpid())
+        return processes().contains { number($0, kAudioProcessPropertyIsRunningInput) == 1 && number($0, kAudioProcessPropertyPID) != own }
+    }
+
     /// Who records now. Slow: see `read`.
     public nonisolated static func recording() -> Set<String> {
         let own = getpid()
