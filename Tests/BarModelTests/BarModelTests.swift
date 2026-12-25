@@ -46,6 +46,27 @@ func snapshots(_ raw: [RawItem], menus: [CGRect] = [],
                             displays: displays, remembered: remembered)
 }
 
+@Suite struct IslandTests {
+    /// Around the notch of the built-in display, from front to back as the window server lists them.
+    @Test func theCoversGoUnderTheLowestIslandOnTheirBar() {
+        let bar = BarSnapshot(display: builtIn, focused: true, items: [], menus: nil)
+        let high = FloatingIsland(window: 7, frame: CGRect(x: -900, y: 163, width: 100, height: 32), covered: true), low = FloatingIsland(window: 5, frame: CGRect(x: -869, y: 163, width: 267, height: 32))
+        let elsewhere = FloatingIsland(window: 3, frame: CGRect(x: 1100, y: 0, width: 267, height: 30), covered: true)
+        #expect(Layout.island([high, low, elsewhere], on: bar)?.window == 5)
+        // Whichever is hidden, all of ours go under the lowest.
+        #expect(Layout.island([high, low, elsewhere], on: bar)?.covered == true)
+        #expect(Layout.island([low, elsewhere], on: bar)?.covered == false)
+        #expect(Layout.island([elsewhere], on: bar) == nil)
+    }
+
+    /// Before macOS 27 each app draws its icon in a window of its own, at that level too. A cover that went under it would show what is hidden.
+    @Test func anIconIsNoIsland() {
+        let bar = snapshots(externalBar)[0], icon = bar.items[1].frame
+        #expect(Layout.island([FloatingIsland(window: 9, frame: CGRect(x: icon.minX, y: 0, width: icon.width, height: 30), covered: true)], on: bar) == nil)
+        #expect(Layout.island([FloatingIsland(window: 9, frame: icon.insetBy(dx: -20, dy: 0))], on: bar) != nil)
+    }
+}
+
 @Suite struct IdentityTests {
     @Test func usesTheIdentifierWhenThereIsOne() {
         let ids = Identity.assign(externalBar, displays: displays)

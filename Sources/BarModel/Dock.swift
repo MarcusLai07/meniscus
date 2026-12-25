@@ -10,11 +10,14 @@ public struct RunningApp: Hashable, Sendable {
     public var front: Bool
     /// Launched and not ready yet.
     public var opening: Bool
+    /// Came less than `Dock.newFor` ago without having been in front, and may be gone in a moment.
+    public var isNew: Bool
 
-    public init(_ app: String, front: Bool = false, opening: Bool = false) {
+    public init(_ app: String, front: Bool = false, opening: Bool = false, isNew: Bool = false) {
         self.app = app
         self.front = front
         self.opening = opening
+        self.isNew = isNew
     }
 }
 
@@ -29,6 +32,10 @@ public struct DockTile: Hashable, Sendable, Identifiable {
 public enum Dock {
     /// How long a tile bobs at most while its app opens: some apps never say they have finished launching.
     public static let openingFor: TimeInterval = 10
+
+    /// How long an app that isn't pinned runs before it gets a tile, unless it is in front. Helpers and tests come and go within a
+    /// tenth of a second, hundreds in an hour, and each moved the whole row out and back (2026-12-25).
+    public static let newFor: TimeInterval = 2
 
     /// Whether an app is still opening: not finished launching, and launched less than `openingFor` ago.
     public static func opening(finished: Bool, launched: Date?, now: Date) -> Bool {
@@ -47,6 +54,7 @@ public enum Dock {
         func app(_ app: String, pinned: Bool) {
             guard apps.insert(app).inserted else { return }
             let copies = running.filter { $0.app == app }
+            guard pinned || !copies.allSatisfy({ $0.isNew && !$0.front }) else { return }
             tiles.append(DockTile(
                 what: .app(app), pinned: pinned, running: !copies.isEmpty, front: copies.contains(where: \.front),
                 // An app with one copy ready is ready.

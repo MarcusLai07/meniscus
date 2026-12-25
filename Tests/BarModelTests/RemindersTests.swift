@@ -56,9 +56,11 @@ import Testing
     }
 
     @Test func aTimedOneIsSaidForAFewMinutes() {
-        #expect(ReminderRules.justDue(items, at: at(17, 9, 2))?.id == "b")
-        #expect(ReminderRules.justDue(items, at: at(17, 9, 5)) == nil)
-        #expect(ReminderRules.justDue(items, at: at(17, 8, 59)) == nil)
+        #expect(ReminderRules.justDue(items, at: at(17, 9, 2)).map(\.id) == ["b"])
+        #expect(ReminderRules.justDue(items, at: at(17, 9, 5)).isEmpty)
+        // One after the other: the later one is said, and the earlier one still waits.
+        #expect(ReminderRules.justDue(items + [ReminderItem(id: "g", title: "Tea", due: at(17, 9, 1), timed: true)], at: at(17, 9, 2)).map(\.id) == ["g", "b"])
+        #expect(ReminderRules.justDue(items, at: at(17, 8, 59)).isEmpty)
         #expect(ReminderRules.nextChange(items, after: at(17, 9, 2), calendar) == at(17, 9, 5))
         #expect(ReminderRules.nextChange(items, after: now, calendar) == at(17, 18))
         #expect(ReminderRules.nextChange([], after: now, calendar) == at(18))

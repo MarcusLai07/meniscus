@@ -117,7 +117,7 @@ doesn't show them.
   panels above ([ENGINE 4.2](ENGINE.md)). No window may cover a real icon, so a shape that runs from the icons into the pill can't be
   drawn in one window.
 - The pill is exactly as wide as the real Battery, Control Center and Clock under it. On the built-in display that's 210 pt, with 4 pt
-  between it and the icons.
+  between it and the icons. Width to spare goes between its parts, not to its ends, and the date is as long as fits (2026-12-25).
 - Covers hide what is under them with macOS's glass when they're see-through, and the window behind has a hole there.
 - When a window is behind the bar, macOS fills the bar itself. Nothing is drawn behind the real icons then.
 - One panel is open at a time.

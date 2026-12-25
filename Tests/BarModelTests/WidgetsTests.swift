@@ -25,7 +25,7 @@ import Testing
     @Test func theSongGivesWayToALiveTile() {
         let row = row(Tray.tiles(six, live: [.calls: 122]))
         #expect(row.dock.icon == 48)
-        #expect(tray(row).map(\.kind) == [.calls, .mail, .agents, .system, .weather, .tools])
+        #expect(tray(row).map(\.kind) == six)
         #expect(row.pieces.first { $0.widget == .music }?.small == true)
     }
 
@@ -43,8 +43,38 @@ import Testing
 
     @Test func onlyTheMostUrgentOpens() {
         let tiles = Tray.tiles([.mail, .calls, .agents], live: [.mail: 158, .agents: 146, .calls: 122])
-        #expect(tiles == [TrayTile(.agents, live: 146), TrayTile(.mail), TrayTile(.calls)])
+        #expect(tiles == [TrayTile(.mail), TrayTile(.calls), TrayTile(.agents, live: 146)], "where it stands: nothing changes places")
         #expect(Tray.tiles([.mail], live: [.calls: 122]) == [TrayTile(.mail)])
+        // A call goes on by itself, and a reminder that has come due waits.
+        let waits = Tray.tiles([.reminders, .calls, .agents], live: [.reminders: 130, .calls: 122], waiting: [.reminders])
+        #expect(waits.map(\.live) == [130, nil, nil])
+        #expect(Tray.tiles([.reminders, .agents], live: [.reminders: 130, .agents: 146], waiting: [.reminders, .agents]).map(\.live) == [nil, 146])
+    }
+
+    /// The whole row jumped sideways each time a question came or went (2026-12-25).
+    @Test func aTileThatOpensUpLeavesTheAppsWhereTheyAre() {
+        for side in [ShelfSide.left, .right] {
+            func row(_ live: [WidgetKind: CGFloat], tiles: Int = 10) -> DockRow {
+                let choice = ShelfChoice(music: .right, tray: Tray.tiles([.weather, .agents, .mail], live: live), traySide: side)
+                return Dock.row(tiles: tiles, size: 48, on: laptop, shelf: choice.shelf(on: laptop.id, main: laptop.id, desktops: 0))
+            }
+            func at(_ row: DockRow, _ kind: WidgetKind) -> CGRect {
+                let piece = row.pieces.first { if case .tray = $0.widget { true } else { false } }!, tiles = tray(row)
+                return Tray.frames(tiles, icon: 48)[tiles.firstIndex { $0.kind == kind }!].offsetBy(dx: piece.frame.minX, dy: 0)
+            }
+            let quiet = row([:]), open = row([.agents: 146])
+            #expect(open.dock == quiet.dock)
+            #expect(open.span.width == quiet.span.width + 98)
+            // What is between it and the apps stays too; it opens away from them.
+            let (near, far): (WidgetKind, WidgetKind) = side == .left ? (.mail, .weather) : (.weather, .mail)
+            #expect(at(open, near) == at(quiet, near))
+            #expect(at(open, far).minX == at(quiet, far).minX + (side == .left ? -98 : 98))
+            // With too little room at its side, the row moves as far as it must and no farther.
+            let (full, crowded) = (row([:], tiles: 15), row([.agents: 146], tiles: 15))
+            #expect(crowded.span.minX >= 12 && crowded.span.maxX <= 1458)
+            #expect(crowded.dock.icon == full.dock.icon)
+            #expect(side == .left ? crowded.span.minX == 12 : crowded.span.maxX == 1458)
+        }
     }
 
     @Test func aTileIsWhereThePieceSaysItIs() {
@@ -73,8 +103,9 @@ import Testing
         #expect(ShelfWidget.tray([TrayTile(.system)]).fewer == nil)
         // Something to say is more than figures.
         let tiles = Tray.tiles([.system, .mail], live: [.mail: 120], wide: [.system: 162])
-        #expect(tiles == [TrayTile(.mail, live: 120), TrayTile(.system, wide: 162)])
-        #expect(Tray.tiles([.system], live: [.system: 104], wide: [.system: 162]) == [TrayTile(.system, live: 104)])
+        #expect(tiles == [TrayTile(.system, wide: 162), TrayTile(.mail, live: 120)])
+        let both = Tray.tiles([.system], live: [.system: 104], wide: [.system: 162])
+        #expect(abs(Tray.width(both, icon: 48) - 124) < 0.01)
     }
 
     @Test func anEmptyTrayIsNoPiece() {

@@ -48,10 +48,10 @@ public enum ReminderRules {
         }
     }
 
-    /// The timed one that came due last, within the last few minutes.
-    public static func justDue(_ items: [ReminderItem], at now: Date) -> ReminderItem? {
+    /// The timed ones that came due within the last few minutes, the latest first.
+    public static func justDue(_ items: [ReminderItem], at now: Date) -> [ReminderItem] {
         items.filter { item in item.timed && item.due.map { $0 <= now && now.timeIntervalSince($0) < saysFor } == true }
-            .max { ($0.due ?? .distantPast, $1.id) < ($1.due ?? .distantPast, $0.id) }
+            .sorted { ($1.due ?? .distantPast, $0.id) < ($0.due ?? .distantPast, $1.id) }
     }
 
     /// When what is shown changes by itself: one comes due, stops being said, or the day ends.

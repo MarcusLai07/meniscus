@@ -25,6 +25,18 @@ struct DockTilesTests {
         #expect(tiles[0].front)
     }
 
+    @Test("An app that has only just come gets a tile once it stays or is in front: one that is gone in a moment moves nothing")
+    func aPassingAppMovesNothing() {
+        func tiles(_ running: RunningApp...) -> [DockTile.What] { Dock.tiles(items: [.app("a.one")], running: running).map(\.what) }
+        #expect(tiles(RunningApp("a.two", isNew: true)) == [.app("a.one"), .trash])
+        #expect(tiles(RunningApp("a.two")) == [.app("a.one"), .app("a.two"), .trash])
+        #expect(tiles(RunningApp("a.two", front: true, isNew: true)) == [.app("a.one"), .app("a.two"), .trash])
+        #expect(tiles(RunningApp("a.two", isNew: true), RunningApp("a.two")) == [.app("a.one"), .app("a.two"), .trash], "a second copy")
+        // A pinned one has its tile already, and bobs at once.
+        let pinned = Dock.tiles(items: [.app("a.one")], running: [RunningApp("a.one", opening: true, isNew: true)])
+        #expect(pinned[0].running && pinned[0].opening)
+    }
+
     @Test("Every tile has its own ID")
     func everyTileHasItsOwnID() {
         let tiles = Dock.tiles(

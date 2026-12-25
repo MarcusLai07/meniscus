@@ -240,7 +240,9 @@ Surface also owns three housekeeping rules from the experiments:
 ### 4.3 The status pill
 
 A cover tile over Battery, Control Center and Clock (their frames are known live),
-drawn as one piece, which takes clicks and hover itself (005 B). Battery and Clock
+drawn as one piece, which takes clicks and hover itself (005 B). Its window and its buttons
+are as high as the bar in every style, whatever its shape: until 2026-12-25 a click on the top
+or bottom 3 pt went past it to the real item under it. Battery and Clock
 expand in place (calendar, consumption curve). Control Center's controls are ours (Wi-Fi
 power, volume settable, Bluetooth state, brightness via a private framework; Focus and
 now-playing unsolved, see 003 E and L).
@@ -670,7 +672,9 @@ pictures still have them.
      (`MENISCUS_LIGHTS=always` to see where it goes).
    - **Layers.** Covers sit at 25, above the bar and below what other apps float over it (a
      now-playing app's island window was at 26); the pill, the widget and the panels are at
-     26.
+     26. Another app's island at 25 itself, round the notch, has the covers ordered under it
+     (`Layout.island`, `Tile.show(under:)`, [research/027](../research/027-under-another-apps-island.md)),
+     as the one shown last would be on top. macOS's own windows and the icons aren't islands.
    - Not done in stage 2: order (stage 3); expanding the system's
      overflow ourselves to list what it holds (D3: the system's own indicator stays).
    - Checked without the live bar: `swift test` (40 tests); `--plan` with two items

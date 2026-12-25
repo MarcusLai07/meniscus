@@ -95,7 +95,7 @@ final class AgentsWidget: Widget {
         guard !isSample else { return }
         do {
             try AgentFiles.prepare(paths)
-            let bridge = AgentBridge(path: paths.socket, hear: { [weak self] in self?.hear($0) }, gone: { [weak self] id in self?.change { $0.remove(question: id) } })
+            let bridge = AgentBridge(path: paths.socket, hear: { [weak self] in self?.hear($0) }, gone: { [weak self] id in self?.change { $0.answered(id, now: Date()) } })
             try bridge.start()
             self.bridge = bridge
             trouble = nil
@@ -215,12 +215,23 @@ final class AgentsWidget: Widget {
         }
     }
 
+    /// What the open tile says: a question to answer here, or else a session that waits for its answer in Claude Code.
+    private var asks: (title: String, line: String)? {
+        if let question = state.questions.first { return ("Claude asks", question.short) }
+        guard shows(.sessions), let session = state.waiting(now: clock).first else { return nil }
+        return ("Claude waits", session.project)
+    }
+
+    private var clock: Date { isSample ? now : Date() }
+
     private func say() {
-        let first = state.questions.first, count = state.questions.count
+        let count = state.questions.count, asks = asks
         let used = used
-        let glance = WidgetGlance(symbol: "terminal", text: first != nil ? "Claude asks" : used.map { "\(Int($0.rounded()))%" })
+        let glance = WidgetGlance(symbol: "terminal", text: asks?.title ?? used.map { "\(Int($0.rounded()))%" })
         if glance != self.glance { self.glance = glance }
-        let width = first.map { TileLine<EmptyView>.width("Claude asks", $0.short, mark: 18, Theme.classic) }
+        let waits = shows(.sessions) ? state.waits(now: clock) : Set(state.questions.map { "question \($0.id)" })
+        if waits != self.waits { self.waits = waits }
+        let width = asks.map { TileLine<EmptyView>.width($0.title, $0.line, mark: 18, Theme.classic) }
         // Wider than the words need by the plain measure, as the rounded letters are.
         let live = width.map { max(min($0 + 14, 170), 104) }
         if live != self.live { self.live = live }
@@ -355,7 +366,7 @@ final class AgentsWidget: Widget {
     }
 
     override func liveTile(_ look: TileLook) -> AnyView {
-        AnyView(TileLine(title: "Claude asks", line: state.questions.first?.short ?? "", look: look) {
+        AnyView(TileLine(title: asks?.title ?? "Claude", line: asks?.line ?? "", look: look) {
             Image(systemName: "terminal").font(.system(size: look.size(17), weight: .semibold)).frame(width: look.size(18))
         })
     }
@@ -368,7 +379,7 @@ final class AgentsWidget: Widget {
 
     override class func samples(_ host: WidgetHost) -> [(name: String, widget: Widget)] {
         let now = PanelPictures.now
-        func sample(_ page: Page, asks: [(String, [String: Any])] = [], connection: AgentSettings.Connection = .whole, empty: Bool = false, gone: Bool = false, pulled: Bool = false) -> Widget {
+        func sample(_ page: Page, asks: [(String, [String: Any])] = [], connection: AgentSettings.Connection = .whole, empty: Bool = false, gone: Bool = false, pulled: Bool = false, waits: Bool = false) -> Widget {
             let widget = AgentsWidget(host)
             (widget.isSample, widget.now, widget.paths) = (true, now, AgentPaths(home: "/Users/you"))
             widget.settingsFile = AgentFiles.Settings(connection: connection, hooksAreOff: false, isMissing: false)
@@ -382,6 +393,7 @@ final class AgentsWidget: Widget {
                 widget.builds = [BuildResult(id: "1", project: "Lantern", failed: false, errors: 0, warnings: 0, seconds: 41, at: now - 300),
                                  BuildResult(id: "2", project: "Quill", failed: true, errors: 2, warnings: 1, seconds: 12, at: now - 900)]
             }
+            if waits { _ = state.take(AgentEvent(.waiting, session: "a", project: "lantern"), now: now - 40) }
             for (index, ask) in asks.enumerated() {
                 let data = try? JSONSerialization.data(withJSONObject: ["hook_event_name": "PermissionRequest", "session_id": "a", "cwd": "/made/up/lantern", "tool_name": ask.0, "tool_input": ask.1])
                 if case var .question(question) = AgentMessage.read(data ?? Data(), now: now) {
@@ -406,7 +418,7 @@ final class AgentsWidget: Widget {
         let long: (String, [String: Any]) = ("Edit", ["file_path": "/made/up/lantern/Sources/Row.swift", "replace_all": false,
             "old_string": (1...9).map { "let width\($0) = measure(row, \($0))" }.joined(separator: "\n"), "new_string": "let widths = rows.map(measure)\n// a turned\u{202E} word"])
         return [("asks", sample(.asks, asks: [test])), ("long", sample(.asks, asks: [long, test, test])), ("gone", sample(.asks, asks: [test, long], gone: true)),
-                ("running", sample(.running)), ("usage", sample(.usage)), ("github", sample(.github, pulled: true)), ("empty", sample(.running, empty: true)),
+                ("running", sample(.running)), ("waits", sample(.running, waits: true)), ("usage", sample(.usage)), ("github", sample(.github, pulled: true)), ("empty", sample(.running, empty: true)),
                 ("connect", sample(.connect, connection: .none, empty: true)), ("new", sample(.running, connection: .none, empty: true)), ("shell", sample(.shell)), ("calm", sample(.usage, empty: true))]
     }
 

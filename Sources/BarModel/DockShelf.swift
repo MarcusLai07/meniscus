@@ -80,8 +80,9 @@ extension Dock {
     public static let tube: (height: CGFloat, below: CGFloat, gap: CGFloat) = (28, 8, 10)
 
     /// The row is centred on the display, with the pieces nearest the dock first at either side, `s / 4` apart, and lifted over
-    /// the tube when there is one. When the row doesn't fit, Music becomes its cover first, then the desktops dots, then the
-    /// tray loses tiles from its right end but for one, and only then do the icons get smaller, as `layout` has it, the pieces with them. Past the smallest icons the tiles scroll.
+    /// the tube when there is one. Centred as it is with every tile quiet: one that opens up does so away from the apps, which stay
+    /// where they are as long as there is room at that side. When the row doesn't fit, Music becomes its cover first, then the desktops dots, then the
+    /// tray loses tiles from its right end but for one, never the open one, and only then do the icons get smaller, as `layout` has it, the pieces with them. Past the smallest icons the tiles scroll.
     public static func row(tiles count: Int, size: CGFloat, on display: DisplayInfo, shelf: Shelf) -> DockRow {
         let count = max(count, 0), room = display.frame.width - 2 * margin
         var left = shelf.left.filter(\.shown), right = shelf.right.filter(\.shown)
@@ -110,7 +111,10 @@ extension Dock {
         let gap = icon / 6, padding = icon * 5 / 24, height = icon + 2 * padding, between = icon / 4
         let lift = shelf.tube ? tube.height + tube.below + tube.gap : self.lift
         let wide = pieces(icon, step), total = min(dock(icon) + wide, room), extent = max(total - wide, 2 * padding + icon)
-        let top = display.frame.maxY - lift - height, start = display.frame.minX + (display.frame.width - total) / 2
+        // How much wider than quiet each side is.
+        func opened(_ side: [ShelfWidget]) -> CGFloat { side.reduce(0) { $0 + $1.width(icon, small: small($1, step)) - $1.quiet.width(icon, small: small($1, step)) } }
+        let centred = display.frame.minX + (display.frame.width - total + opened(left + right)) / 2 - opened(left)
+        let top = display.frame.maxY - lift - height, start = min(max(centred, display.frame.minX + margin), display.frame.maxX - margin - total)
         var x = start, placed: [ShelfPiece] = []
         func place(_ widget: ShelfWidget) {
             let width = widget.width(icon, small: small(widget, step))
@@ -140,11 +144,19 @@ extension ShelfWidget {
         }
     }
 
-    /// A tray with its wide tiles as squares, or then with a tile less; nil when there is none to lose.
+    /// With none of its tiles open.
+    var quiet: ShelfWidget {
+        guard case let .tray(tiles) = self else { return self }
+        return .tray(tiles.map { TrayTile($0.kind, wide: $0.wide) })
+    }
+
+    /// A tray with its wide tiles as squares, or then with a tile less, the last that isn't open; nil when there is none to lose.
     var fewer: ShelfWidget? {
-        guard case let .tray(tiles) = self else { return nil }
+        guard case var .tray(tiles) = self else { return nil }
         if tiles.contains(where: { $0.wide != nil }) { return .tray(tiles.map { TrayTile($0.kind, live: $0.live) }) }
-        return tiles.count > 1 ? .tray(Array(tiles.dropLast())) : nil
+        guard tiles.count > 1, let last = tiles.lastIndex(where: { $0.live == nil }) else { return nil }
+        tiles.remove(at: last)
+        return .tray(tiles)
     }
 
     /// With the dock's icons `s` wide: a desktop as a tile a little wider than an icon, or as a dot; the song with its words, or

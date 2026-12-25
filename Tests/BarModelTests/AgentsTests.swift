@@ -151,6 +151,33 @@ struct AgentStateTests {
         #expect(state.sessions.first?.state == .working && state.questions.isEmpty)
     }
 
+    @Test func whatWaitsOnThePersonKeepsItsName() {
+        var state = AgentState()
+        _ = state.take(event(.prompted), now: now)
+        #expect(state.waits(now: now).isEmpty && state.waiting(now: now).isEmpty)
+        _ = state.ask(question(1))
+        let asked = state.waits(now: now)
+        #expect(state.waiting(now: now).isEmpty, "its question says it already")
+        _ = state.ask(question(2))
+        #expect(state.waits(now: now).subtracting(asked).count == 1)
+        // Left to Claude Code, its session waits there. That is nothing new.
+        state.remove(question: 1)
+        state.remove(question: 2)
+        #expect(state.waiting(now: now + 1).map(\.id) == ["s1"])
+        #expect(!state.waits(now: now + 1).isEmpty && state.waits(now: now + 1).isSubset(of: asked))
+        // A choice or a plan is only ever asked in Claude Code.
+        _ = state.take(event(.waiting, session: "s2"), now: now + 60)
+        #expect(state.waiting(now: now + 60).map(\.id) == ["s2", "s1"])
+        #expect(state.waits(now: now + 60).subtracting(asked).count == 1)
+        // Claude Code tells of it once more: the same.
+        let before = state.waits(now: now + 60)
+        _ = state.take(event(.waiting, session: "s2"), now: now + 66)
+        #expect(state.waits(now: now + 66) == before)
+        _ = state.take(event(.ranTool(call: "")), now: now + 70)
+        #expect(state.waiting(now: now + 70).map(\.id) == ["s2"])
+        #expect(state.waiting(now: now + 60 + AgentLimits.waiting).isEmpty, "gone without a word")
+    }
+
     @Test func followsASession() {
         var state = AgentState()
         _ = state.take(event(.started), now: now)

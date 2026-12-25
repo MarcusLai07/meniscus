@@ -1,5 +1,5 @@
-// The notices above the dock's middle (docs/DOCK.md, "Notices"): a small piece that comes for two seconds on the display the pointer
-// is on. Clicks go through it.
+// The dock's notices (docs/DOCK.md, "Notices"): a small piece that comes for two seconds on the display the pointer is on, above the
+// dock or where Settings says. Clicks go through it.
 
 import AppKit
 import BarModel
@@ -35,17 +35,22 @@ struct NoticeView: View {
 private final class NoticeModel: ObservableObject {
     @Published var notice: DockNotice?
     @Published var theme = Theme.classic
+    @Published var place = NoticePlace.bottom
 }
 
 private struct NoticeHost: View {
+    /// How far it comes from the edge it is at.
+    static let way: CGFloat = 10
+
     @ObservedObject var model: NoticeModel
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        let place = model.place
+        ZStack(alignment: place.column < 0 ? .leading : place.column > 0 ? .trailing : .center) {
             Color.clear
             if let notice = model.notice {
                 NoticeView(notice: notice, theme: model.theme).fixedSize()
-                    .transition(.opacity.combined(with: .offset(y: Motion.isReduced ? 0 : 10)))
+                    .transition(.opacity.combined(with: .offset(y: Motion.isReduced ? 0 : CGFloat(place.row) * Self.way)))
             }
         }
         .animation(Motion.spring ?? .easeOut(duration: 0.15), value: model.notice == nil)
@@ -54,13 +59,21 @@ private struct NoticeHost: View {
 
 @MainActor
 final class DockNoticeBoard {
-    /// The display it shows on, and where it ends there. Global, from the top left.
-    var place: () -> (display: DisplayInfo, bottom: CGFloat)? = { nil }
+    /// The display it shows on, and where the dock begins there, or what is open over it. Global, from the top left.
+    var place: () -> (display: DisplayInfo, foot: CGFloat)? = { nil }
+    var choice = NoticeChoice() {
+        didSet {
+            guard choice != oldValue else { return }
+            listen()
+            if let showing = notices.showing, !choice.shows(showing) { clear() }
+        }
+    }
     var theme = Theme.classic { didSet { model.theme = theme } }
 
     private let watch = NoticeWatch(), model = NoticeModel(), tile = Tile(level: Tile.dock, clickThrough: true)
     private var notices = DockNotices()
     private var ending: DispatchWorkItem?
+    private var started = false
 
     init() {
         let model = model
@@ -68,10 +81,23 @@ final class DockNoticeBoard {
         watch.onNotice = { [weak self] notice in MainActor.assumeIsolated { self?.show(notice) } }
     }
 
-    func start() { watch.start() }
+    func start() {
+        started = true
+        listen()
+    }
 
     func stop() {
-        watch.stop()
+        started = false
+        listen()
+        clear()
+    }
+
+    /// Nothing is listened to that nobody would be told of.
+    private func listen() {
+        if started, choice.on, choice.off.count < NoticeKind.allCases.count { watch.start() } else { watch.stop() }
+    }
+
+    private func clear() {
         ending?.cancel()
         notices = DockNotices()
         model.notice = nil
@@ -79,13 +105,15 @@ final class DockNoticeBoard {
     }
 
     func show(_ notice: DockNotice) {
+        guard choice.shows(notice) else { return }
         let now = ProcessInfo.processInfo.systemUptime, already = notices.showing != nil
         notices.show(notice, now: now)
         guard let place = place() else { return }
-        // It stays where it came while it goes on.
-        if !already {
-            let height = NoticeView.height + 12
-            tile.move(to: CGRect(x: place.display.frame.midX - NoticeView.widest / 2, y: place.bottom - height, width: NoticeView.widest, height: height), animated: false)
+        // It stays where it came while it goes on, unless a place is being chosen.
+        if !already || notice == .sample {
+            if model.place != choice.place { model.place = choice.place }
+            let frame = choice.place.frame(CGSize(width: NoticeView.widest, height: NoticeView.height), on: place.display, foot: place.foot)
+            tile.move(to: frame.insetBy(dx: 0, dy: -NoticeHost.way), animated: false)
         }
         tile.show()
         tile.orderFrontRegardless()

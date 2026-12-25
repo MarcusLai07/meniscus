@@ -126,7 +126,8 @@ public struct TrayTile: Hashable, Sendable, Identifiable {
     public var kind: WidgetKind
     /// How wide it is while it is open, with icons of 48 points; nil for a tile as large as an icon.
     public var live: CGFloat?
-    /// How wide it is while it is quiet, if it shows more than fits in a square; nil where there is no room for that.
+    /// How wide it is while it is quiet, also if it is open now, where it shows more than fits in a square; nil where there is no
+    /// room for that.
     public var wide: CGFloat?
     public var id: WidgetKind { kind }
 
@@ -134,11 +135,12 @@ public struct TrayTile: Hashable, Sendable, Identifiable {
 }
 
 public enum Tray {
-    /// The most urgent of those that are live, open and first; the others as they are, in their order.
-    public static func tiles(_ kinds: [WidgetKind], live: [WidgetKind: CGFloat], wide: [WidgetKind: CGFloat] = [:]) -> [TrayTile] {
-        func quiet(_ kind: WidgetKind) -> TrayTile { TrayTile(kind, wide: wide[kind]) }
-        guard let open = kinds.filter({ live[$0] != nil }).min(by: { $0.urgency < $1.urgency }) else { return kinds.map(quiet) }
-        return [TrayTile(open, live: live[open])] + kinds.filter { $0 != open }.map(quiet)
+    /// All in their order, and the most urgent of those that are live open where it stands. `waiting`: those with something that waits
+    /// on the person, which come before a call that goes on by itself.
+    public static func tiles(_ kinds: [WidgetKind], live: [WidgetKind: CGFloat], wide: [WidgetKind: CGFloat] = [:], waiting: Set<WidgetKind> = []) -> [TrayTile] {
+        func rank(_ kind: WidgetKind) -> (Int, Int) { (waiting.contains(kind) ? 0 : 1, kind.urgency) }
+        let open = kinds.filter { live[$0] != nil }.min { rank($0) < rank($1) }
+        return kinds.map { TrayTile($0, live: $0 == open ? live[$0] : nil, wide: wide[$0]) }
     }
 
     /// The stored order, with those it doesn't know after it, and none twice.

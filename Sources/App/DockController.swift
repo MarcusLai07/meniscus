@@ -5,9 +5,9 @@
 // A click opens, brings forward or hides; the tile under the pointer lifts, and its app's windows show above it once the pointer
 // rests (`DockPreviews`); a right click opens the tile's menu; tiles are dragged along, in and off, and an app onto another makes
 // a folder of them; files dropped on a tile open in its app, move into its folder or go to the Trash, and between tiles they are
-// pinned. A folder opens above its tile (`DockFolderPanels`), notices come above the middle (`DockNoticeBoard`), and while the dock
-// is always shown other apps' windows are kept clear of it (`DockClearer`). It hides over a full-screen app, and with `hides` until the pointer reaches the bottom edge; ⌃⌥⌘D puts it away or
-// holds it up. Taking the real Dock, it hides the macOS Dock while it runs and puts it back as it was when it stops, or leaves
+// pinned. A folder opens above its tile (`DockFolderPanels`), notices come above the middle or where the person wants them (`DockNoticeBoard`), and while the dock
+// is always shown other apps' windows are kept clear of it (`DockClearer`). It hides over a full-screen app, and with `hides` until the pointer reaches the bottom edge, or
+// something in the tray waits on the person (`call`); ⌃⌥⌘D puts it away or holds it up. Taking the real Dock, it hides the macOS Dock while it runs and puts it back as it was when it stops, or leaves
 // it as it is if something else hid it; a run that ended without stopping leaves it hidden until the next start.
 
 import AppKit
@@ -48,6 +48,9 @@ final class DockController {
     private var running: [RunningApp] = []
     private var tiles: [DockTile] = []
     private var hiding = DockHiding(hides: false)
+    /// Up for something that waits on the person, and on which display.
+    private var calls = DockCalls(), called: UInt32?
+    private var calling: Timer?
     private var desktopTiles: [DesktopTile] = []
     private var registered: Hotkey?
     private var pointerMonitors: [Any] = []
@@ -94,6 +97,14 @@ final class DockController {
             follow(now: true)
         }
     }
+    /// Which notices show, and where.
+    var noticeChoice: NoticeChoice {
+        get { notices.choice }
+        set { notices.choice = newValue }
+    }
+    /// Where the notices come now, for the person who has just chosen that.
+    func showNoticePlace() { notices.show(.sample) }
+
     /// From the desktops beside it.
     func goToDesktop(_ id: Int) { desktops.go(to: id) }
 
@@ -107,6 +118,9 @@ final class DockController {
     var card: () -> UInt32? = { nil }
     /// It opened or closed.
     func cardChanged() { follow(now: false) }
+    /// Whether something that waits brings a hidden dock up.
+    var comesUp = true { didSet { if comesUp != oldValue { call(for: waits) } } }
+    private var waits: Set<String> = []
     var shelfChoice = ShelfChoice() { didSet { if shelfChoice != oldValue { place() } } }
     /// A click on the dock, or a choice in its menu, brought an app forward: the bar's panels close (plan, Question 16).
     var onBringsForward: () -> Void = {}
@@ -178,7 +192,7 @@ final class DockController {
             guard let self, let id = self.underPointer() ?? self.docks.keys.min(), let dock = self.docks[id], let layout = dock.model.layout else { return nil }
             // Over a panel of the dock's that is open there.
             let panel = [self.previews.frame, self.folders.frame].compactMap { $0 }.filter { dock.display.frame.intersects($0) }.map(\.minY).min()
-            return (dock.display, (panel ?? (dock.shown ? layout.capsule.minY : dock.display.frame.maxY)) - 10)
+            return (dock.display, panel ?? (dock.shown ? layout.capsule.minY : dock.display.frame.maxY))
         }
         badgesWatch.onChange = { [weak self] badges in
             MainActor.assumeIsolated {
@@ -273,6 +287,8 @@ final class DockController {
         closePanels()
         badgesWatch.stop()
         notices.stop()
+        calls = DockCalls()
+        followCalls()
         takesRealDock = false
         bringingBack?.cancel()
         bringingBack = nil
@@ -371,7 +387,10 @@ final class DockController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.closePanels()
-                self.hiding.hotkey(fullScreen: self.underPointer().map(self.fullScreen) ?? false)
+                if self.calls.hotkey(otherwise: self.called.map { self.wanted($0, called: false) } ?? true) {
+                    self.hiding.hotkey(fullScreen: self.underPointer().map(self.fullScreen) ?? false)
+                }
+                self.followCalls()
                 self.follow(now: true)
             }
         }
@@ -553,6 +572,8 @@ final class DockController {
         findPlaces(only: true)
         previews.tilesChanged()
         folders.tilesChanged()
+        // The display it was called up on may be gone.
+        followCalls()
         // With the pointer's waits: an app that opens or quits doesn't cut them short.
         follow(now: false)
     }
@@ -596,9 +617,9 @@ final class DockController {
         DesktopsWatch.tiles(desktopTiles, on: id).contains { $0.showing && $0.desktop.number == nil }
     }
 
-    private func wanted(_ id: UInt32) -> Bool {
+    private func wanted(_ id: UInt32, called: Bool = true) -> Bool {
         // A panel of its own hangs over it.
-        hiding.shows(fullScreen: fullScreen(on: id), pointer: docks[id]?.pointer ?? .away, busy: busy || previews.isOpen && pointed == id || folders.isOpen && opened == id || player()?.display == id || card() == id)
+        hiding.shows(fullScreen: fullScreen(on: id), pointer: docks[id]?.pointer ?? .away, busy: called && calls.isUp && self.called == id || busy || previews.isOpen && pointed == id || folders.isOpen && opened == id || player()?.display == id || card() == id)
     }
 
     private func pointer() -> CGPoint {
@@ -612,14 +633,54 @@ final class DockController {
 
     private func clickedElsewhere() {
         hiding.clickedElsewhere()
+        calls.clickedElsewhere(now: ProcessInfo.processInfo.systemUptime)
+        followCalls()
         follow(now: false)
+    }
+
+    /// What waits on the person in the tray now: something new brings a hidden dock up on the display they are at.
+    func call(for waits: Set<String>) {
+        self.waits = waits
+        guard started else { return }
+        calls.follow(waits, now: ProcessInfo.processInfo.systemUptime)
+        if !comesUp { calls.putAway() }
+        followCalls()
+        follow(now: false)
+    }
+
+    /// Looked at once a second, and only while it is up for something.
+    private func followCalls() {
+        if calls.isUp, called.map({ docks[$0] == nil }) ?? true {
+            called = underPointer() ?? NSScreen.screens.first.map(Geometry.id(of:)).flatMap { docks[$0] == nil ? nil : $0 } ?? docks.keys.min()
+            // In plain sight there, the tile's border says it.
+            if let called, !hiding.isAway(fullScreen: fullScreen(on: called)) { calls.putAway() } else { say("up for something that waits") }
+        }
+        guard calls.isUp else {
+            calling?.invalidate()
+            (calling, called) = (nil, nil)
+            return
+        }
+        guard calling == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // `~0`: whatever kind of touch it was.
+                let now = ProcessInfo.processInfo.systemUptime, rest = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+                self.calls.tick(now: now, touched: now - rest, pointed: self.called.flatMap { self.docks[$0]?.pointer } == .onDock)
+                self.followCalls()
+                if !self.calls.isUp { self.follow(now: false) }
+            }
+        }
+        timer.tolerance = 0.3
+        RunLoop.main.add(timer, forMode: .common)
+        calling = timer
     }
 
     /// Brings each display's dock where it should be: at once, or after the pointer's wait.
     private func follow(now: Bool) {
         guard started else { return }
-        // The pointer is watched only while some display hides now.
-        let watching = docks.keys.contains { hiding.hides || fullScreen(on: $0) }
+        // The pointer is watched only while some display hides now, or its dock is up for something that waits.
+        let watching = calls.isUp || docks.keys.contains { hiding.hides || fullScreen(on: $0) }
         if watching, pointerMonitors.isEmpty {
             pointerMonitors = [
                 NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in MainActor.assumeIsolated { self?.pointerMoved() } },

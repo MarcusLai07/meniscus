@@ -364,6 +364,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.closePanels()
         }
         widgets.onCard = { [weak self] in self?.dock?.cardChanged() }
+        widgets.onWaits = { [weak self] in self.map { $0.dock?.call(for: $0.widgets.waits) } }
         widgets.onSettings { [weak self] kind in
             self?.settings.model.widget = kind.map(WidgetEntry.tray)
             self?.settings.model.page = .widgets
@@ -416,6 +417,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         dock.theme = surface.theme
         dock.size = Dock.size(stored: defaults.object(forKey: "dockSize") as? Double)
         dock.hides = defaults.bool(forKey: "dockHides")
+        dock.comesUp = defaults.dockComesUp
+        dock.noticeChoice = defaults.noticeChoice
         let hotkey = DockHotkey.read(defaults.data(forKey: "dockHotkey"))
         if dock.hotkey != hotkey, hotkey != refusedHotkey, !dock.use(hotkey) { refusedHotkey = hotkey }
         guard self.dock == nil else { return }
@@ -445,16 +448,18 @@ final class AppController: NSObject, NSApplicationDelegate {
             dock?.goToDesktop(id)
         }
         dock.start(takingRealDock: true)
+        dock.call(for: widgets.waits)
         followShelf()
     }
 
     /// Settings › Dock from the settings and the dock now, keeping what the page is in the middle of.
     private func dockSettings(from before: SettingsDock) -> SettingsDock {
-        guard defaults.bool(forKey: "dock") else { return SettingsDock(size: Double(Dock.size(stored: defaults.object(forKey: "dockSize") as? Double)), hides: defaults.bool(forKey: "dockHides"), hotkey: DockHotkey.read(defaults.data(forKey: "dockHotkey"))) }
+        guard defaults.bool(forKey: "dock") else { return SettingsDock(size: Double(Dock.size(stored: defaults.object(forKey: "dockSize") as? Double)), hides: defaults.bool(forKey: "dockHides"), comesUp: defaults.dockComesUp, notices: defaults.noticeChoice, hotkey: DockHotkey.read(defaults.data(forKey: "dockHotkey"))) }
         var page = before
         page.on = true
         page.size = Double(Dock.size(stored: defaults.object(forKey: "dockSize") as? Double))
         page.hides = defaults.bool(forKey: "dockHides")
+        (page.comesUp, page.notices) = (defaults.dockComesUp, defaults.noticeChoice)
         page.hotkey = dock?.hotkey ?? DockHotkey.read(defaults.data(forKey: "dockHotkey"))
         if let dock, dock.hotkeyTaken, page.taken == nil { page.taken = dock.hotkey.label }
         page.hiddenAlready = dock?.realDock == .asItIs
@@ -1142,6 +1147,21 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.defaults.set(hides, forKey: "dockHides")
             self.followDock()
             self.refreshSettings()
+        }
+        model.setDockComesUp = { [weak self] on in
+            guard let self else { return }
+            self.defaults.set(on, forKey: "dockComesUp")
+            self.followDock()
+            self.refreshSettings()
+        }
+        model.setNotices = { [weak self] choice in
+            guard let self else { return }
+            // Also when it is pressed once more.
+            let shows = choice.on && (choice.place != self.defaults.noticeChoice.place || choice == self.defaults.noticeChoice)
+            self.defaults.noticeChoice = choice
+            self.followDock()
+            self.refreshSettings()
+            if shows { self.dock?.showNoticePlace() }
         }
         model.recordHotkey = { [weak self] in self?.recordHotkey() }
         model.stopRecording = { [weak self] in self?.stopRecording() }

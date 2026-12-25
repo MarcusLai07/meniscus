@@ -108,8 +108,8 @@ struct HoverButtonStyle: ButtonStyle {
     var radius: CGFloat?
     /// Kept free above and below.
     var inset: CGFloat = 0
-    /// How far the button goes up past its piece.
-    var top: CGFloat = 0
+    /// How far the button goes past its piece, up and down.
+    var seat = Seat()
     /// For a button with a ground of its own: what is on it, whose colour then lies over the ground.
     var ink: RGBA?
 
@@ -126,7 +126,7 @@ struct HoverButtonStyle: ButtonStyle {
                 case .standard, .liquid, .cut:
                     configuration.label
                         .background(RoundedRectangle(cornerRadius: style.radius ?? min(style.theme.radius, 8), style: .continuous)
-                            .fill(Color(style.theme.text).opacity(style.ink != nil ? 0 : configuration.isPressed ? 0.2 : over ? 0.1 : 0)).padding(.vertical, style.inset).padding(.top, style.top))
+                            .fill(Color(style.theme.text).opacity(style.ink != nil ? 0 : configuration.isPressed ? 0.2 : over ? 0.1 : 0)).padding(.vertical, style.inset).inPiece(style.seat))
                         .tinted(configuration.isPressed ? 0.25 : over ? 0.15 : 0, style.theme)
                         .overlay {
                             if let ink = style.ink {

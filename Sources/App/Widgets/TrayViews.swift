@@ -19,7 +19,7 @@ struct TrayTiles: View {
     var body: some View {
         HStack(spacing: look.side / 6) {
             ForEach(tiles) { tile in
-                TrayTileView(widget: center.widget(tile.kind), live: tile.live, wide: tile.wide, isOpen: center.open?.kind == tile.kind && center.open?.display == display, look: look) {
+                TrayTileView(widget: center.widget(tile.kind), live: tile.live, wide: tile.wide, isOpen: center.open?.kind == tile.kind && center.open?.display == display, waits: center.waiting.contains(tile.kind), look: look) {
                     center.toggle(tile.kind, on: display)
                 }
                 .contextMenu { WidgetMenu(center: center, kind: tile.kind) }
@@ -34,6 +34,8 @@ struct TrayTileView: View {
     var live: CGFloat?
     var wide: CGFloat?
     var isOpen = false
+    /// Something in it waits on the person.
+    var waits = false
     var look: TileLook
     var press: () -> Void = {}
 
@@ -45,7 +47,14 @@ struct TrayTileView: View {
                 .background { if isOpen { shape.fill(look.theme.filling).opacity(0.3) } else if let cut = look.theme.cut { tileGround(cut, shape) } else { shape.fill(Color(look.theme.text).opacity(0.07)) } }
                 .foregroundStyle(Color(look.theme.text))
                 .clipShape(shape)
-                .overlay { if isOpen { shape.strokeBorder(look.theme.filling, lineWidth: 2) } }
+                .overlay {
+                    if !isOpen, waits, look.theme.cut?.meter == .bar {
+                        // In Sticker every tile has a line round it, and any colour: a ring outside that, on the dock.
+                        shape.inset(by: -3.5).strokeBorder(self.look.theme.filling, lineWidth: 2)
+                    } else if isOpen || waits {
+                        shape.strokeBorder(look.theme.filling, lineWidth: 2)
+                    }
+                }
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -170,7 +179,7 @@ struct WidgetStrip: View {
         let theme = model.theme
         HStack(spacing: 0) {
             ForEach(model.parts) { part in
-                WidgetGlanceView(widget: center.widget(part.kind), isOpen: center.open?.kind == part.kind && center.open?.display == display, theme: theme, top: place.seat.top) {
+                WidgetGlanceView(widget: center.widget(part.kind), isOpen: center.open?.kind == part.kind && center.open?.display == display, theme: theme, seat: place.seat) {
                     center.toggle(part.kind, on: display)
                 }
                 .frame(width: part.width)
@@ -179,7 +188,7 @@ struct WidgetStrip: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(Color(theme.text)).legible(theme)
-        .background { Island(theme: theme, sides: place.seat.sides).padding(.top, place.seat.top) }
+        .background { Island(theme: theme, sides: place.seat.sides).inPiece(place.seat) }
         .seated(place.seat, reaching: true)
     }
 }
@@ -193,7 +202,7 @@ private struct WidgetGlanceView: View {
     @ObservedObject var widget: Widget
     var isOpen: Bool
     var theme: Theme
-    var top: CGFloat
+    var seat: Seat
     var press: () -> Void
 
     var body: some View {
@@ -201,7 +210,7 @@ private struct WidgetGlanceView: View {
             GlanceWords(glance: widget.glance, theme: theme)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { if isOpen { theme.block(8).fill(theme.filling).opacity(0.35).padding(.vertical, 2) } }
-            .reaching(up: top)
+            .reaching(seat)
         }
         .buttonStyle(.plain)
         .help(widget.kind.title).accessibilityLabel(widget.kind.title).accessibilityValue(widget.glance.text ?? "")

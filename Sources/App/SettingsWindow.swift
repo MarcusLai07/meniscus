@@ -95,6 +95,8 @@ final class SettingsModel: ObservableObject {
     /// In points.
     var setDockSize: (Double) -> Void = { _ in }
     var setDockHides: (Bool) -> Void = { _ in }
+    var setDockComesUp: (Bool) -> Void = { _ in }
+    var setNotices: (NoticeChoice) -> Void = { _ in }
     /// Takes the next key pressed with two of ⌃ ⌥ ⌘ as the dock's hotkey.
     var recordHotkey: () -> Void = {}
     var stopRecording: () -> Void = {}

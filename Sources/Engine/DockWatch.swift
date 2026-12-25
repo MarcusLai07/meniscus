@@ -17,6 +17,8 @@ public final class DockWatch {
     /// (2026-12-25).
     private var ready: NSObjectProtocol?
     private var told = false
+    /// When each process was first seen, by `systemUptime`. Those already there at the start count as old.
+    private var came: [pid_t: TimeInterval] = [:]
 
     public init() {}
 
@@ -42,7 +44,7 @@ public final class DockWatch {
         apps = nil
         for observer in [front, ready].compactMap({ $0 }) { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         (front, ready) = (nil, nil)
-        (pinned, running, told) = ([], [], false)
+        (pinned, running, told, came) = ([], [], false, [:])
     }
 
     /// Its name and icon; nil when it isn't on this Mac.
@@ -80,19 +82,27 @@ public final class DockWatch {
 
     /// `all`: the running apps changed, so the pinned list is read again too.
     private func read(all: Bool) {
-        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-        let pinned = all ? Self.macOSApps() : self.pinned
+        let everything = NSWorkspace.shared.runningApplications, uptime = ProcessInfo.processInfo.systemUptime
+        came = Dictionary(everything.map { ($0.processIdentifier, came[$0.processIdentifier] ?? (told ? uptime : -.infinity)) }, uniquingKeysWith: min)
+        // In front once, it has its tile, and keeps it.
         let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if let frontmost { came[frontmost] = -.infinity }
+        let apps = everything.filter { $0.activationPolicy == .regular }
+        let pinned = all ? Self.macOSApps() : self.pinned
         let now = Date()
         let running = apps.compactMap { app -> RunningApp? in
             guard let id = app.bundleIdentifier ?? app.bundleURL?.path else { return nil }
             let opening = Dock.opening(finished: app.isFinishedLaunching, launched: app.launchDate, now: now)
-            return RunningApp(id, front: app.processIdentifier == frontmost, opening: opening)
+            return RunningApp(id, front: app.processIdentifier == frontmost, opening: opening, isNew: uptime - (came[app.processIdentifier] ?? uptime) < Dock.newFor)
         }
         // An app that never says it has finished stops opening after a while, with nothing else to tell us.
         let unfinished = apps.filter { !$0.isFinishedLaunching }.compactMap(\.launchDate)
         if let after = Dock.openingEnds(launched: unfinished, now: now) {
             DispatchQueue.main.asyncAfter(deadline: .now() + after + 0.1) { [weak self] in self?.read(all: false) }
+        }
+        // Nothing else tells us that one has stayed.
+        if let after = apps.compactMap({ came[$0.processIdentifier] }).map({ $0 + Dock.newFor - uptime }).filter({ $0 > 0 }).min() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + after + 0.05) { [weak self] in self?.read(all: false) }
         }
         guard !told || pinned != self.pinned || running != self.running else { return }
         (self.pinned, self.running, told) = (pinned, running, true)

@@ -1,4 +1,5 @@
 import BarModel
+import CoreGraphics
 import Testing
 
 @Suite("Notices above the dock")
@@ -16,6 +17,34 @@ struct DockNoticesTests {
         #expect(DockNotice.input("Greek").text == "Greek")
         #expect(DockNotice.battery(20).text == "Battery at 20%")
         #expect(DockNotice.output("Speakers").level == nil)
+    }
+
+    @Test("Each kind can be left out, and all of them, but not what couldn't be done")
+    func chosen() {
+        let all: [DockNotice] = [.volume(0.5, muted: false), .connected("Headphones"), .output("Speakers"), .capsLock(true), .input("Greek"), .battery(20)]
+        #expect(all.allSatisfy(NoticeChoice().shows))
+        #expect(Set(all.compactMap(\.kind)) == Set(NoticeKind.allCases))
+        #expect(all.filter(NoticeChoice(off: [.sound, .input]).shows) == [.volume(0.5, muted: false), .capsLock(true), .battery(20)])
+        #expect(!all.contains(where: NoticeChoice(on: false).shows))
+        #expect(NoticeChoice(on: false, off: Set(NoticeKind.allCases)).shows(.trouble("That window can’t be placed")))
+    }
+
+    @Test("Nine places: clear of the menu bar, the dock and the screen's edges")
+    func places() {
+        // A display beside the main one, with its dock up at 940.
+        let display = DisplayInfo(id: 1, frame: CGRect(x: 1920, y: 60, width: 1470, height: 956), barHeight: 33), size = CGSize(width: 420, height: 38)
+        func at(_ place: NoticePlace) -> CGRect { place.frame(size, on: display, foot: 940) }
+        // Where they always were.
+        #expect(at(.bottom) == CGRect(x: 1920 + 525, y: 892, width: 420, height: 38))
+        #expect(at(.middle).midX == display.frame.midX && at(.middle).midY == display.frame.midY)
+        #expect(at(.topLeft).origin == CGPoint(x: 1940, y: 103))
+        #expect(at(.bottomRight).maxX == 3370 && at(.bottomRight).maxY == 930)
+        for place in NoticePlace.allCases {
+            #expect(CGRect(x: 1920, y: 93, width: 1470, height: 847).contains(at(place)), "\(place)")
+            for other in NoticePlace.allCases where (other.row, other.column) == (place.row, place.column) { #expect(other == place) }
+        }
+        // With the dock away, down to the edge.
+        #expect(NoticePlace.bottom.frame(size, on: display, foot: display.frame.maxY).maxY == 1006)
     }
 
     @Test("It shows for two seconds, and one like it goes on from there")

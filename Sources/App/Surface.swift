@@ -103,8 +103,8 @@ final class Surface {
         let pill = Tile(level: 26, clickThrough: false)
         let pillModel = PillModel()
         /// Covers sit above the bar (24) but below what other apps float over it, which has
-        /// been seen at 26: a cover may hide the bar's own titles and items, nothing else.
-        let cover = Tile(level: 25, clickThrough: false)
+        /// been seen at 26, and at 25 itself: a cover may hide the bar's own titles and items, nothing else.
+        let cover = Tile(level: Tile.covers, clickThrough: false)
         let coverModel = CoverModel()
         /// One cover per run of hidden items, reused in order.
         var hidden: [(tile: Tile, model: HiddenCoverModel)] = []
@@ -126,6 +126,8 @@ final class Surface {
         var theme = Theme.classic
         var pillFrame: CGRect?
         var coverPlan: MenusCover?
+        /// Another app's window that the covers go under.
+        var island: FloatingIsland?
         /// In a look whose pieces run together: which are on their way, and the layout for when they are there.
         var pieces: BarPieces?
         var moves = PieceMoves()
@@ -155,7 +157,7 @@ final class Surface {
         func landed(on place: CGRect, dy: CGFloat) {
             if place != stoodOn || WindowWatch.barsHide { standIns.close() }
             stoodOn = place
-            standIns.landed([backdrop, cover] + hidden.map(\.tile) + [pill, widget, desktops, music, strip], on: place, dy: dy,
+            standIns.landed([backdrop, cover] + hidden.map(\.tile) + [pill, widget, desktops, music, strip], on: place, dy: dy, under: island,
                             stays: !comesAndGoes && !WindowWatch.barsHide)
         }
     }
@@ -414,7 +416,9 @@ final class Surface {
             var apple = cover ?? Plan.appleCover(snapshot, theme: theme)
             let widgets = widgets(on: bar, snapshot: calm, cover: cover, pill: pill)
             bar.pieces = theme.kit != .liquid ? nil : BarPieces(snapshot, shapes: backdrop, cover: cover, pill: pill, runs: runs, widgets: widgets.rects, others: windows.others)
-            let seating = seat(bar.pieces, on: bar, animated: animated && !sliding)
+            var boxes = widgets.rects
+            boxes[.pill] = pill
+            let seating = seat(bar.pieces, boxes: boxes, on: bar, animated: animated && !sliding)
             (bar.runs, bar.pillFrame) = (runs, pill)
             follow(bar, on: display.id, away: away || sliding)
             // What a panel pours from isn't see-through meanwhile, or a line would show between them.
@@ -431,6 +435,7 @@ final class Surface {
             withTransaction(still) { bar.backdropModel.apply(BackdropState(theme: theme, shapes: shapes, holes: holes)) }
             bar.backdrop.move(to: barRect.offsetBy(dx: 0, dy: dy), animated: false)
             bar.backdrop.show()
+            bar.island = Layout.island(windows.islands, on: snapshot)
             withTransaction(still) { place(apple, on: bar, snapshot: snapshot, dy: dy, animated: animated) }
             place(runs, pieces: backdrop.filter { $0.role == .items }, on: bar, snapshot: snapshot, dy: dy, animated: animated)
             place(widgets, seating, on: bar, snapshot: calm, dy: dy, animated: animated)
@@ -487,7 +492,7 @@ final class Surface {
         let old = bar.cover.target
         let grows = !bar.cover.isVisible || target.minX < old.minX - 0.5 || target.maxX > old.maxX + 0.5
         bar.cover.move(to: target, animated: animated && !grows)
-        bar.cover.show()
+        bar.cover.show(under: bar.island)
     }
 
     /// Covers over hidden items. Like the menus cover, a cover that grows or moves to another
@@ -496,7 +501,7 @@ final class Surface {
         let display = snapshot.display.id
         for (index, run) in runs.enumerated() {
             if index == bar.hidden.count {
-                let tile = Tile(level: 25, clickThrough: false)
+                let tile = Tile(level: Tile.covers, clickThrough: false)
                 tile.held = bar.backdrop.held
                 let model = HiddenCoverModel()
                 tile.fill { HiddenCoverView(model: model) }
@@ -525,14 +530,14 @@ final class Surface {
             let old = tile.target
             let grows = !tile.isVisible || target.minX < old.minX - 0.5 || target.maxX > old.maxX + 0.5
             tile.move(to: target, animated: animated && !grows)
-            tile.show()
+            tile.show(under: bar.island)
         }
         for extra in bar.hidden.dropFirst(runs.count) { extra.tile.hide() }
     }
 
-    /// How everything on one bar lies there. Empty in a look of plain boxes.
+    /// How everything on one bar lies there.
     private struct Seating {
-        /// What to draw now, and the windows for it.
+        /// What to draw now, none in a look of plain boxes, and the windows for it.
         var sides: [BarPieces.ID: Sides] = [:]
         var seats: [BarPieces.ID: Seat] = [:]
         var animated: Bool
@@ -540,11 +545,12 @@ final class Surface {
         var still = false
     }
 
-    private func seat(_ pieces: BarPieces?, on bar: Bar, animated: Bool) -> Seating {
-        guard let pieces, let display = bar.snapshot?.display else {
+    private func seat(_ pieces: BarPieces?, boxes: [BarPieces.ID: CGRect], on bar: Bar, animated: Bool) -> Seating {
+        guard let display = bar.snapshot?.display else { return Seating(animated: animated) }
+        guard let pieces else {
             bar.arriving?.cancel()
             bar.moves = PieceMoves()
-            return Seating(animated: animated)
+            return Seating(seats: boxes.mapValues { Seat($0, bar: display.barRect) }, animated: animated)
         }
         let step = bar.moves.go(to: pieces, at: ProcessInfo.processInfo.systemUptime, animated: animated, lasting: Motion.duration > 0 ? Motion.duration + 0.1 : 0)
         if step.arrives != nil {

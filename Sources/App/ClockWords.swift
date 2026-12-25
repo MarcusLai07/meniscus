@@ -4,7 +4,7 @@ import Foundation
 
 /// Made once, and again when the person changes the region or the 24-hour clock in System Settings.
 struct ClockWords {
-    let weekday = Self.formatter("EEE"), day = Self.formatter("MMMd"), time = Self.formatter("jmm"), half = Self.formatter("a")
+    let weekday = Self.formatter("EEE"), day = Self.formatter("MMMd"), number = Self.formatter("d"), time = Self.formatter("jmm"), half = Self.formatter("a")
     /// The time without AM and PM, where those are set apart.
     let figures: DateFormatter = {
         let formatter = Self.formatter("jmm")

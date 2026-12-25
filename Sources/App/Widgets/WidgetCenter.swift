@@ -62,6 +62,11 @@ final class WidgetCenter: ObservableObject {
         }
     }
 
+    /// Those at the dock with something that waits on the person, and all of that.
+    @Published private(set) var waiting: Set<WidgetKind> = []
+    private(set) var waits: Set<String> = []
+    var onWaits: () -> Void = {}
+
     private(set) var tray: [TrayTile] = []
     private(set) var strip: [WidgetStrip.Part] = []
     /// The tray or the strip has other tiles, or others widths.
@@ -206,7 +211,10 @@ final class WidgetCenter: ObservableObject {
         var live: [WidgetKind: CGFloat] = [:], wide: [WidgetKind: CGFloat] = [:]
         for kind in atDock { wide[kind] = widget(kind).wide }
         for kind in atDock where !quiet.contains(kind) { live[kind] = widget(kind).live }
-        let tray = Tray.tiles(atDock, live: live, wide: wide), strip = onBar.map { WidgetStrip.Part($0, widget($0).glance, theme) }
+        let asking = atDock.filter { !quiet.contains($0) && !widget($0).waits.isEmpty }
+        let waits = Set(asking.flatMap { kind in widget(kind).waits.map { "\(kind.rawValue) \($0)" } })
+        if Set(asking) != waiting { waiting = Set(asking) }
+        let tray = Tray.tiles(atDock, live: live, wide: wide, waiting: waiting), strip = onBar.map { WidgetStrip.Part($0, widget($0).glance, theme) }
         if tray != self.tray {
             self.tray = tray
             onTray()
@@ -216,6 +224,11 @@ final class WidgetCenter: ObservableObject {
             onStrip()
         }
         settle()
+        // Last: the dock comes up with its tray as it is now.
+        if waits != self.waits {
+            self.waits = waits
+            onWaits()
+        }
     }
 
     /// For the end of the program.

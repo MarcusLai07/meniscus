@@ -12,6 +12,8 @@ public enum AgentLimits {
     /// The script gives up after 600 seconds.
     public static let question: TimeInterval = 590
     public static let session: TimeInterval = 6 * 3600
+    /// A session that has waited for longer may be gone without a word.
+    public static let waiting: TimeInterval = 3600
     public static let command: TimeInterval = 2 * 3600
 }
 
@@ -302,9 +304,23 @@ public struct AgentState: Equatable, Sendable {
         return true
     }
 
+    /// The sessions that wait in Claude Code itself, the latest first: for a choice, a plan's approval, or a question left to it.
+    public func waiting(now: Date) -> [AgentSession] {
+        sessions.filter { session in
+            session.state == .waiting && now.timeIntervalSince(session.since) < AgentLimits.waiting && !questions.contains { $0.session == session.id }
+        }.sorted { $0.since > $1.since }
+    }
+
+    /// All that waits on the person, each under a name it keeps. A question's session is among them from the start, so that a question
+    /// left to Claude Code isn't something new.
+    public func waits(now: Date) -> Set<String> {
+        let asking = sessions.filter { session in questions.contains { $0.session == session.id } }
+        return Set(questions.map { "question \($0.id)" } + (asking + waiting(now: now)).map { "session \($0.id) \($0.since.timeIntervalSince1970)" })
+    }
+
     public mutating func remove(question id: Int) { questions.removeAll { $0.id == id } }
 
-    /// Answered here: its session goes on, unless it asks something else too.
+    /// Answered here, or in Claude Code, which then ends its script: its session goes on, unless it asks something else too.
     public mutating func answered(_ id: Int, now: Date) {
         guard let question = questions.first(where: { $0.id == id }) else { return }
         remove(question: id)
