@@ -47,7 +47,14 @@ struct TrayTileView: View {
                 .background { if isOpen { shape.fill(look.theme.filling).opacity(0.3) } else if let cut = look.theme.cut { tileGround(cut, shape) } else { shape.fill(Color(look.theme.text).opacity(0.07)) } }
                 .foregroundStyle(Color(look.theme.text))
                 .clipShape(shape)
-                .overlay { if isOpen || waits { shape.strokeBorder(look.theme.filling, lineWidth: 2) } }
+                .overlay {
+                    if !isOpen, waits, look.theme.cut?.meter == .bar {
+                        // In Sticker every tile has a line round it, and any colour: a ring outside that, on the dock.
+                        shape.inset(by: -3.5).strokeBorder(self.look.theme.filling, lineWidth: 2)
+                    } else if isOpen || waits {
+                        shape.strokeBorder(look.theme.filling, lineWidth: 2)
+                    }
+                }
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
