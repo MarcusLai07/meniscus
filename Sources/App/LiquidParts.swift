@@ -3,36 +3,45 @@
 import BarModel
 import SwiftUI
 
-/// How a piece lies in its window: what its sides do, and the room its window has for them. A plain box fills its window.
+/// How a piece lies in its window: what its sides do, and the room its window has for them. The window is as high as the bar: over
+/// and under a piece are macOS's own items, and a click there opened them (seen live 2026-12-25).
 struct Seat: Hashable {
+    /// Nil for a plain box.
     var sides: Sides?
-    var top: CGFloat = 0, left: CGFloat = 0, right: CGFloat = 0
+    var top: CGFloat = 0, left: CGFloat = 0, bottom: CGFloat = 0, right: CGFloat = 0
 
+    /// A box that fills its window.
     init() {}
+
+    /// A box on a bar.
+    init(_ piece: CGRect, bar: CGRect) { (top, bottom) = (piece.minY - bar.minY, bar.maxY - piece.maxY) }
 
     /// `sides` are where it ends up, which its window has room for at once; `drawn` is how it looks on the way there.
     init(_ piece: CGRect, _ sides: Sides, drawn: Sides, bar: CGRect) {
         let room = Outline.room(piece, sides, bar: bar)
-        (self.sides, top, left, right) = (drawn, piece.minY - room.minY, piece.minX - room.minX, room.maxX - piece.maxX)
+        (self.sides, top, left, bottom, right) = (drawn, piece.minY - room.minY, piece.minX - room.minX, bar.maxY - piece.maxY, room.maxX - piece.maxX)
     }
 
     /// The window of a piece that is there.
-    func window(_ piece: CGRect) -> CGRect { CGRect(x: piece.minX - left, y: piece.minY - top, width: left + piece.width + right, height: top + piece.height) }
+    func window(_ piece: CGRect) -> CGRect { CGRect(x: piece.minX - left, y: piece.minY - top, width: left + piece.width + right, height: top + piece.height + bottom) }
     /// And the piece in a window.
-    func piece(in window: CGRect) -> CGRect { CGRect(x: window.minX + left, y: window.minY + top, width: window.width - left - right, height: window.height - top) }
+    func piece(in window: CGRect) -> CGRect { CGRect(x: window.minX + left, y: window.minY + top, width: window.width - left - right, height: window.height - top - bottom) }
 
-    func hasSameRoom(as other: Seat) -> Bool { (top, left, right) == (other.top, other.left, other.right) }
+    func hasSameRoom(as other: Seat) -> Bool { (top, left, bottom, right) == (other.top, other.left, other.bottom, other.right) }
 }
 
 extension View {
     /// Outside of every animation: a window has its new size at once, and what is in it must not lag behind.
-    /// `reaching`: what is in it goes up to the bar's top by itself.
+    /// `reaching`: what is in it goes from the bar's top to its foot by itself.
     func seated(_ seat: Seat, reaching: Bool = false) -> some View {
-        padding(EdgeInsets(top: reaching ? 0 : seat.top, leading: seat.left, bottom: 0, trailing: seat.right))
+        padding(EdgeInsets(top: reaching ? 0 : seat.top, leading: seat.left, bottom: reaching ? 0 : seat.bottom, trailing: seat.right))
     }
 
-    /// For what a button shows: a click at the very edge of the screen, above the piece, is for it too.
-    func reaching(up top: CGFloat) -> some View { padding(.top, top).contentShape(Rectangle()) }
+    /// What is drawn, in something that is as high as the bar.
+    func inPiece(_ seat: Seat) -> some View { padding(EdgeInsets(top: seat.top, leading: 0, bottom: seat.bottom, trailing: 0)) }
+
+    /// For what a button shows: a click at the very edge of the screen, above the piece, or just under it, is for it too.
+    func reaching(_ seat: Seat) -> some View { inPiece(seat).contentShape(Rectangle()) }
 }
 
 /// A piece's outline, in the frame of the piece itself: it reaches out of it, up to the bar's top and to the sides.

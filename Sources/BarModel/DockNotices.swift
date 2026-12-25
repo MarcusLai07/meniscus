@@ -1,5 +1,7 @@
-// The notices above the dock's middle (docs/DOCK.md, "Notices"): what each says, how long it shows, and which of two that come
-// together is kept. Pure.
+// The dock's notices (docs/DOCK.md, "Notices"): what each says, how long it shows, which of two that come together is kept, which
+// of them the person wants, and where on the screen. Pure.
+
+import CoreGraphics
 
 public enum DockNotice: Hashable, Sendable {
     /// 0 to 1.
@@ -10,6 +12,8 @@ public enum DockNotice: Hashable, Sendable {
     case battery(Int)
     /// Something we were asked for and couldn't do.
     case trouble(String)
+    /// Shows a place that was just chosen in Settings.
+    case sample
 
     public var text: String {
         switch self {
@@ -20,6 +24,7 @@ public enum DockNotice: Hashable, Sendable {
         case let .input(name): name
         case let .battery(percent): "Battery at \(percent)%"
         case let .trouble(text): text
+        case .sample: "Notices show here"
         }
     }
 
@@ -33,12 +38,25 @@ public enum DockNotice: Hashable, Sendable {
         case .input: "keyboard"
         case .battery: "battery.25percent"
         case .trouble: "exclamationmark.triangle.fill"
+        case .sample: "bubble.middle.bottom.fill"
         }
     }
 
     /// For the one with a scale.
     public var level: Double? {
         if case let .volume(level, muted) = self { muted ? 0 : min(max(level, 0), 1) } else { nil }
+    }
+
+    /// What Settings calls it. Nil for what answers something the person just did: that always shows.
+    public var kind: NoticeKind? {
+        switch self {
+        case .volume: .volume
+        case .connected, .output: .sound
+        case .capsLock: .capsLock
+        case .input: .input
+        case .battery: .battery
+        case .trouble, .sample: nil
+        }
     }
 
     /// Where the battery's notice comes.
@@ -49,6 +67,65 @@ public enum DockNotice: Hashable, Sendable {
         guard let from, !charging else { return false }
         return from > low && to <= low
     }
+}
+
+/// The notices that can be left out, one switch each.
+public enum NoticeKind: String, CaseIterable, Sendable {
+    case volume, sound, capsLock, input, battery
+
+    public var title: String {
+        switch self {
+        case .volume: "Volume"
+        case .sound: "Headphones and speakers"
+        case .capsLock: "Caps Lock"
+        case .input: "Input source"
+        case .battery: "Low battery"
+        }
+    }
+}
+
+/// Where on the display they come: three rows of three.
+public enum NoticePlace: String, CaseIterable, Sendable {
+    case topLeft, top, topRight, left, middle, right, bottomLeft, bottom, bottomRight
+
+    /// -1 at the left, 1 at the right.
+    public var column: Int { Self.allCases.firstIndex(of: self)! % 3 - 1 }
+    /// -1 at the top, 1 at the bottom.
+    public var row: Int { Self.allCases.firstIndex(of: self)! / 3 - 1 }
+
+    public var title: String {
+        switch self {
+        case .topLeft: "Top left"
+        case .top: "Top"
+        case .topRight: "Top right"
+        case .left: "Left"
+        case .middle: "Middle"
+        case .right: "Right"
+        case .bottomLeft: "Bottom left"
+        case .bottom: "Bottom"
+        case .bottomRight: "Bottom right"
+        }
+    }
+
+    /// Under the menu bar, and over `foot`: the dock's top, or the screen's edge while it is away. Global, from the top left.
+    public func frame(_ size: CGSize, on display: DisplayInfo, foot: CGFloat) -> CGRect {
+        let side: CGFloat = 20, gap: CGFloat = 10, screen = display.frame
+        let x = column < 0 ? screen.minX + side : column > 0 ? screen.maxX - side - size.width : screen.midX - size.width / 2
+        let y = row < 0 ? display.barRect.maxY + gap : row > 0 ? foot - gap - size.height : screen.midY - size.height / 2
+        return CGRect(origin: CGPoint(x: x, y: y), size: size)
+    }
+}
+
+/// Settings › Dock › Notices.
+public struct NoticeChoice: Equatable, Sendable {
+    public var on = true
+    /// Left out, so that a new kind shows until it is turned off.
+    public var off: Set<NoticeKind> = []
+    public var place = NoticePlace.bottom
+
+    public init(on: Bool = true, off: Set<NoticeKind> = [], place: NoticePlace = .bottom) { (self.on, self.off, self.place) = (on, off, place) }
+
+    public func shows(_ notice: DockNotice) -> Bool { notice.kind.map { on && !off.contains($0) } ?? true }
 }
 
 public struct DockNotices: Sendable {

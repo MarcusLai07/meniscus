@@ -286,7 +286,7 @@ enum PanelPictures {
         // The dock on, with what its page shows only at times.
         let dockOn = SettingsDock(on: true, size: 56, hides: true, taken: "⌃⌥Space", hiddenAlready: true, copied: 2)
         settings.state.dock = dockOn
-        whole(.dock, usual.height, "dock-on")
+        whole(.dock, 1080, "dock-on")
         settings.state.dock = SettingsDock()
         // All of a page at once, in a window as high as it needs.
         settings.state.look = Look(palette: "ocean", style: .liquid, opacity: 0.4, text: TextLook(size: .medium, isBold: false))
@@ -383,7 +383,7 @@ enum PanelPictures {
         for entry in large { whole(.widgets, 420, "liquid-widgets-dock-\(entry.id)", entry) }
         whole(.dock, height, "liquid-dock")
         settings.state.dock = dockOn
-        whole(.dock, height, "liquid-dock-on")
+        whole(.dock, 1260, "liquid-dock-on")
         settings.state.dock = SettingsDock()
         // Names longer than there is room for, and the light that isn't above.
         let long = "One with a name that is a good deal longer than the place it has here, and goes on"
@@ -583,7 +583,7 @@ enum PanelPictures {
 
     /// The desktops with all their icons and with none, and the lights.
     private static func widgets(_ theme: Theme, _ folder: URL, _ name: String) {
-        let tiles = samples(), seat = alone(theme), room = EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right)
+        let tiles = samples(), seat = alone(theme), room = EdgeInsets(top: -seat.top, leading: -seat.left, bottom: -seat.bottom, trailing: -seat.right)
         let strips = VStack(alignment: .leading, spacing: 6) {
             ForEach([DesktopStrip.limits.first!, 0], id: \.self) { limit in
                 let model = WorkspacesModel(), width = DesktopStrip.width(tiles, limit: limit)
@@ -617,7 +617,7 @@ enum PanelPictures {
             draw(SoundView(model: model()), CGSize(width: theme.player.sound.width, height: theme.player.sound.height - MusicSize.strip), folder, "player-sound-\(name)")
             panels(theme, folder, name)
         }
-        let seat = alone(theme), room = EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right), place = SeatModel()
+        let seat = alone(theme), room = EdgeInsets(top: -seat.top, leading: -seat.left, bottom: -seat.bottom, trailing: -seat.right), place = SeatModel()
         place.apply(seat)
         let songs = [model(), model(playing: true), model(browsing: true), model(trouble: .offline)], pills = VStack(alignment: .leading, spacing: 6) {
             ForEach(songs.indices, id: \.self) { index in
@@ -882,7 +882,7 @@ enum PanelPictures {
             return (AnyView(view), DropPanel.size(view, width: FolderView.width(theme)))
         }
         let held = (0 ..< 7).map { DockEntry(id: "sample.\($0)", name: names[$0], kind: .app, date: day(Double($0))) }
-        let notices: [DockNotice] = [.volume(0.62, muted: false), .volume(0.62, muted: true), .volume(1, muted: false), .connected("Harbour Headphones"), .output("Speakers"), .capsLock(true), .capsLock(false), .input("Greek"), .battery(20), .trouble("One item couldn’t be moved")]
+        let notices: [DockNotice] = [.volume(0.62, muted: false), .volume(0.62, muted: true), .volume(1, muted: false), .connected("Harbour Headphones"), .output("Speakers"), .capsLock(true), .capsLock(false), .input("Greek"), .battery(20), .trouble("One item couldn’t be moved"), .sample]
         func pieces(_ theme: Theme, _ name: String) {
             func on(_ one: (AnyView, CGSize), _ what: String) {
                 draw(onWall(one.0.frame(width: one.1.width, height: one.1.height), theme), CGSize(width: one.1.width + 16, height: one.1.height + 16), folder, "dock-\(what)-\(name)")
@@ -891,7 +891,7 @@ enum PanelPictures {
             on(previews(theme, Array(windows.prefix(3))), "preview")
             on(Self.dockPair(opened(theme, files), opened(theme, held, group: true)), "folders")
             let all = VStack(spacing: 8) { ForEach(notices, id: \.self) { NoticeView(notice: $0, theme: theme).fixedSize() } }
-            on((AnyView(all), CGSize(width: 420, height: 452)), "notices")
+            on((AnyView(all), CGSize(width: 420, height: 498)), "notices")
         }
         for style in BarStyle.allCases {
             for palette in ["meniscus", "classic", "synthwave"] { pieces(Theme(.named(palette), style: style), "\(style)-\(palette)") }
@@ -955,7 +955,7 @@ enum PanelPictures {
         model.apply(PillState(theme: theme, showsBattery: true, showsControlCenter: true, showsClock: true, battery: battery, open: open, seat: seat, pours: pours, solid: solid))
         // As much larger as its window is than the piece.
         return PillView(model: model, clock: ClockModel(access: .allowed, sample: events))
-            .padding(EdgeInsets(top: -seat.top, leading: -seat.left, bottom: 0, trailing: -seat.right))
+            .padding(EdgeInsets(top: -seat.top, leading: -seat.left, bottom: -seat.bottom, trailing: -seat.right))
     }
 
     /// What the clock counts down to, so many minutes away. The one in ten has no link to join.
@@ -967,9 +967,8 @@ enum PanelPictures {
 
     /// With nothing beside it.
     private static func alone(_ theme: Theme) -> Seat {
-        guard theme.kit == .liquid else { return Seat() }
-        let sides = Sides(left: .flare, right: .flare)
-        return Seat(CGRect(x: 50, y: theme.inset, width: 100, height: 27), sides, drawn: sides, bar: CGRect(x: 0, y: 0, width: 200, height: 33))
+        let piece = CGRect(x: 50, y: theme.inset, width: 100, height: 27), bar = CGRect(x: 0, y: 0, width: 200, height: 33), sides = Sides(left: .flare, right: .flare)
+        return theme.kit == .liquid ? Seat(piece, sides, drawn: sides, bar: bar) : Seat(piece, bar: bar)
     }
 
     /// A whole bar with the built-in display's sizes and a made-up app, laid out as `Surface` does it: menus, three desktops and the

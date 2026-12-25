@@ -8,7 +8,7 @@ import SwiftUI
 final class Tile: NSPanel {
     /// The level of the covers, just above macOS's bar. What lies on them and the panels are one higher, and
     /// everything of ours on the desktop is below.
-    static let covers = 25
+    static let covers = WindowWatch.covers
     /// The dock's: the real Dock's level, over ordinary windows and under the bar's (research/023 B).
     static let dock = 20
 
@@ -120,12 +120,15 @@ final class Tile: NSPanel {
     }
     /// Whether it is on its bar, which may be hidden itself.
     private(set) var isPlaced = false
+    /// The other app's window it was put under last.
+    private var island: Int?
 
     func show() {
         isPlaced = true
         guard !isVisible, !held else { return }
         rejoinDesktops()
         orderFrontRegardless()
+        island = nil
     }
 
     /// Right under another window of ours, which is there already.
@@ -134,6 +137,21 @@ final class Tile: NSPanel {
         guard !isVisible, !held else { return }
         rejoinDesktops()
         order(.below, relativeTo: other.windowNumber)
+    }
+
+    /// Under another app's island at the same level, where there is one: before it ever lies over it, and again should it.
+    func show(under island: FloatingIsland?) {
+        guard let island else {
+            // It may have been put under something that is no island, such as an icon macOS was just moving.
+            if isVisible, self.island != nil { orderFrontRegardless() }
+            self.island = nil
+            return show()
+        }
+        isPlaced = true
+        guard !held else { return }
+        if !isVisible { rejoinDesktops() } else if !island.covered, self.island == island.window { return }
+        order(.below, relativeTo: island.window)
+        self.island = island.window
     }
 
     func hide() {

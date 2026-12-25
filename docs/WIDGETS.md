@@ -6,7 +6,7 @@ every tile, unless you say otherwise.
 
 **What it does.** Each new widget is one tile, as large as an app icon. The tiles share one capsule right of the dock, *the tray*.
 A click opens a widget's card above its tile, one card at a time. A tile opens up only while something is live (a call, a question
-from an agent), and only the most urgent one does. A widget can be on the menu bar instead, as a small piece with the same card
+from an agent), and only the most urgent one does: first what waits on you, then the rest. It opens where it stands. A widget can be on the menu bar instead, as a small piece with the same card
 under it.
 
 | Widget | What it shows | Where from | What it needs |
@@ -65,7 +65,11 @@ any more, when it quits, and on the old microphone when another takes over. A mu
 After a crash the mute stays, as a call may be going on: the widgets show it again, and without them it is lifted at the start.
 
 **Room.** Without room, the row gives way in this order: the song becomes its cover, the desktops become dots, the tray loses tiles
-from its right end, the last one never, and then the icons get smaller. A live tile is first in the tray.
+from its right end, the last one never, and then the icons get smaller. A live tile keeps its place (2026-12-25; it used to come first,
+so the others jumped aside).
+
+**What needs you.** Agents and Reminders say what waits on the person (`Widget.waits`), each thing under a name it keeps. Such a tile has
+a border, and a hidden dock comes up for it ([DOCK](DOCK.md), "Hiding"). News doesn't count: mail, rain, a hot Mac, a call.
 
 **Checked on this Mac, 2026-12-22** (macOS 27.3). 47 heat sensors answer in 52 ms, 14 of them in the chip, at 41 to 45°; they are
 undocumented, so without them the card shows Apple's four levels. The built-in microphone's mute can be set. macOS says which

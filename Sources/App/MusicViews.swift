@@ -257,7 +257,7 @@ struct MusicPillView: View {
                     .padding(.leading, 6)
                     .padding(.trailing, 2)
                     .frame(maxHeight: .infinity)
-                    .reaching(up: place.seat.top)
+                    .reaching(place.seat)
                 }
                 .buttonStyle(.plain)
                 .help(model.trouble.map { "\($0.title). \($0.advice)." } ?? model.playback.song.map { "\($0.title), \($0.artist)" } ?? "YouTube Music")
@@ -268,7 +268,7 @@ struct MusicPillView: View {
                         .font(.system(size: 11))
                         .frame(width: Self.button)
                         .frame(maxHeight: .infinity)
-                        .reaching(up: place.seat.top)
+                        .reaching(place.seat)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(model.playback.playing ? "Pause" : "Play")
@@ -282,7 +282,7 @@ struct MusicPillView: View {
                     PieceLight(theme: theme, sides: place.seat.sides, strength: model.browsing ? 0.35 : 0)
                     SongLevel(playback: model.playback, seen: place.seen, theme: theme, sides: place.seat.sides)
                 }
-                .padding(.top, place.seat.top)
+                .inPiece(place.seat)
             }
             .contextMenu { MusicMenu(model: model) }
         }

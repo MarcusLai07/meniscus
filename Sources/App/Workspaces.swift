@@ -96,8 +96,8 @@ private struct DesktopPieces: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
         }
-        // A button in front of them goes up to the bar's top by itself.
-        .padding(.top, model.seat.top)
+        // A button in front of them is as high as the bar by itself.
+        .inPiece(model.seat)
     }
 }
 
@@ -159,7 +159,7 @@ struct WorkspacesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .reaching(up: model.seat.top)
+        .reaching(model.seat)
     }
 
     private static func spoken(_ tile: DesktopTile, among tiles: [DesktopTile]) -> String {

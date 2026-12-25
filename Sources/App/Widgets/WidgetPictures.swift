@@ -81,7 +81,7 @@ extension PanelPictures {
                     HStack(spacing: 12) {
                         HStack(spacing: 8) {
                             TrayTileView(widget: widget, live: nil, look: look)
-                            if let live { TrayTileView(widget: widget, live: live, look: look) }
+                            if let live { TrayTileView(widget: widget, live: live, waits: !widget.waits.isEmpty, look: look) }
                         }
                         .foregroundStyle(Color(theme.text)).padding(10).background(Island(theme: theme, radius: theme.dock(icon: 48, height: 68).radius, glass: theme.cut != nil))
                         GlanceWords(glance: widget.glance, theme: theme)

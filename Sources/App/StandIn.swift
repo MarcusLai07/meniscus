@@ -11,14 +11,15 @@ final class StandIn {
     private let back = Tile(level: 24, clickThrough: true, onOneDesktop: true), front = Tile(level: Tile.covers, clickThrough: true, onOneDesktop: true)
     private var twins: [(of: Tile, view: NSView)] = []
 
-    /// On the desktop that shows now on the display `bar` is on.
-    init(_ bar: CGRect) {
+    /// On the desktop that shows now on the display `bar` is on, and like the covers under another app's `island`.
+    init(_ bar: CGRect, under island: FloatingIsland?) {
         for window in [back, front] {
             window.contentView = Ground()
             window.alphaValue = 0
             window.move(to: bar, animated: false)
-            window.show()
         }
+        back.show()
+        front.show(under: island)
     }
 
     /// Whether its desktop is the one that shows, as macOS says it: some 50 ms after a slide has landed.
@@ -83,7 +84,7 @@ final class StandIns {
     private var all: [StandIn] = []
 
     /// The desktop that shows is at rest. `stays`: whether its bar is always there.
-    func landed(_ tiles: [Tile], on bar: CGRect, dy: CGFloat, stays: Bool) {
+    func landed(_ tiles: [Tile], on bar: CGRect, dy: CGFloat, under island: FloatingIsland?, stays: Bool) {
         // On screen and in its place: at once, or the bar would be drawn twice, its covers one over the other.
         let places = WindowWatch.places(of: all.map(\.number)), here = all.map { places[$0.number].map { abs($0.minX - bar.minX) < 1 } ?? false }
         guard let landing = Landing(here: here, said: all.map(\.isSaidHere), stays: stays) else { return }
@@ -94,7 +95,7 @@ final class StandIns {
         if wasOver { CATransaction.flush() }
         all = zip(all, landing.shows).filter { $1 != nil }.map(\.0)
         if landing.needsOne {
-            let new = StandIn(bar)
+            let new = StandIn(bar, under: island)
             // Where macOS puts it elsewhere, there would be another one at every landing.
             if new.isSaidHere { all.append(new) } else { new.close() }
         }

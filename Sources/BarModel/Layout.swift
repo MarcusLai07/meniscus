@@ -8,7 +8,30 @@
 
 import CoreGraphics
 
+/// A window that another app floats over a bar at the very level of our covers, such as an island around the notch.
+public struct FloatingIsland: Equatable {
+    /// Its number for the window server.
+    public var window: Int
+    public var frame: CGRect
+    /// One of our covers lies over it.
+    public var covered: Bool
+
+    public init(window: Int, frame: CGRect, covered: Bool = false) { (self.window, self.frame, self.covered) = (window, frame, covered) }
+}
+
 public enum Layout {
+    /// The one the covers of this bar go right under: the lowest, so that they hide none. `islands` are from front to back. Where
+    /// macOS draws each icon in such a window too, those aren't islands: they are what a cover is for.
+    public static func island(_ islands: [FloatingIsland], on snapshot: BarSnapshot) -> FloatingIsland? {
+        let here = islands.filter { island in
+            island.frame.intersects(snapshot.display.barRect)
+                && !snapshot.items.contains { abs($0.frame.minX - island.frame.minX) < 3 && abs($0.frame.maxX - island.frame.maxX) < 3 }
+        }
+        guard var lowest = here.last else { return nil }
+        lowest.covered = here.contains(where: \.covered)
+        return lowest
+    }
+
     /// - Parameter menus: the front app's titles as read, the Apple menu first.
     /// - Parameter names: the names of those titles.
     /// - Parameter remembered: menus last read on each display, by display id.

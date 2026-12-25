@@ -16,6 +16,9 @@ public struct WindowState: Equatable {
     /// Windows other apps float over a bar, such as a now-playing island (seen live
     /// 2026-12-15 at layer 26). Widgets stay clear of them, and our covers sit below them.
     public var others: [CGRect] = []
+    /// Those of them at our covers' own level, from front to back. There whoever came last lies on top, so the covers have to be
+    /// told to go under them (seen live 2026-12-25: both ends of an island around the notch were gone).
+    public var islands: [FloatingIsland] = []
     /// The bars with an ordinary window behind them. macOS then gives its bar a solid
     /// background, which hides what we draw behind the real items (research 017).
     public var backed: [CGRect] = []
@@ -28,6 +31,9 @@ public struct WindowState: Equatable {
 }
 
 public final class WindowWatch {
+    /// The level of our covers, just above macOS's bar.
+    public static let covers = 25
+
     /// Called on the main thread when the state changes.
     public var onChange: ((WindowState) -> Void)?
     public private(set) var state = WindowState()
@@ -158,7 +164,7 @@ public final class WindowWatch {
         let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]]) ?? []
         var state = WindowState()
-        var floating: [CGRect] = [], ordinary: [CGRect] = [], windows = Hasher()
+        var floating: [CGRect] = [], ordinary: [CGRect] = [], level: [FloatingIsland] = [], ours: [CGRect] = [], windows = Hasher()
         let own = ProcessInfo.processInfo.processIdentifier
         for window in list {
             let owner = window[kCGWindowOwnerName as String] as? String ?? ""
@@ -177,18 +183,24 @@ public final class WindowWatch {
                 for part in [bounds.minX, bounds.minY, bounds.width, bounds.height] { windows.combine(part) }
             } else if layer == 101, let pid = window[kCGWindowOwnerPID as String] as? pid_t {
                 state.menuOwners.insert(pid)
+            } else if layer == covers, window[kCGWindowOwnerPID as String] as? pid_t == own {
+                // The bars of other desktops are there too, and show nothing.
+                if window[kCGWindowAlpha as String] as? Double ?? 1 > 0 { ours.append(bounds) }
             } else if layer > 24, layer < 101, owner != "Window Server",
                       // While desktops slide, the Dock draws copies of every window that is on all of them, ours
                       // too, so the widgets made way for themselves (seen live 2026-12-16).
                       owner != "Dock",
                       window[kCGWindowOwnerPID as String] as? pid_t != own {
                 floating.append(bounds.integral)
+                if layer == covers, let number = window[kCGWindowNumber as String] as? Int {
+                    level.append(FloatingIsland(window: number, frame: bounds.integral, covered: ours.contains { $0.intersects(bounds) }))
+                }
             }
         }
         // Over the bar itself, and not something as wide as a screen.
-        state.others = floating.filter { window in
-            state.bars.contains { $0.intersection(window).height > $0.height / 2 && window.width < $0.width / 2 }
-        }.sorted { $0.minX < $1.minX }
+        func floats(_ window: CGRect) -> Bool { state.bars.contains { $0.intersection(window).height > $0.height / 2 && window.width < $0.width / 2 } }
+        state.others = floating.filter(floats).sorted { $0.minX < $1.minX }
+        state.islands = level.filter { floats($0.frame) }
         state.bars.sort { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
         state.backed = state.bars.filter { bar in ordinary.contains { $0.intersection(bar).height >= 4 } }
         return (state, windows.finalize())

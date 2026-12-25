@@ -153,8 +153,10 @@ final class RemindersWidget: Widget {
         if badge != self.badge { self.badge = badge }
         let glance = WidgetGlance(symbol: "checklist", text: badge)
         if glance != self.glance { self.glance = glance }
-        let due = ReminderRules.justDue(open, at: now)
+        let justDue = ReminderRules.justDue(open, at: now), due = justDue.first
         if due != self.due { self.due = due }
+        let waits = Set(justDue.map(Self.key))
+        if waits != self.waits { self.waits = waits }
         let width = due.map { TileLine<EmptyView>.width($0.title, "now", mark: 18, Theme(.named("meniscus"), style: .liquid)) }
         if width != live { live = width }
         guard isOn, fixedNow == nil else { return }

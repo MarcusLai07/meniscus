@@ -2,6 +2,10 @@
 
 Claude Code's questions, answered on the card (**Allow once** or **Deny**, never "always"), its sessions and usage; today's Xcode builds; long commands; pull requests that wait on you.
 
+**What needs you.** The tile opens for a question ("Claude asks"), and for a session that waits in Claude Code itself for a choice, a plan's
+approval or a question left to it ("Claude waits", with the project's name). A hidden dock comes up for each once. After an hour a waiting
+session no longer counts. With sessions off in Settings, only the questions do.
+
 **From where.** Claude Code's hooks and status line, a zsh file and each script's message come over a socket in `~/Library/Application Support/Meniscus/agents/` (this user only, only while the widget is on). Builds come from DerivedData, read only. GitHub comes through `gh`, off until switched on.
 
 **Needs.** Your click on **Write these lines** before `~/.claude/settings.json` changes; one `source` line you paste into `.zshrc` yourself; a recent `gh`, signed in.

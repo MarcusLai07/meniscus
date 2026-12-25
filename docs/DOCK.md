@@ -177,6 +177,16 @@ Codes are the rows of the pick-list. G and C say whose version you ticked. "My c
   "always shown", the dock is gone until the hotkey is pressed again: the edge doesn't call it up, and windows get their
   room back. In "hidden until the edge", the hotkey shows it until the next click elsewhere. After a relaunch it is back as
   the setting says. (My call.)
+- **Something that needs you brings it up** (yours, 2026-12-25), also over a full-screen app or when the hotkey put it away: a question
+  from Claude Code, a session of it that waits for you, or a reminder that comes due. Its widget has to be at the dock and allowed to
+  open up. Its tile opens with a border round it; the card stays closed. The rest is my call:
+  - It comes up once for each thing, on the display the pointer is on.
+  - It goes 8 seconds after you are back at the Mac, or once what it came up for is dealt with. While nobody touches the Mac, or with
+    the pointer on it, it stays. A click elsewhere puts it away, but not in its first 3 seconds, as that click was meant for
+    something else. The hotkey puts it away at once.
+  - A dock that is there anyway doesn't call: the border says it. An icon that Meniscus moves on the bar meanwhile counts as a touch.
+  - A question left to Claude Code doesn't call again, and a session that has waited for an hour no longer counts.
+  - "Come up when something needs you" turns it off. `DockCalls` (BarModel) has the rule.
 - How long it waits and how tall the edge strip is are tuned once, with no settings. A "fade when a window
   overlaps" falls away, because windows are either kept clear or the dock is hidden.
 
@@ -257,10 +267,14 @@ moves into it, and on the Trash goes to the Trash. Between the folders, right of
 line where it would go. A file moved into a folder never replaces one there: it gets a number, as Finder's copies do. From
 another disk it is copied, and shows under its name only once it is whole. What couldn't be moved is said in a notice.
 
-**Notices (D1, G)**: a small piece above the dock's middle, for about two seconds: the volume changing, a sound device
-connecting, the sound output changing, Caps Lock, the input source, and the battery at 20%. While the dock is hidden they
-show at the bottom edge. They show on the display the pointer is on, the next one takes the place of the last, and a device that
-connects and takes the sound is said once. macOS's own volume picture shows as before. (Where they show is my call.)
+**Notices (D1, G)**: a small piece for about two seconds: the volume changing, a sound device connecting, the sound output
+changing, Caps Lock, the input source, and the battery at 20%. They show on the display the pointer is on, the next one takes the
+place of the last, and a device that connects and takes the sound is said once. macOS's own volume picture shows as before.
+
+- **Whether, which and where** are in Settings › Dock (yours, 2026-12-25). Each kind has a switch, and with none on nothing is listened
+  to. A file that couldn't be moved is always said, as nothing else would tell you.
+- There are nine places: the corners, the middle of each side, and the middle of the screen. They start at the bottom, above the dock,
+  or at the bottom edge while it is hidden. At the top they are under the menu bar. A press on a place shows one there.
 
 **Permissions.** You said all those named in the pick-list are fine. Building it adds these, each asked by macOS the first
 time and yours to answer:
@@ -279,7 +293,8 @@ time and yours to answer:
 - **Minimising is left out** (your decision, 2026-12-17). The dock shows no minimised windows and doesn't bring them
   back. A window you minimise yourself goes to the hidden macOS Dock, and comes back from the app's Window menu.
 
-**Settings › Dock**: the switch, the size, which way it hides, the hotkey, and "Copy the macOS Dock's apps again".
+**Settings › Dock**: the switch, the size, which way it hides, the hotkey, whether it comes up when something needs you, the notices,
+and "Copy the macOS Dock's apps again".
 
 </details>
 
@@ -294,6 +309,8 @@ All new, in the app's preferences beside the bar's, and all names and shapes are
 | `dockSize` | a number from small to large | The size setting |
 | `dockHides` | yes or no | Hidden until the edge, or always shown |
 | `dockHotkey` | a key and its modifiers | Hide and show |
+| `dockComesUp` | yes or no, yes at first | Up when something needs you |
+| `dockNotices`, `dockNoticesOff`, `dockNoticePlace` | yes or no, the kinds that are off, one of nine places | The notices |
 | `dockItems` | the list below | What is pinned, in order |
 | `dockSystem` | the macOS Dock's own hide settings as they were, and when they were saved | Putting the real Dock back exactly |
 
@@ -363,7 +380,9 @@ edge, Under dock*. Music and Workspaces each choose a side, left or right; Works
   become dots; only then do the icons get smaller. Past the smallest icons, the tiles scroll as before.
 
 **How.** `Dock.row` (`BarModel/DockShelf.swift`) lays the row out from the dock's icon size `s`: a desktop is `s × 7/6` wide,
-or `s / 2` as a dot; the song `s × 35/6`, or square as its cover; `s / 4` between pieces. The row is centred on the display.
+or `s / 2` as a dot; the song `s × 35/6`, or square as its cover; `s / 4` between pieces. The row is centred on the display
+as it is with nothing opened up, so a widget that opens up moves only what is beyond it. A running app gets its tile once it has run for
+2 seconds or been in front: many only look in for a moment, and each had moved the whole row out and back (2026-12-25).
 The tube is 28 pt high, 8 pt off the edge and 10 pt under the row, so windows stop 122 pt above the edge with it and 86 without.
 The pointer anywhere along the row keeps a hiding dock up. `DockShelf` (App) draws each piece in a window of its own at the
 dock's level, which slides down with it. Clicking the song opens its player above its capsule; pointing at an event in the tube

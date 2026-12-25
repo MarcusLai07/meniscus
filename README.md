@@ -188,7 +188,7 @@ Turn it on and the macOS Dock steps aside. Turn it off and yours comes back exac
 - **See before you switch.** Rest on an app to see its windows, and pick one.
 - **Folders that open in place.** Search and sort them without leaving the dock. Groups of apps, too.
 - **Always there, or only when you reach for it.** While it stays, windows are kept clear of it.
-- **Small notices.** Volume, headphones, Caps Lock and a low battery show just above it.
+- **Small notices.** Volume, headphones, Caps Lock and a low battery show just above it, or where you choose. Each can be off.
 
 ## Your day, down the edge
 

@@ -59,6 +59,9 @@ class Widget: ObservableObject {
     @Published var live: CGFloat?
     /// How wide its quiet tile is where there is room, with tiles of 48 points; nil for a square.
     @Published var wide: CGFloat?
+    /// What waits on the person, each under a name that stays the same while it does. A hidden dock comes up for a new one (docs/DOCK.md,
+    /// "Hiding"), so this is for what somebody has to do something about, and not for news.
+    @Published var waits: Set<String> = []
     /// On the tile's corner: a count, for something that waits.
     @Published var badge: String?
     @Published var glance: WidgetGlance
@@ -126,7 +129,7 @@ class Widget: ObservableObject {
         isOn = on
         if on { start() } else {
             stop()
-            (live, badge) = (nil, nil)
+            (live, badge, waits) = (nil, nil, [])
         }
     }
 
