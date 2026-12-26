@@ -147,6 +147,30 @@ public struct AgentUsage: Equatable, Sendable {
     public var fiveHours: Window?
     public var week: Window?
     public init(fiveHours: Window? = nil, week: Window? = nil) { (self.fiveHours, self.week) = (fiveHours, week) }
+
+    /// What a mod of Claude Code's keeps in `AgentPaths.usage`. Nil: nothing in it that still holds.
+    public static func file(_ data: Data, now: Date) -> AgentUsage? {
+        guard let all = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let limits = all["limits"] as? [[String: Any]] else { return nil }
+        func window(_ kind: String) -> Window? {
+            guard let one = limits.first(where: { $0["kind"] as? String == kind }) else { return nil }
+            let resets = one["resetsAt"] as? String
+            let date = resets.flatMap { text in [true, false].lazy.compactMap { try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: $0)) }.first }
+            // A time that can't be read would keep the reading for ever.
+            if resets != nil, date == nil { return nil }
+            return Window(percent: one["percentUsed"], resets: date, now: now)
+        }
+        let usage = AgentUsage(fiveHours: window("five_hour"), week: window("seven_day"))
+        return usage == AgentUsage() ? nil : usage
+    }
+}
+
+extension AgentUsage.Window {
+    /// From elsewhere: nil for what is no percentage, or has reset since.
+    init?(percent: Any?, resets: Date?, now: Date) {
+        guard let used = AgentMessage.number(percent), used >= 0 else { return nil }
+        if let resets, resets <= now || resets > now.addingTimeInterval(40 * 86400) { return nil }
+        self.init(used: min(used, 999), resets: resets)
+    }
 }
 
 public struct LongCommand: Equatable, Sendable {
@@ -202,7 +226,7 @@ public enum AgentMessage: Equatable, Sendable {
         }
     }
 
-    private static func number(_ value: Any?) -> Double? {
+    static func number(_ value: Any?) -> Double? {
         guard let value = value as? NSNumber, value.doubleValue.isFinite else { return nil }
         return value.doubleValue
     }
@@ -210,10 +234,8 @@ public enum AgentMessage: Equatable, Sendable {
     private static func usage(_ all: [String: Any], now: Date) -> AgentMessage {
         guard let limits = all["rate_limits"] as? [String: Any] else { return .ignored }
         func window(_ key: String) -> AgentUsage.Window? {
-            guard let one = limits[key] as? [String: Any], let used = number(one["used_percentage"]), used >= 0 else { return nil }
-            let resets = number(one["resets_at"]).map { Date(timeIntervalSince1970: $0) }
-            if let resets, resets <= now || resets > now.addingTimeInterval(40 * 86400) { return nil }
-            return AgentUsage.Window(used: min(used, 999), resets: resets)
+            guard let one = limits[key] as? [String: Any] else { return nil }
+            return AgentUsage.Window(percent: one["used_percentage"], resets: number(one["resets_at"]).map { Date(timeIntervalSince1970: $0) }, now: now)
         }
         let usage = AgentUsage(fiveHours: window("five_hour"), week: window("seven_day"))
         return usage == AgentUsage() ? .ignored : .usage(usage)

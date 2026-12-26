@@ -18,6 +18,9 @@ public struct AgentPaths: Equatable, Sendable {
     public var zsh: String { folder + "/long-commands.zsh" }
     public var claude: String { home + "/.claude" }
     public var settings: String { claude + "/settings.json" }
+    /// Not ours: a mod of Claude Code's may keep how much is used there. Sessions outside a terminal, as in Claude's own app,
+    /// run no status line.
+    public var usage: String { claude + "/state/rate-limits.json" }
     public var derivedData: String { home + "/Library/Developer/Xcode/DerivedData" }
 
     /// For the person's `.zshrc`. It does nothing once the file is gone.

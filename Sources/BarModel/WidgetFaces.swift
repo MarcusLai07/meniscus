@@ -33,7 +33,7 @@ extension WidgetKind {
     public var faceNote: String? {
         switch self {
         case .weather: "The chance of rain is the highest of the next 12 hours."
-        case .agents: "Usage shows once Claude Code is connected."
+        case .agents: "Usage shows once Claude Code, connected below, has told of it. Until then the tile is an icon."
         case .calls: "On the menu bar it is an icon, with the minutes while you are in a call."
         case .photos: "On the menu bar it is always an icon."
         case .tools: "With one tool chosen, a click opens that one."
