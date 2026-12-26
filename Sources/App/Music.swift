@@ -50,6 +50,11 @@ final class MusicWindow: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    /// `browse` and `showCard` put it on every desktop again.
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        leaveDesktops()
+    }
 
     /// Our controls fill the card, and are a strip above the site while browsing.
     func split(browsing: Bool) {
@@ -466,7 +471,6 @@ final class Music {
         window.level = look == .card ? .normal : NSWindow.Level(rawValue: 26)
         if look.hangs {
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-            window.rejoinDesktops()
             let frame = panelFrame()
             fit(frame.height)
             window.setFrame(Geometry.appKit(frame), display: true)
@@ -508,7 +512,11 @@ final class Music {
                 if self.page.isLoaded { self.park() }
                 self.lower()
                 // Ordering out is what gives the keyboard back to the app in front.
-                if wasKey { self.window.orderOut(nil); self.window.orderFrontRegardless() }
+                if wasKey {
+                    self.window.orderOut(nil)
+                    self.window.joinDesktops()
+                    self.window.orderFrontRegardless()
+                }
             }
         } else {
             anchor = nil
@@ -540,7 +548,6 @@ final class Music {
     private func showCard() {
         window.alphaValue = 1
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-        window.rejoinDesktops()
         window.split(browsing: false)
         settle(animated: false)
         lower()

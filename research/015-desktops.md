@@ -56,5 +56,12 @@ So the main display's desktops are the ones under "Main". Without the file's hel
 is behind now; else the one most apps' windows on screen belong to; else the only one never seen and not known to have windows.
 Two empty desktops that were never seen can't be told apart: the last one known stays lit until one is.
 
-**Not tried:** Stage Manager off or with its strip hidden, switching on a second display that has several desktops, and one set
-of desktops for all displays.
+**With the strip put away** (2026-12-27, macOS 27.3, the second display left of the main one). Two apps each filled desktop 3, and its
+tile had only one of them. Where a window fills the display, Stage Manager moves the strip past the edge: the other app's window was
+listed at 205 × 161 points, 102 points left of the main display. That is on the second display, so by its middle it was that one's. The
+file had it on desktop 3 all along. Of ten apps' windows on both displays it was the only one told wrongly.
+
+So a window that small and that near past an edge is where the file says; if the file doesn't have it yet, where it stood before. An
+ordinary small window can be there too: dragged there from the other display, it stays on its old tile until the file is written.
+
+**Not tried:** Stage Manager off, switching on a second display that has several desktops, and one set of desktops for all displays.

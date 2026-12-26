@@ -33,14 +33,27 @@ public struct DesktopWindow: Hashable, Sendable {
     /// The display its middle is on, by the file's name for it; empty when the file has none.
     public var display: String
     public var frame: CGRect
+    /// The displays it lies just past an edge of, as small as Stage Manager makes one it puts away.
+    public var past: Set<String>
 
-    public init(id: Int, app: Int32, ordinary: Bool = true, behind: Bool = false, display: String = "Main", frame: CGRect = .zero) {
+    public init(id: Int, app: Int32, ordinary: Bool = true, behind: Bool = false, display: String = "Main", frame: CGRect = .zero, past: Set<String> = []) {
         self.id = id
         self.app = app
         self.ordinary = ordinary
         self.behind = behind
         self.display = display
         self.frame = frame
+        self.past = past
+    }
+
+    /// Where a window fills the display, Stage Manager's strip gives way past the edge, onto the next display if there is one: 205 × 161
+    /// points, 102 from the edge (seen live 2026-12-27). An ordinary window can be there too.
+    public static func past(_ frame: CGRect, _ displays: [(name: String, frame: CGRect)]) -> Set<String> {
+        guard frame.width <= 320, frame.height <= 320 else { return [] }
+        return Set(displays.filter { display in
+            let gap = max(display.frame.minX - frame.maxX, frame.minX - display.frame.maxX)
+            return 0 ... 200 ~= gap && display.frame.minY ... display.frame.maxY ~= frame.midY
+        }.map(\.name))
     }
 }
 
@@ -113,6 +126,8 @@ public struct DesktopsState: Equatable, Sendable {
     /// Those of them that have none left. macOS can leave them in its file for an hour when the app ended in full screen (seen
     /// live 2026-12-17).
     private var gone: Set<Int> = []
+    /// The display each window stood on before it was put away past an edge.
+    private var homes: [Int: String] = [:]
     private var last: [DesktopWindow] = []
     private var lastMoved = -Double.infinity
 
@@ -142,6 +157,15 @@ public struct DesktopsState: Equatable, Sendable {
         apps = settled ? listed : apps.merging(listed) { _, new in new }
         var uses: [Int: Int] = [:]
         for windows in next.windows.values { for window in windows { uses[window, default: 0] += 1 } }
+        if settled {
+            for window in visible where window.past.isEmpty { homes[window.id] = window.display }
+            homes = homes.filter { listed[$0.key] != nil }
+        }
+        // By its middle, one put away past an edge is on the next display. The file knows better, or where it stood before.
+        let places = Dictionary(visible.map { window in
+            let written = next.desktops.first { uses[window.id] == 1 && next.windows[$0.id]?.contains(window.id) == true }?.display
+            return (window.id, [written, homes[window.id]].compactMap { $0 }.first(where: window.past.contains) ?? window.display)
+        }, uniquingKeysWith: { first, _ in first })
 
         // Desktops that don't show: what the file says. It leaves out minimised and hidden windows.
         for desktop in next.desktops where fresh || known[desktop.id] == nil { known[desktop.id] = next.windows[desktop.id] ?? [] }
@@ -164,7 +188,7 @@ public struct DesktopsState: Equatable, Sendable {
             let old = desktops.first { showing.contains($0.id) }
             // Two while one slides in: wait for the end. None: the only one without such windows, or
             // else it can't be told this way, so go by the file.
-            let here = visible.filter { $0.display == display }.map(\.id)
+            let here = visible.filter { places[$0.id] == display }.map(\.id)
             let back = Set(backs.filter { $0.display == display && onScreen.contains($0.id) }.map(\.id))
             let sure = there.count == 1 ? there[0] : !there.isEmpty ? nil : blank.count == 1 ? blank[0]
                 : told(of: blank, here: here.filter { uses[$0, default: 0] < 2 }, back: back)
