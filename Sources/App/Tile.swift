@@ -19,6 +19,8 @@ final class Tile: NSPanel {
     private var flights = 0
     /// How the piece in it lies there.
     private var seat = Seat()
+    /// It stays on the desktop it first shows on, where the others are on every one.
+    private let onOneDesktop: Bool
 
     /// Makes what is in it once more, for a stand-in, which gives it its size.
     private(set) var twin: (() -> NSView)?
@@ -35,6 +37,7 @@ final class Tile: NSPanel {
     /// `clickThrough`: nil for a window that takes the clicks only where something is drawn. macOS sees to that as long as it is
     /// never told otherwise. `onOneDesktop`: it stays on the desktop it first shows on.
     init(level: Int, clickThrough: Bool?, onOneDesktop: Bool = false) {
+        self.onOneDesktop = onOneDesktop
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         self.level = NSWindow.Level(rawValue: level)
         isOpaque = false
@@ -126,7 +129,7 @@ final class Tile: NSPanel {
     func show() {
         isPlaced = true
         guard !isVisible, !held else { return }
-        rejoinDesktops()
+        if !onOneDesktop { joinDesktops() }
         orderFrontRegardless()
         island = nil
     }
@@ -135,7 +138,7 @@ final class Tile: NSPanel {
     func show(under other: NSWindow) {
         isPlaced = true
         guard !isVisible, !held else { return }
-        rejoinDesktops()
+        if !onOneDesktop { joinDesktops() }
         order(.below, relativeTo: other.windowNumber)
     }
 
@@ -149,7 +152,7 @@ final class Tile: NSPanel {
         }
         isPlaced = true
         guard !held else { return }
-        if !isVisible { rejoinDesktops() } else if !island.covered, self.island == island.window { return }
+        if !isVisible { if !onOneDesktop { joinDesktops() } } else if !island.covered, self.island == island.window { return }
         order(.below, relativeTo: island.window)
         self.island = island.window
     }
@@ -158,16 +161,21 @@ final class Tile: NSPanel {
         isPlaced = false
         if isVisible { orderOut(nil) }
     }
+
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        if !onOneDesktop { leaveDesktops() }
+    }
 }
 
+/// A window of ours is on every desktop only while it shows. macOS can leave a hidden one on a single desktop, and both it and AppKit
+/// may go on saying that it is on all of them. Then only a real change brings it back, and off and on again at once is none: it has
+/// to be off for a while, as it is while it is hidden (research/026).
 extension NSWindow {
-    /// For one that is about to show again. macOS can tie a hidden one to a single desktop, most likely while a display is away:
-    /// AppKit still has it on all of them, so the same setting once more does nothing (research/026).
-    func rejoinDesktops() {
-        guard collectionBehavior.contains(.canJoinAllSpaces) else { return }
-        collectionBehavior.remove(.canJoinAllSpaces)
-        collectionBehavior.insert(.canJoinAllSpaces)
-    }
+    /// Right before it shows.
+    func joinDesktops() { collectionBehavior.insert(.canJoinAllSpaces) }
+    /// Once it is hidden.
+    func leaveDesktops() { collectionBehavior.remove(.canJoinAllSpaces) }
 }
 
 /// A hosting view that takes the first click, since our windows never become key.
