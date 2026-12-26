@@ -16,7 +16,7 @@ Menubar's settings and saved layouts.
 
 ## 2. Decided
 
-- A new repo with its own engine. No PlatformRuntimeKit (see README clean-room rule).
+- A new repo with its own engine. No PlatformRuntimeKit (see the clean-room rule in docs/DEVELOPING.md).
 - Per-item hiding is wanted. Note that macOS hides by owning app, so "per item"
   means the best the engine can do; the engine research (§5) says how close it gets.
 - **Called Meniscus** since 2026-12-17, and public since 0.9.2: anyone may read the code, send

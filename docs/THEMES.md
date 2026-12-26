@@ -2,7 +2,7 @@
 
 Status: approved 2026-12-17, with both picks and the calls below. The first of the two releases is 0.3.0: the bar, its panels, the
 Timeline, the player, and the switch to Liquid. The second is written and is to be 0.4.0: Settings, the sound panel, signing in,
-and Tide. `MENISCUS_LOOK` tries it without saving anything ([README](../README.md#try-it)).
+and Tide. `MENISCUS_LOOK` tries it without saving anything ([DEVELOPING](DEVELOPING.md#try-it)).
 
 **What and why.** The whole app gets a cooler look. **Liquid** becomes the main design. **Instrument** and **Blocks** become
 themes beside it, and the five styles of today stay. The draft has them all:

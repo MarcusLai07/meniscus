@@ -37,7 +37,7 @@ Only one app can have the menu bar. Quit Meniscus and any other menu bar manager
 
 ## The clean-room rule
 
-Read [the rule in the README](README.md#clean-room-rule-read-before-touching-the-engine) before you touch the engine. If you have
+Read [the clean-room rule](docs/DEVELOPING.md#clean-room-rule-read-before-touching-the-engine) before you touch the engine. If you have
 read PlatformRuntimeKit's code or taken it apart, please don't work on the engine.
 
 ## The licence

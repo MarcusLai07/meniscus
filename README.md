@@ -1,4 +1,5 @@
 <div align="center">
+<img src="docs/images/icon.png" width="112" alt="Meniscus’s icon: a dark pill half full of coloured liquid, its surface curving up at both ends">
 
 # Meniscus
 
@@ -7,18 +8,42 @@
 Meniscus redraws the top and the foot of your Mac as one design:<br>
 a tidy menu bar, a dock that knows more, and ten small widgets that stay quiet until you need them.
 
-**macOS 15 or later** · [Latest release](https://github.com/MarcusLai07/meniscus/releases/latest) · [Install](#install) · [Styles](#eight-styles) · [Widgets](#ten-widgets-off-until-you-want-them) · [Contribute](#contribute)
+<a href="https://github.com/MarcusLai07/meniscus/releases/latest"><img src="docs/images/download.svg" height="52" alt="Download for Mac"></a>
 
+<sub>macOS 15 or later · free, GPL-3.0</sub>
+
+[What you’re looking at](#what-youre-looking-at) · [Styles](#eight-styles) · [Widgets](#ten-widgets-off-until-you-want-them) · [Dock](#a-dock-that-does-more) · [Privacy](#quiet-by-design) · [Install](#install) · [Contribute](#contribute)
+
+<p>
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/style-liquid.jpg">
-  <img src="docs/images/style.gif" alt="The same desktop in eight styles, one after the other" width="100%">
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/images/style-liquid.jpg">
+<img src="docs/images/film.webp" width="100%" alt="An ordinary Mac with a crowded menu bar and a plain dock. Liquid runs along the menu bar and leaves Meniscus’s tidy one behind. A click on the clock pours out a panel with the month and what comes next. The dock turns into Meniscus’s, with widgets beside the apps, and one opens a weather card. Today comes in as a ruler down the left edge. Then the whole desktop changes through eight styles">
 </picture>
-
-<sub>The same desktop in all eight styles. Everything on it is made up; every part is drawn by the app.</sub>
+<br><sub>From an ordinary Mac to Meniscus, one part at a time. Everything on it is made up; every part of Meniscus is drawn by the app.</sub>
+</p>
 
 </div>
 
 A *meniscus* is the curved edge of a liquid in a glass. It is also what happens here when you click the clock.
+
+## What you’re looking at
+
+<p>
+<picture>
+<source media="(max-width: 600px)" srcset="docs/images/numbered-phone.webp">
+<img src="docs/images/numbered.webp" width="100%" alt="A desktop in the Liquid style with a number on each part: 1 the app’s menus at the top left, 2 the desktops beside them, 3 your icons and the pill at the top right, 4 the clock’s panel hanging from it, 5 the Timeline down the left edge, 6 the dock at the foot and 7 the widgets beside it">
+</picture>
+</p>
+
+1. **The app’s menus.** The app’s name and File stay out, and **⋯** has the rest.
+2. **Your desktops.** Each is a tile with the icons of its apps. Click one to go there.
+3. **Your icons and the pill.** The icons you use, then the pill: battery, Control Center, clock and notifications. The rest of your icons wait behind the small arrow.
+4. **The clock’s panel.** The month and what comes next, with **Join** for a call. It pours out when you click the clock.
+5. **[The Timeline](#your-day-down-the-edge).** Today as a ruler, from morning to evening. The bars are your events, and the surface of the liquid is now.
+6. **[The dock](#a-dock-that-does-more).** Your apps, with a mark under the ones that are running. It is off until you turn it on.
+7. **[Widgets](#ten-widgets-off-until-you-want-them).** Here mail, the call you’re in, how busy the Mac is, the weather and reminders. Each opens a card.
+
+The small piece with the pause button is [the music player](#music-and-light-that-moves-to-it). The orange drop beside the desktops means the microphone is in use.
 
 <table>
 <tr>
@@ -35,7 +60,7 @@ Behind the clock: the month, what comes next, and a **Join** button when a call 
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/style-liquid.jpg">
-  <img src="docs/images/pour.gif" alt="The clock’s panel pours out of the menu bar and runs back in" width="100%">
+  <img src="docs/images/pour.webp" alt="The clock’s panel pours out of the menu bar and runs back in" width="100%">
 </picture>
 
 </td>
@@ -54,9 +79,18 @@ Behind the clock: the month, what comes next, and a **Join** button when a call 
 
 ## Eight styles
 
-A style isn’t a tint. Each one has its own letters, shapes, panels and way to show how full something is, from the bar to Settings. **Click one to see it.**
+A style isn’t a tint. Each one has its own letters, shapes, panels and way to show how full something is, from the bar to Settings.
 
-<details open>
+<p>
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/images/style-liquid.jpg">
+<img src="docs/images/style.webp" width="100%" alt="The same desktop in eight styles, one after the other">
+</picture>
+</p>
+
+**Click one to see it.**
+
+<details>
 <summary><b>Liquid</b>: The bar holds coloured liquid, and panels pour out of it.</summary>
 <br>
 
@@ -142,7 +176,7 @@ Every style works in every colour set. Pick two colours and Meniscus makes a set
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/style-liquid.jpg">
-  <img src="docs/images/colours.gif" alt="Liquid in fifteen colour sets, one after the other" width="100%">
+  <img src="docs/images/colours.webp" alt="Liquid in fifteen colour sets, one after the other" width="100%">
 </picture>
 
 <details>
@@ -202,7 +236,12 @@ The **Timeline** is today as a ruler on the edge of your desktop, or in a slim t
 
 The **Visualizer** puts light on your wallpaper that moves to whatever your Mac plays. It is off at first.
 
-<img src="docs/images/lights.gif" alt="The three lights: Aurora, Curtain and Tide" width="100%">
+<p>
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/images/lights-still.webp">
+<img src="docs/images/lights.webp" alt="The three lights: Aurora, Curtain and Tide" width="100%">
+</picture>
+</p>
 
 ## Quiet by design
 
@@ -248,139 +287,8 @@ The colour sets take their colours from schemes by others, with thanks: Nord, Dr
 
 Meniscus is free software under the [GPL-3.0](LICENSE): you may use, change and share it, and what you share of it stays under the same licence.
 
----
-
 ## For developers
 
-Meniscus is written from scratch in Swift, as the successor to menubar, a fork of Thaw. Until 2026-12-17 it was called menubar-fluid, and older commits still say so.
+<a name="clean-room-rule-read-before-touching-the-engine"></a><a name="try-it"></a><a name="release"></a>
 
-| Read | For |
-| --- | --- |
-| [SPEC.md](SPEC.md) | What the app should do, decisions and open questions |
-| [docs/ENGINE.md](docs/ENGINE.md) | How the engine works, its stages, and what was tried on the real bar |
-| [docs/THEMES.md](docs/THEMES.md) | The styles and how they are built |
-| [docs/DOCK.md](docs/DOCK.md) · [docs/WIDGETS.md](docs/WIDGETS.md) | The dock and the ten widgets |
-| [Music](docs/MUSIC.md) · [Workspaces](docs/WORKSPACES.md) · [Timeline](docs/TIMELINE.md) · [Visualizer](docs/VISUALIZER.md) | The larger widgets |
-| [research/](research/) | What each experiment on macOS showed |
-
-## Clean-room rule (read before touching the engine)
-
-menubar links PlatformRuntimeKit (`thaw-app/prk-bin`), whose licence limits it
-to Thaw Apps. Until each version's Open Date (a year after its release) it
-bars using the kit, or anything learned from it, in other software, and bars
-reverse engineering it (PlatformRuntimeKit License 1.0 §2, §3).
-
-So in this repo:
-
-- Don't link, open, decompile or disassemble `prk-bin`.
-- Design the engine from behaviour you can observe: Accessibility, the window
-  list, the position file, and System Settings' menu bar switches.
-- Write down what each experiment saw in `research/`, so the engine's design
-  can be shown to come from that.
-- Thaw's own GPL source (not PRK) may be read and reused. If any is, keep
-  Thaw's copyright and licence on those files and license this repo GPL-3.0.
-
-## Try it
-
-```sh
-swift run meniscus --plan       # read the bar once and print what would be drawn where
-swift test                      # the pure model's tests
-swift run meniscus --panels DIR # pictures of everything, made up; nothing is drawn on the screen
-scripts/app.sh                  # pack it as a signed app, .build/app/Meniscus.app
-scripts/readme-pictures.sh      # draw this page's pictures again; needs ffmpeg
-```
-
-<details>
-<summary><b>Every command</b></summary>
-<br>
-
-```sh
-swift run meniscus --plan  # read the bar once and print what would be drawn where
-swift run meniscus --menus [BUNDLE-ID]  # read an app's menus as "⋯" would, as counts
-swift run meniscus --pictures [DIR]  # picture the bar's items as the reveal bar would
-swift run meniscus --lights  # whether a microphone or camera is in use, for 20 s
-.build/app/Meniscus.app/Contents/MacOS/Meniscus --update  # whether a newer release is out, after scripts/app.sh
-swift run meniscus         # on the live bar; quit with Ctrl-C or the right-click menu
-                                #   of the pill or a cover, which also picks the theme,
-                                #   chooses how many app menus show, and opens
-                                #   Settings. MENISCUS_LIGHTS=always shows the lights widget.
-                                #   MENISCUS_LOOK=liquid, liquid/nord or liquid/nord/0.4 tries a
-                                #   style, colours and an opacity, and saves no look meanwhile.
-                                #   Without it the first start switches to Liquid, also in the
-                                #   settings of an installed version too old to know it (before 0.3).
-                                #   MENISCUS_DRAWS=1 prints once a minute how often what is on
-                                #   the bar was drawn, and MENISCUS_DOCK_TALKS=1 the dock's counts,
-                                #   as --dock does. A packed app gets them with open --env.
-swift run meniscus --music [card|pill]  # only the YouTube Music player (docs/MUSIC.md), beside
-                                #   another menu bar manager: draws nothing on the bar
-swift run meniscus --music check-sign-in 45  # copy the browser's YouTube sign-in into a
-                                #   throwaway session, watch it for 45 minutes, sign out there
-swift run meniscus --music check-keys 5 12 play  # for 5 minutes, say who answers the media
-                                #   keys: plays, pauses, and sleeps after 12 quiet seconds
-scripts/app.sh                  # pack it as a signed app, .build/app/Meniscus.app. macOS
-                                #   then counts its sound as its own, and the equalizer needs it:
-                                #   open .build/app/Meniscus.app --args --music card
-swift run meniscus --music check DIR    # it walks through both looks by itself, silent and signed
-                                #   out, and saves pictures of its own window
-swift run meniscus --panels DIR  # pictures of the panels and the pill in every palette, the bar, its
-                                #   widgets and the player in every style, the clocks and Settings, all made up;
-                                #   draws nothing on the screen. Warns where Settings, the sound or
-                                #   signing in say something else to VoiceOver in Liquid than in the
-                                #   other styles
-swift run meniscus --panels DIR --only weather,mail  # those widgets' pictures alone
-scripts/pictures.sh DIR [NAMES]  # the same pictures in a sixth of the time, or those with these words in their names
-swift run meniscus --check weather  # what that widget can read on this Mac, in counts; asks for nothing
-scripts/same-pictures.sh OLD NEW  # compares two folders of those, byte for byte: they all show the
-                                #   same moment, so only a change to the drawing makes a difference,
-                                #   or another main display: draw both sets with the same one
-swift run meniscus --workspaces [arrows]  # only the desktops' tiles (docs/WORKSPACES.md), below
-                                #   the bar; `arrows` goes one desktop at a time
-swift run meniscus --workspaces check DIR  # read the desktops once, as counts, and save pictures
-                                #   of the tiles in every theme
-swift run meniscus --dock [edge] # only the dock (docs/DOCK.md), at the foot of every display: the
-                                #   macOS Dock's apps and the running ones. In the app the switch in Settings ›
-                                #   Dock runs it, keeps its apps and hides the macOS Dock. Alone it saves nothing and leaves the real
-                                #   Dock as it is, so it runs beside any dock but the app's own: a Dock the app or a
-                                #   killed run left hidden, it puts back. Clicks open, bring forward or hide;
-                                #   `edge` hides it until the pointer reaches the bottom edge; ⌃⌥⌘D puts it away
-                                #   or holds it up; it hides over a full-screen app. Prints counts
-swift run meniscus --dock hide  # the same, with the macOS Dock hidden while it runs and put back as it was
-                                #   when it stops. A Dock hidden already, by another dock app, is left as it
-                                #   is. After a run that was killed, the next `--dock` puts the macOS Dock back
-.build/app/Meniscus.app/Contents/MacOS/Meniscus --visualizer [aurora|curtain|tide]  # only the
-                                #   light on the desktop (docs/VISUALIZER.md), after scripts/app.sh; prints
-                                #   how loud bass, middle and treble are
-swift test                      # the pure model's tests
-swift run observe           # displays, top windows, status items, front app's menus
-swift run observe --attrs   # plus every Accessibility attribute of each item
-swift run watch 60 --frames # log Accessibility events and item frame changes
-swift run probe cover       # small, reversible experiments on the live bar:
-                            #   item | cover | press | click [cover] | clickat X Y |
-                            #   pressitem NAME [cover] | capture NAME | backdrop [level] |
-                            #   fsdetect | fullscreen [aux] [shield] (SCREEN=n for a display)
-swift run lab displays      # rounds 2 and 3: displays | clicktile | menus NAME | menucover NAME |
-                            #   relocate N | cost | slowapps | notch | mission | autohide |
-                            #   autohidetiming | statusitem S | overflow | appmenus |
-                            #   capture DIR | changes S | statusitems LETTER COUNT S | order |
-                            #   music DIR [look]
-```
-
-`observe`, `watch` and the `meniscus` modes with `--` are read-only. The reveal bar's
-pictures need Screen Recording for the app you run it from; without it, it shows app
-icons. `probe` and `lab` draw panels, press or click
-items, or open Mission Control, and undo it before exiting. Read a mode's comment before
-running it: some move the pointer for a moment (put back afterwards) or switch focus. Allow the app you run it from under System Settings › Privacy &
-Security › Accessibility to see the items; without it, it says so and stops
-after the windows. Findings are in [research/](research/).
-
-</details>
-
-## Release
-
-```sh
-scripts/release.sh 0.2.0 .build/notes.md   # from main, with nothing uncommitted
-```
-
-It runs the tests, packs the app, tags the commit, pushes, and puts the zip on GitHub. Without a file the notes list the
-commits since the last release; with `--dry-run` it only packs and zips. The version is in `VERSION`, and the icon in
-`Icon/AppIcon.icon`, which Xcode's Icon Composer opens.
+Meniscus is written from scratch in Swift. [docs/DEVELOPING.md](docs/DEVELOPING.md) has where to start reading, every command, how a release is made, and the [clean-room rule](docs/DEVELOPING.md#clean-room-rule-read-before-touching-the-engine), which comes before any change to the engine.

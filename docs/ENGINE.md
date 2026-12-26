@@ -8,7 +8,7 @@ written, checked with tests and read-only runs, and not yet run live.
 
 Clean-room rule: this design uses only Accessibility, public AppKit and
 ScreenCaptureKit behaviour, and what the experiments observed. It does not use
-PlatformRuntimeKit or anything learned from it (see the README).
+PlatformRuntimeKit or anything learned from it (see [the clean-room rule](DEVELOPING.md#clean-room-rule-read-before-touching-the-engine)).
 
 ## 1. What the engine is for
 
