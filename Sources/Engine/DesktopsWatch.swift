@@ -162,7 +162,7 @@ public final class DesktopsWatch {
                       // Stage Manager shrinks the windows in its strip to some 66 × 82 points. Apps also keep
                       // windows as high as the menu bar, which are no content.
                       frame.width >= 40, frame.height >= 40, isRegular(pid) {
-                all.append(DesktopWindow(id: id, app: pid, display: display, frame: frame))
+                all.append(DesktopWindow(id: id, app: pid, display: display, frame: frame, past: DesktopWindow.past(frame, displays)))
             } else if filling.contains(id), pid != getpid() {
                 all.append(DesktopWindow(id: id, app: pid, ordinary: false, display: display, frame: frame))
             }

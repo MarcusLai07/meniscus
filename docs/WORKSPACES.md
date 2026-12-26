@@ -10,6 +10,8 @@ Menubar's Workspaces was only a reference for what it does.
 - Each display's bar has that display's desktops, in their order, as tiles.
 - A tile has the icons of the apps with a window there, up to five, in the order their windows were made, so they don't
   change places as you work. Windows in Stage Manager's strip count; minimised and hidden ones don't.
+  Where a window fills the display the strip is put away past its edge, onto the next display if there is one. Its windows still
+  belong to their own desktop ([research/015](../research/015-desktops.md)).
 - A desktop with no windows is a dot. It can be clicked all the same.
 - The one that shows is lit in the theme's accent. The light slides to a tile as soon as it is clicked.
 - On a crowded bar tiles show fewer icons, then only dots, and then the widget waits for room (ENGINE 4.4). It goes before
@@ -48,7 +50,7 @@ Run with real clicks on 2026-12-16, with Menubar quit.
   read, there is none, as with every widget (ENGINE 4.4).
 - **Cost:** 1.0% of one core at rest with the widget, 0.8% without.
 
-Not tried: Stage Manager off, a second display with several desktops, the music pill beside it, a bar that hides itself, and
+Not tried: Stage Manager off, the strip of the second display put away, a second display with several desktops, the music pill beside it, a bar that hides itself, and
 plugging the second screen in again while the app runs.
 
 ## 4. Parts

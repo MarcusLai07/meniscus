@@ -216,6 +216,51 @@ import Testing
         #expect(state.tiles.map(\.apps) == [[20], [20], [], [30, 40]])
     }
 
+    /// Seen live 2026-12-27: two apps filled desktop 3, and Stage Manager had put the one behind away past the display's left edge,
+    /// which is where the other display is.
+    @Test func aWindowPutAwayPastTheEdgeStaysOnItsDesktop() {
+        func away(_ id: Int, _ app: Int32) -> DesktopWindow { DesktopWindow(id: id, app: app, display: "Side", past: ["Main"]) }
+        var state = started()
+        let put = all.filter { $0.id != 51 } + [away(51, 30)]
+        see(&state, [500, 900, 51, 52, 91], put)
+        #expect(state.tiles.map(\.apps) == [[20], [30, 20], [], [40]])
+        // Also once another desktop shows, and when the app starts like that.
+        see(&state, [100, 900, 11, 91], put, at: 20)
+        #expect(state.tiles.map(\.apps) == [[20], [30, 20], [], [40]])
+        var fresh = DesktopsState()
+        see(&fresh, [500, 900, 51, 52, 91], put, at: 0)
+        #expect(fresh.tiles.map(\.apps) == [[20], [30, 20], [], [40]])
+        // One the file doesn't have yet: where it stood before it was put away.
+        see(&state, [500, 900, 51, 52, 91, 99], put + [DesktopWindow(id: 99, app: 50)], at: 30)
+        see(&state, [500, 900, 51, 52, 91, 99], put + [away(99, 50)], at: 40)
+        #expect(state.tiles.map(\.apps) == [[20], [30, 20, 50], [], [40]])
+    }
+
+    /// A small window of the other display, beside the edge: the file says so.
+    @Test func aSmallWindowBesideTheEdgeStaysOnItsDisplay() {
+        var state = started()
+        see(&state, [500, 900, 51, 52, 91], all.filter { $0.id != 91 } + [DesktopWindow(id: 91, app: 40, display: "Side", past: ["Main"])])
+        #expect(state.tiles.map(\.apps) == [[20], [30, 20], [], [40]])
+    }
+
+    /// The two displays and the window of that day.
+    @Test func knowsWhatIsPutAwayPastAnEdge() {
+        let displays = [("Main", CGRect(x: 0, y: 0, width: 2560, height: 1440)), ("Side", CGRect(x: -1470, y: 163, width: 1470, height: 956))]
+        func past(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> Set<String> {
+            DesktopWindow.past(CGRect(x: x, y: y, width: width, height: height), displays)
+        }
+        #expect(past(-307, 655, 205, 161) == ["Main"])
+        // In the strip that shows.
+        #expect(past(-1454, 577, 136, 161).isEmpty)
+        // The strip is on the right with macOS's Dock on the left.
+        #expect(past(102, 600, 136, 161) == ["Side"])
+        // An ordinary window, and a small one further in.
+        #expect(past(-900, 356, 800, 575).isEmpty)
+        #expect(past(-700, 356, 205, 161).isEmpty)
+        // Above or below the display.
+        #expect(past(-307, 1500, 205, 161).isEmpty)
+    }
+
     @Test func aWindowTakenAlongLeavesItsDesktop() {
         var state = started()
         see(&state, [100, 900, 11, 51, 91])
