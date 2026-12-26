@@ -11,9 +11,9 @@ extension EnvironmentValues {
 }
 
 extension PanelPictures {
-    private static let screen = CGSize(width: 1470, height: 860)
+    static let screen = CGSize(width: 1470, height: 860)
     /// Each style in colours that suit it.
-    private static func look(_ style: BarStyle) -> Theme {
+    static func look(_ style: BarStyle) -> Theme {
         var theme = Theme(.named(style == .liquid ? "meniscus" : style == .classic ? "classic" : colours[style]), style: style)
         theme.levels = true
         return theme
@@ -54,12 +54,51 @@ extension PanelPictures {
         }
         cards(theme, host, folder)
         player(theme, folder)
+        // For the list of what is what. A phone shows it at a quarter of the size.
+        draw(numbered(theme, host, round: 19), screen, folder, "readme-numbered")
+        draw(numbered(theme, host, round: 50), screen, folder, "readme-numbered-phone")
+        draw(shared(theme, host), CGSize(width: screen.width, height: screen.width / 2), folder, "readme-social")
+    }
+
+    /// The card a link to the repository shows, twice as wide as high.
+    private static func shared(_ theme: Theme, _ host: WidgetHost) -> some View {
+        let size = CGSize(width: screen.width, height: screen.width / 2), display = DisplayInfo(id: 1, frame: CGRect(origin: .zero, size: size), barHeight: 33)
+        let battery = BatterySample(time: now, percent: 80, watts: 9.4, charging: false, pluggedIn: false, minutesLeft: 214)
+        return ZStack(alignment: .top) {
+            wall(theme, .aurora, size)
+            bar(theme, battery, wall: false)
+            dock(theme, host, display, lifted: false)
+            VStack(spacing: 18) {
+                Text("Meniscus").font(theme.font(150, .heavy))
+                Text("Your menu bar, your dock and your day. One look.").font(theme.font(44, .semibold)).opacity(0.94)
+            }
+            .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 18).frame(width: size.width, height: size.height)
+        }
+        .frame(width: size.width, height: size.height, alignment: .top).environment(\.isShowcase, true)
+    }
+
+    /// The desktop with a number on each part, in the order the README has them.
+    private static func numbered(_ theme: Theme, _ host: WidgetHost, round: CGFloat) -> some View {
+        // Beside each part, and never over what is on it.
+        let out = round - 19
+        let places = [CGPoint(x: 190 + out, y: 17), CGPoint(x: 566 + out, y: 17), CGPoint(x: 1038 - out, y: 17), CGPoint(x: 1137 - out, y: 372), CGPoint(x: 76 + out, y: 470), CGPoint(x: 258 - round, y: 818), CGPoint(x: 1212 + round, y: 818)]
+        return ZStack(alignment: .topLeading) {
+            desktop(theme, host)
+            ForEach(places.indices, id: \.self) { index in
+                Text("\(index + 1)").font(.system(size: round * 1.15, weight: .black, design: .rounded)).foregroundStyle(Color(RGBA(0x120E24)))
+                    .frame(width: round * 2, height: round * 2).background(.white, in: Circle()).overlay { Circle().strokeBorder(theme.pour, lineWidth: round * 0.15) }
+                    .compositingGroup()
+                    .shadow(color: .black.opacity(0.7), radius: 10)
+                    .position(x: places[index].x, y: min(max(places[index].y, round + 2), screen.height - round - 2))
+            }
+        }
+        .frame(width: screen.width, height: screen.height)
     }
 
     // MARK: The desktop
 
     /// The wallpaper with the light on it, in the theme's colours. Each beat is 16 frames; after three it is where it began.
-    private static func wall(_ theme: Theme, _ look: VisualizerLook, _ size: CGSize, frame: Int = 0, light: Double = 0.55) -> some View {
+    static func wall(_ theme: Theme, _ look: VisualizerLook, _ size: CGSize, frame: Int = 0, light: Double = 0.55) -> some View {
         let turn = Double(frame) / 48 * 2 * .pi, beat = pow(1 - Double(frame % 16) / 16, 2)
         // There and back, as what moves on has no end to join to its beginning.
         var moment = VisualizerMoment(look: look, time: 41 + 0.9 * (1 - cos(turn)), glow: theme.glow)
@@ -74,7 +113,7 @@ extension PanelPictures {
     }
 
     /// `by`: how far the clock's panel is out.
-    private static func desktop(_ theme: Theme, _ host: WidgetHost, by: Double = 1, title: String = "") -> some View {
+    static func desktop(_ theme: Theme, _ host: WidgetHost, by: Double = 1, title: String = "") -> some View {
         let display = DisplayInfo(id: 1, frame: CGRect(origin: .zero, size: screen), barHeight: 33), battery = BatterySample(time: now, percent: 80, watts: 9.4, charging: false, pluggedIn: false, minutesLeft: 214)
         let clock = ClockModel(access: .allowed, sample: AgendaEvent.samples(now), face: theme.kit == .standard ? .neon : .liquid)
         let room = screen.height - 39 - 100, size = CGSize(width: theme.panel.clock.width, height: min(theme.panel.clock.height, room))
@@ -93,12 +132,12 @@ extension PanelPictures {
     }
 
     /// The Timeline on the left edge, with the card of a call beside it.
-    private static func today(_ theme: Theme, _ clock: ClockModel) -> some View {
+    static func today(_ theme: Theme, _ clock: ClockModel, pointed: Bool = true) -> some View {
         let model = DayTimelineModel(), height = screen.height - 39 - 8
         (model.theme, model.edge) = (theme, .left)
         let (top, ruler, events) = DayRulerView.read(clock, now: now, height: height), call = ruler.blocks(events).first { $0.event.link != nil && $0.event.start > now }!
         let pointer = (call.top + call.bottom) / 2, sizes = theme.card
-        (model.pointer, model.hovered) = (pointer, [call.event])
+        (model.pointer, model.hovered) = pointed ? (pointer, [call.event]) : (nil, [])
         let card = DayCardView(model: model, clock: clock)
         var high = top + pointer - 45
         if sizes.reach > 0 {
@@ -107,21 +146,19 @@ extension PanelPictures {
         }
         return HStack(alignment: .top, spacing: sizes.away - sizes.reach) {
             DayRulerView(model: model, clock: clock).frame(width: DayRulerView.width, height: height)
-            card.padding(.top, high)
+            if pointed { card.padding(.top, high) }
         }
         .offset(y: 39)
     }
 
     /// The dock with five tiles beside it.
-    private static func dock(_ theme: Theme, _ host: WidgetHost, _ display: DisplayInfo) -> some View {
-        let center = WidgetCenter(defaults: host.defaults, clock: host.clock)
-        for kind in [WidgetKind.system, .weather, .reminders, .calls, .mail] { center.use(kind.type.samples(host).first?.widget ?? kind.make(host), at: .dock) }
-        let shown = apps(running: [0, 2, 3, 6], front: 3), row = Dock.row(tiles: shown.count, size: 46, on: display, shelf: Shelf(left: [], right: [.tray(center.tray)], tube: false)), look = ShelfLook()
+    static func dock(_ theme: Theme, _ host: WidgetHost, _ display: DisplayInfo, lifted: Bool = true) -> some View {
+        let (center, shown, row) = laid(host, display), look = ShelfLook()
         (look.theme, look.icon) = (theme, row.dock.icon)
         let tray = TrayModel()
         tray.tiles = center.tray
         return ZStack(alignment: .topLeading) {
-            DockView(theme: theme, layout: row.dock, shown: shown, lifted: shown[5].id).offset(x: row.dock.capsule.minX, y: row.dock.capsule.minY)
+            DockView(theme: theme, layout: row.dock, shown: shown, lifted: lifted ? shown[5].id : nil).offset(x: row.dock.capsule.minX, y: row.dock.capsule.minY)
             ForEach(row.pieces, id: \.frame.minX) { piece in
                 ShelfTrayView(model: tray, center: center, look: look, display: 1).frame(width: piece.frame.width, height: piece.frame.height).offset(x: piece.frame.minX, y: piece.frame.minY)
             }
@@ -129,12 +166,20 @@ extension PanelPictures {
         .frame(width: screen.width, height: screen.height, alignment: .topLeading)
     }
 
-    private static let made: [(name: String, symbol: String, colours: (UInt32, UInt32))] = [
+    /// What is on the dock and beside it, and where.
+    static func laid(_ host: WidgetHost, _ display: DisplayInfo) -> (center: WidgetCenter, shown: [DockShown], row: DockRow) {
+        let center = WidgetCenter(defaults: host.defaults, clock: host.clock)
+        for kind in [WidgetKind.system, .weather, .reminders, .calls, .mail] { center.use(kind.type.samples(host).first?.widget ?? kind.make(host), at: .dock) }
+        let shown = apps(running: [0, 2, 3, 6], front: 3)
+        return (center, shown, Dock.row(tiles: shown.count, size: 46, on: display, shelf: Shelf(left: [], right: [.tray(center.tray)], tube: false)))
+    }
+
+    static let made: [(name: String, symbol: String, colours: (UInt32, UInt32))] = [
         ("Lantern", "flame.fill", (0xFFB347, 0xF2622E)), ("Quill", "pencil.line", (0x5AA9FF, 0x2F62F0)), ("Harbour", "sailboat.fill", (0x54D6C8, 0x1690A8)), ("Tally", "chart.bar.fill", (0x7BE08A, 0x23A862)),
         ("Fern", "leaf.fill", (0xBFE36B, 0x62A83A)), ("Atlas", "map.fill", (0xFF8C8C, 0xE0404F)), ("Pebble", "message.fill", (0x86E3A0, 0x25B35A)), ("Juniper", "camera.fill", (0xC9CCD6, 0x7D8396)),
         ("Mosaic", "square.grid.2x2.fill", (0xC79BFF, 0x7A48E0)), ("Orbit", "globe", (0x8FA2FF, 0x4650D8)), ("Kettle", "cup.and.saucer.fill", (0xFFA6CF, 0xE0508F))]
 
-    private static func icon(_ index: Int) -> NSImage {
+    static func icon(_ index: Int) -> NSImage {
         let (_, symbol, colours) = made[index]
         return NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
             let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 5.5, dy: 5.5), xRadius: 12.5, yRadius: 12.5)
@@ -146,7 +191,7 @@ extension PanelPictures {
         }
     }
 
-    private static func apps(running: [Int], front: Int) -> [DockShown] {
+    static func apps(running: [Int], front: Int) -> [DockShown] {
         Dock.tiles(items: made.indices.map { .app("sample.\($0)") }, running: running.map { RunningApp("sample.\($0)", front: $0 == front) }).enumerated().map { index, tile in
             tile.what == .trash ? DockShown(tile: tile, icon: NSImage(named: NSImage.trashEmptyName), name: "Trash") : DockShown(tile: tile, icon: icon(index), name: made[index].name, badge: index == 6 ? "3" : nil)
         }

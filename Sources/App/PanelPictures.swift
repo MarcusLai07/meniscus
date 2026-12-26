@@ -41,6 +41,7 @@ enum PanelPictures {
         let folder = URL(fileURLWithPath: path), noon = Calendar.current.date(bySettingHour: 13, minute: 20, second: 0, of: now) ?? now
         // Many, and only for the README.
         if named.contains(where: { $0.hasPrefix("readme") }) { return showcase(folder) }
+        if named == ["film"] { return ShowcaseFilm().draw(folder, share) }
         MainActor.assumeIsolated { saveWidgets(to: path) }
         func sample(_ percent: Int, charging: Bool = false, plugged: Bool = false) -> BatterySample {
             BatterySample(time: now, percent: percent, watts: 9.4, charging: charging, pluggedIn: charging || plugged, minutesLeft: 214)
@@ -1072,6 +1073,10 @@ enum PanelPictures {
     }
 
     private static func picture<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String, _ light: Bool) {
+        try? bitmap(content, size, name, light)?.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
+    }
+
+    static func bitmap<Content: View>(_ content: Content, _ size: CGSize, _ name: String, _ light: Bool = false) -> NSBitmapImageRep? {
         let content = content.environment(\.moment, now), view = NSHostingView(rootView: content.environment(\.colorScheme, light ? .light : .dark))
         // What doesn't fit loses its edges.
         let least = NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: size.width, height: 0)).height
@@ -1084,10 +1089,10 @@ enum PanelPictures {
         // A few turns of the run loop, for what is drawn only once it appears.
         for _ in 0 ..< 6 { RunLoop.current.run(until: Date().addingTimeInterval(0.03)); view.layoutSubtreeIfNeeded() }
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2, bitsPerSample: 8, samplesPerPixel: 4,
-                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
         rep.size = size
         view.cacheDisplay(in: view.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
+        return rep
     }
 }
 
