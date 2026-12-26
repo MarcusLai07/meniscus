@@ -78,6 +78,21 @@ struct AgentMessageTests {
         #expect(message(["rate_limits": ["five_hour": ["used_percentage": "62"]]]) == .ignored)
     }
 
+    @Test func readsUsageFromTheFile() {
+        func file(_ limits: String) -> AgentUsage? { AgentUsage.file(Data("{\"at\":1,\"limits\":[\(limits)]}".utf8), now: now) }
+        let soon = now + 600, gone = now - 1
+        func text(_ date: Date) -> String { date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+        let week = "{\"kind\":\"seven_day\",\"percentUsed\":16,\"resetsAt\":\"\(text(soon))\"}"
+        let read = file("{\"kind\":\"five_hour\",\"percentUsed\":5.5},\(week),{\"kind\":\"spend_limit\",\"percentUsed\":90}")
+        #expect(read?.fiveHours == .init(used: 5.5, resets: nil) && read?.week?.used == 16)
+        #expect(abs((read?.week?.resets ?? .distantPast).timeIntervalSince(soon)) < 0.01)
+        // One that has reset since says nothing, and leaves the other as it is.
+        #expect(file("{\"kind\":\"five_hour\",\"percentUsed\":80,\"resetsAt\":\"\(text(gone))\"},\(week)")?.fiveHours == nil)
+        #expect(file("{\"kind\":\"seven_day\",\"percentUsed\":16,\"resetsAt\":\"2001-01-01T00:00:00Z\"}") == nil)
+        #expect(file("{\"kind\":\"seven_day\",\"percentUsed\":\"16\"}") == nil && file("") == nil)
+        #expect(AgentUsage.file(Data("{\"at\":1,\"lim".utf8), now: now) == nil)
+    }
+
     @Test func readsTheShellsLine() {
         #expect(message(["meniscus": "command", "program": "swift", "word": "test", "seconds": 72, "status": 1])
             == .command(LongCommand(label: "swift test", seconds: 72, failed: true, at: now)))

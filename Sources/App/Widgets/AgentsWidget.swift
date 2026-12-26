@@ -52,6 +52,8 @@ final class AgentsWidget: Widget {
     private var ticking: Task<Void, Never>?
     private var asking: Task<Void, Never>?
     private var guardian = AnswerGuard()
+    /// What the file last said. Only a change in it counts, as the status line may have said something newer since.
+    private var filed: AgentUsage?
 
     init(_ host: WidgetHost) { super.init(.agents, host: host, symbol: "terminal") }
 
@@ -103,6 +105,7 @@ final class AgentsWidget: Widget {
             trouble = error.localizedDescription
         }
         lookAtSettings()
+        readUsage()
         follow()
         askGitHub()
         tick()
@@ -116,13 +119,14 @@ final class AgentsWidget: Widget {
         ticking?.cancel()
         asking?.cancel()
         (bridge, watch, gitHub, ticking, asking) = (nil, nil, nil, nil, nil)
-        (state, builds, pulls, accounts, gitHubTrouble, held, armed, trouble) = (AgentState(), [], nil, [], nil, nil, nil, nil)
+        (state, builds, pulls, accounts, gitHubTrouble, held, armed, trouble, filed) = (AgentState(), [], nil, [], nil, nil, nil, nil, nil)
         guardian.hide()
     }
 
     override func opened() {
         now = Date()
         lookAtSettings()
+        readUsage()
         page = !state.questions.isEmpty ? .asks : .running
         follow()
         tick()
@@ -165,11 +169,18 @@ final class AgentsWidget: Widget {
                     let gone = state.expire(now: Date())
                     gone.forEach { self.bridge?.drop($0) }
                 }
+                readUsage()
                 let today = builds.filter { Calendar.current.isDateInToday($0.at) }
                 if today != builds { builds = today }
                 if isOpen { now = Date() }
             }
         }
+    }
+
+    private func readUsage() {
+        guard isOn, !isSample, settingsFile.connection != .none, let found = AgentFiles.usage(paths, now: Date()), found != filed else { return }
+        filed = found
+        change { $0.take(found) }
     }
 
     private func hear(_ message: AgentMessage) {
@@ -428,6 +439,7 @@ final class AgentsWidget: Widget {
         let paths = AgentPaths(home: home ?? NSHomeDirectory())
         let connection = AgentFiles.look(paths).connection
         var lines = ["connected: \(connection == .whole ? "yes" : connection == .partly ? "partly" : "no")"]
+        lines.append("usage kept by a mod: \(AgentFiles.usage(paths, now: Date()) == nil ? "none" : "can be read")")
         lines += await AgentsCheck.run()
         let builds = BuildWatch.count(folder: paths.derivedData)
         lines.append("Xcode: \(builds.found) lists of builds, \(builds.read) can be read")

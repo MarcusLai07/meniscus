@@ -53,6 +53,13 @@ public enum AgentFiles {
         }
     }
 
+    /// Reads, and changes nothing. Nil without the file, or with nothing in it that still holds.
+    public static func usage(_ paths: AgentPaths, now: Date) -> AgentUsage? {
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: paths.usage))?[.size] as? Int, size <= 65_536,
+              let data = FileManager.default.contents(atPath: paths.usage) else { return nil }
+        return AgentUsage.file(data, now: now)
+    }
+
     public static func connect(_ paths: AgentPaths) throws {
         guard FileManager.default.fileExists(atPath: paths.claude) else { throw Trouble("Claude Code hasn’t been set up on this Mac: there is no ~/.claude.") }
         let file = try read(paths.settings)

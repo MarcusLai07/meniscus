@@ -213,14 +213,14 @@ struct AgentsCard: View {
         CardTitle("Usage", theme: theme)
         under
         if used == AgentUsage() {
-            CardNote(symbol: "gauge.with.dots.needle.33percent", text: "No reading yet. It comes with Claude Code’s status line, after an answer, on a Claude subscription.", theme: theme)
+            CardNote(symbol: "gauge.with.dots.needle.33percent", text: "No reading yet. It comes from Claude Code in a terminal, after an answer, on a Claude subscription. Sessions in Claude’s own app don’t tell of it by themselves.", theme: theme)
         } else {
             CardPool(theme: theme, spacing: 10) {
                 Text("Claude").font(theme.font(13.5, .bold))
                 meter("5 hours", used.fiveHours)
                 meter("This week", used.week)
             }
-            quiet("Read from Claude Code’s status line.")
+            quiet("As Claude Code last told it.")
         }
     }
 
