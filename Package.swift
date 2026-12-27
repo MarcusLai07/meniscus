@@ -35,15 +35,5 @@ let package = Package(
             name: "watch", dependencies: ["MeniscusAX"], path: "Sources/watch",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        // Small, reversible experiments on the live bar.
-        .executableTarget(
-            name: "probe", dependencies: ["MeniscusAX"], path: "Sources/probe",
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
-        // The second round of experiments for the engine design (docs/ENGINE.md).
-        .executableTarget(
-            name: "lab", dependencies: ["MeniscusAX"], path: "Sources/lab",
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
     ]
 )

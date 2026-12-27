@@ -16,6 +16,8 @@ app=.build/app/Meniscus.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/meniscus" "$app/Contents/MacOS/Meniscus"
+# Without most names of its own functions, which were more than half of it: only a crash report needs them (docs/DEVELOPING.md, Release).
+strip -x "$app/Contents/MacOS/Meniscus" 2> .build/strip.log || { cat .build/strip.log >&2; exit 1; }
 # The icon's layers are in Icon/AppIcon.icon, which Icon Composer opens. Compiling them needs Xcode.
 xcrun actool Icon/AppIcon.icon --compile "$app/Contents/Resources" --app-icon AppIcon --platform macosx \
     --minimum-deployment-target 15.0 --output-partial-info-plist .build/icon.plist > .build/icon.log \

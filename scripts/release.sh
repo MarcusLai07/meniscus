@@ -58,6 +58,10 @@ zip=.build/release/Meniscus-$version.zip
 rm -f "$zip"
 ditto -c -k --keepParent "$app" "$zip"
 echo "Zipped $zip"
+# The names the app goes without, to read its crash reports.
+names=.build/release/Meniscus-$version.dSYM
+rm -rf "$names"
+cp -R "$(swift build -c release --show-bin-path)/meniscus.dSYM" "$names"
 [ -z "$dry" ] || { echo "A dry run: nothing was committed, tagged or sent."; exit 0; }
 
 notes=$extra
