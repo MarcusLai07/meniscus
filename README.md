@@ -79,7 +79,7 @@ Behind the clock: the month, what comes next, and a **Join** button when a call 
 
 ## Eight styles
 
-A style isn’t a tint. Each one has its own letters, shapes, panels and way to show how full something is, from the bar to Settings.
+A style isn’t a tint. Each one has its own letters, shapes, panels and way to show how full something is, on the bar, the dock and in their panels.
 
 <p>
 <picture>
@@ -184,7 +184,7 @@ Every style works in every colour set. Pick two colours and Meniscus makes a set
 <br>
 
 - **Opacity:** from solid to nearly clear.
-- **Text size:** small, medium or large.
+- **Text size:** small, medium or large, and bold in any style.
 - **Clock faces:** Liquid, Neon, Classic, Minimal, Orbit, Flip and Retro.
 - **Honest colours:** battery, load and heat go from green over yellow to red. Rather have your theme’s colours? One switch.
 

@@ -1,6 +1,6 @@
 // How Liquid draws controls (docs/THEMES.md): vessels for switches, a tube for a slider, choices that lie in liquid. The parts in
-// `SettingsParts.swift` and `PlayerPanels.swift` choose these. In the place of each, VoiceOver is told of a control that says the
-// same as the one in the other styles (`--panels` compares them).
+// `SettingsParts.swift` and `PlayerPanels.swift` choose these. In the place of each, VoiceOver is told of one of macOS's
+// controls. For the player's panels `--panels` compares what they say with Classic's.
 
 import BarModel
 import SwiftUI
@@ -169,7 +169,7 @@ struct LiquidSwitch: ToggleStyle {
         var body: some View {
             let theme = style.theme, size = style.small ? CGSize(width: 36, height: 20) : CGSize(width: 42, height: 24)
             Button { isOn.toggle() } label: {
-                if theme.cut != nil { CutSwitchFace(isOn: isOn, tint: style.tint, small: style.small, theme: theme).contentShape(Rectangle()) } else { ZStack(alignment: isOn ? .trailing : .leading) {
+                if theme.cut != nil { CutSwitchFace(isOn: isOn, theme: theme).contentShape(Rectangle()) } else { ZStack(alignment: isOn ? .trailing : .leading) {
                     Capsule().fill(Color(theme.text).opacity(0.16))
                     Group { if let tint = style.tint { Color(tint) } else { theme.pour } }.mask(Filling(level: isOn ? 1 : 0))
                     Circle().fill(.white).shadow(color: .black.opacity(0.3), radius: 1, y: 0.5).padding(3)
@@ -211,7 +211,7 @@ struct LiquidSlider: View {
     }
 }
 
-/// A palette as a vessel of its liquid, in its own colour.
+/// A palette as a vessel of its liquid, in its own colour, for Settings.
 struct LiquidSwatch: View {
     var palette: Palette
     var chosen: Bool
@@ -219,7 +219,7 @@ struct LiquidSwatch: View {
     var theme: Theme
 
     var body: some View {
-        let own = Theme(palette, style: theme.kit == .cut ? theme.style : .liquid)
+        let own = Theme(palette, style: .liquid)
         ZStack {
             if palette.id == "custom" {
                 theme.disc.fill(Color(theme.text).opacity(0.1))
@@ -227,7 +227,7 @@ struct LiquidSwatch: View {
             } else {
                 theme.disc.fill(Color(palette.base))
                 theme.disc.fill(own.vessel)
-                if theme.cut == nil { own.pour.mask(Level(level: 0.55, climb: 2)) } else { LinearGradient(colors: palette.glow.map { Color($0) }, startPoint: .leading, endPoint: .trailing).mask(Along(level: 0.55, upright: true)) }
+                own.pour.mask(Level(level: 0.55, climb: 2))
                 theme.disc.strokeBorder(Color(theme.text).opacity(0.25), lineWidth: 1)
             }
         }

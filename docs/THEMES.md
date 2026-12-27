@@ -49,8 +49,8 @@ Approved with the page, not decided one by one. Most came up in the code, or whe
 doesn't show them.
 
 - **Order:** Liquid, then Instrument, then Blocks, each with a release of its own.
-- **The five styles keep drawing exactly what they draw now**, to the pixel. Settings looks as it does now while one of them is
-  chosen. Only its lists grow, by the new entries.
+- **The five styles keep drawing exactly what they draw now**, to the pixel. This held until they became one, Classic
+  (2026-12-23), and for Settings until it got one look for every style (2026-12-28, see below).
 - **The liquid moves only when something changes**, to save battery. So the bubbles the draft shows while charging rise for a
   few seconds when the charger goes in and at each new percent, and not all the time.
 - **The draft decides how things look, the app what they say.** The battery's temperature and health become two cards side by side,
@@ -163,33 +163,38 @@ ask which theme is chosen. Names are working names.
 | Reading with a name, like the temperature | A line | A card with a small gauge, two side by side |
 | Progress of a song | Line | Tube |
 | **Controls** | | |
-| Switch, slider, choice of a few, pop-up | The player's own, and macOS's in Settings | Small vessels and tubes |
+| Switch, slider, choice of a few, pop-up | The player's own | Small vessels and tubes |
 | Equalizer's ten bands | Ten sliders | One surface with ten floats (see below) |
 | **Timeline** | | |
 | Ruler | Glass with marks | Tube that drains as the day goes by |
 | Event card | Box beside it | Joined to the tube by a neck |
-| **Settings** | | |
-| Group, line, list row, footnote | macOS's form | Cards in the theme's colours |
-| Style and widget to choose | Their names | Their names with a small picture of each |
-| The app's name and version | A line | A vessel with both in its liquid |
+| **Settings**, in every style | | |
+| Group, line, list row, footnote | As in Liquid | Cards |
+| Style and widget to choose | As in Liquid | Their names with a small picture of each |
+| The app's name and version | As in Liquid | A vessel with both in its liquid |
 | **Everywhere** | | |
 | Text | macOS's font | Its rounded font, heavier (or not, see below) |
-| Measures | Today's | Larger rows and corners. The Settings window goes from 460 × 580 to 600 × 712. |
+| Measures | Today's | Larger rows and corners |
 
 Rules for every part, in every theme:
 
 - VoiceOver says the same as today, and what the keyboard reaches today it still reaches. Settings is where this takes work:
-  macOS's controls bring it along, and our own have to be given it. `--panels` compares what both say in Settings, the sound
-  panel and signing in, and warns. What is a menu in macOS's form may be a row of buttons on a card: the same choice, with the
-  same name and value.
-- The Settings window is laid out for the style and the size of text it was opened with, and keeps that until it closes: trying
-  other styles moves nothing under the pointer. Its colours, the small bar in it and the real bar follow at once. It is always solid.
-  Liquid's needs a display about 740 pt high with its title bar: on one scaled to larger text, as a 13-inch laptop's 665 pt, its
-  foot would lie below the screen.
+  macOS's controls bring it along, and our own have to be given it. `--panels` compares what Classic and Liquid say in the sound
+  panel and signing in, and warns. It did so for Settings too while that had macOS's form, the last time on 2026-12-28 without
+  a difference: a new line there has to be listened to.
+- **Settings looks the same in every style** (the owner's choice, 2026-12-28): Liquid, in Meniscus's own colours, solid and
+  with large bold words (`Theme.settings`). What is chosen shows in the small bar in it, in the pictures of the styles, in the
+  first of the clock's faces, and on the real bar and dock. Until then the window was drawn in the style it was opened with, in
+  three quite different ways. It also compared only the kits, so that among the six cut styles it changed with the choice, and
+  changed back with the size of the text. `--panels` keeps the window open on General, Icons, Widgets, Dock and a widget's page
+  while it tries other styles, and warns if anything there changes. It is 712 pt high, or as high as a lower display has room
+  for, and scrolls.
 - With Reduce motion everything goes to its place at once, as now.
 - The words are drawn large, and may be made medium or small in Settings › Look, in every theme (`TextLook`, 2026-12-17). Large
-  figures shrink more than words do, and nothing below 9.5 pt is made. Liquid's extra weight can be turned off. Pieces keep
-  their places and the panels their widths. In the five older styles the sound, signing in and Settings keep the sizes they had.
+  figures shrink more than words do, and nothing below 9.5 pt is made. Bold text makes every style a step heavier than it was
+  drawn (2026-12-28; before, it did so only in Liquid, which without it is a step lighter). Pieces keep their places and the
+  panels their widths. The clock's faces follow it too, and the liquid face is lighter without it only in Liquid. In Classic
+  the sound and signing in keep the sizes they had.
 - Text on liquid is black or white, as on today's glowing buttons, and reads at 4.5 or better on all three glow colours. The
   fourteen palettes pass that now. Two colours of your own may not: from pure blue the liquid gets so dark in one place and so
   bright in another that neither reads (2.4 at best). Liquid then lightens its own glow until black does.
@@ -261,7 +266,7 @@ Only in the app's own preferences. Nothing in here links to anything else.
 | `visualizer` | The light on the desktop | New value `tide`. |
 | `opacity`, `customBase`, `customAccent` | | None. |
 | `textSize` | How large the words are: `small`, `medium` or `large` | New (2026-12-17). Without it they are large, as drawn. |
-| `textBold` | Whether Liquid's words have its heavier weight | New (2026-12-17). Without it they have. |
+| `textBold` | Whether the words are a step heavier, in every style since 2026-12-28 | New (2026-12-17). Without it they are. |
 | `metLiquid` (my name) | Yes, once the switch to Liquid has been made, so that it happens only once | New, only with the first answer to question 1. |
 
 The switch is made when the app starts on the bar (`meetLiquid`), and not while `MENISCUS_LOOK` is set. Who never chose colours or a style
@@ -437,4 +442,4 @@ places are Liquid's, its parts are used and only what they are made of differs.
 - **macOS's icons stay macOS's.** Only what is behind them is ours.
 - **The Timeline stays on the desktop's edge** in all six. Instrument's ruler of the day on the bar is besides it.
   The pieces on the bar end above the ruler. Where macOS fills the bar itself, as with a window right behind it, there is none.
-- **The settings window** has Liquid's layout in all six, made of each style's parts.
+- **The settings window** is Liquid's in all six (2026-12-28). Before, it was made of each style's parts.

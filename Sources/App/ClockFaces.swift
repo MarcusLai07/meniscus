@@ -48,9 +48,9 @@ struct DigitalClock: View {
             HStack(alignment: .lastTextBaseline, spacing: 5) {
                 figures(words.figures.string(from: date).trimmingCharacters(in: .whitespaces))
                 VStack(alignment: .leading, spacing: 0) {
-                    if words.halves { Text(words.half.string(from: date)).font(.system(size: size(10), weight: .bold)) }
+                    if words.halves { Text(words.half.string(from: date)).font(.system(size: size(10), weight: theme.stepped(.bold))) }
                     if face != .minimal, face != .liquid {
-                        Text(String(format: "%02d", seconds)).font(.system(size: size(14), weight: .medium, design: face == .retro ? .monospaced : .rounded).monospacedDigit())
+                        Text(String(format: "%02d", seconds)).font(.system(size: size(14), weight: theme.stepped(.medium), design: face == .retro ? .monospaced : .rounded).monospacedDigit())
                             .contentTransition(.numericText(value: Double(seconds)))
                     }
                 }
@@ -58,9 +58,9 @@ struct DigitalClock: View {
             }
             .lineLimit(1)
             Text(date.formatted(.dateTime.weekday(.wide)))
-                .font(.system(size: size(face == .liquid ? 17 : 13), weight: face == .liquid ? heavy : .semibold, design: design))
+                .font(.system(size: size(face == .liquid ? 17 : 13), weight: face == .liquid ? heavy : theme.stepped(.semibold), design: design))
             Text(date.formatted(.dateTime.day().month(.wide)))
-                .font(.system(size: size(face == .liquid ? 13.5 : 12), weight: face == .liquid && isBold ? .semibold : .regular, design: design))
+                .font(.system(size: size(face == .liquid ? 13.5 : 12), weight: face == .liquid ? even : theme.stepped(.regular), design: design))
                 .foregroundStyle(Color(theme.secondaryText))
         }
         .animation(Motion.isReduced ? nil : .easeOut(duration: 0.2), value: seconds)
@@ -70,8 +70,9 @@ struct DigitalClock: View {
     private func size(_ drawn: CGFloat) -> CGFloat { theme.textLook.size(drawn) }
     /// For figures that are drawn rather than written.
     private var scale: CGFloat { size(38) / 38 }
-    private var isBold: Bool { theme.kit == .standard || theme.textLook.isBold }
-    private var heavy: Font.Weight { isBold ? .heavy : .semibold }
+    /// The liquid face's own. Only Liquid makes them lighter than they were drawn.
+    private var heavy: Font.Weight { theme.kit == .liquid ? theme.textLook.isBold ? .heavy : .semibold : theme.stepped(.heavy) }
+    private var even: Font.Weight { theme.kit == .liquid ? theme.textLook.isBold ? .semibold : .regular : theme.stepped(.semibold) }
 
     private var design: Font.Design {
         switch face {
@@ -87,13 +88,13 @@ struct DigitalClock: View {
         case .liquid:
             Text(text).font(.system(size: size(ClockWords.now.halves ? 46 : 54), weight: heavy, design: .rounded).monospacedDigit()).tracking(-1.5)
         case .neon, .orbit:
-            Text(text).font(.system(size: size(38), weight: .semibold, design: .rounded).monospacedDigit())
+            Text(text).font(.system(size: size(38), weight: theme.stepped(.semibold), design: .rounded).monospacedDigit())
                 .foregroundStyle(Neon.sweep(theme))
                 .shadow(color: Color(theme.glow[1]).opacity(face == .neon ? 0.75 : 0), radius: 8)
         case .classic:
-            Text(text).font(.system(size: size(38), weight: .regular, design: .serif).monospacedDigit())
+            Text(text).font(.system(size: size(38), weight: theme.stepped(.regular), design: .serif).monospacedDigit())
         case .minimal:
-            Text(text).font(.system(size: size(42), weight: .thin).monospacedDigit())
+            Text(text).font(.system(size: size(42), weight: theme.stepped(.thin)).monospacedDigit())
         case .flip:
             HStack(spacing: 3) { ForEach(Array(text.enumerated()), id: \.offset) { _, figure in card(figure) } }
                 .padding(.bottom, 4)
@@ -104,7 +105,7 @@ struct DigitalClock: View {
 
     @ViewBuilder private func card(_ figure: Character) -> some View {
         if figure.isNumber {
-            Text(String(figure)).font(.system(size: 30 * scale, weight: .bold, design: .rounded).monospacedDigit())
+            Text(String(figure)).font(.system(size: 30 * scale, weight: theme.stepped(.bold), design: .rounded).monospacedDigit())
                 .frame(width: 25 * scale, height: 38 * scale)
                 .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(theme.panelFill.mixed(with: theme.text, 0.14))))
                 .overlay(Rectangle().fill(Color(theme.panelFill)).frame(height: 1.5))
@@ -313,7 +314,7 @@ private struct Dial {
         ticks(60, from: 3, to: 5, 0.7, Color(theme.secondaryText), skipping: 5)
         ticks(12, from: 3, to: 7, 1.4, text)
         for number in 1 ... 12 {
-            context.draw(Text("\(number)").font(.system(size: 9.5 * unit, weight: .medium, design: .serif)).foregroundColor(text), at: point(Double(number) / 12, radius - 13.5 * unit))
+            context.draw(Text("\(number)").font(.system(size: 9.5 * unit, weight: theme.stepped(.medium), design: .serif)).foregroundColor(text), at: point(Double(number) / 12, radius - 13.5 * unit))
         }
         hand(hour, 0.46, 3.4, text)
         hand(minute, 0.72, 2.2, text)

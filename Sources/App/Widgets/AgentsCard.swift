@@ -55,7 +55,7 @@ struct AgentsCard: View {
     }
 
     private func mono(_ text: String, _ size: CGFloat = 12) -> some View {
-        Text(verbatim: text).font(.system(size: size, design: .monospaced)).fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: text).font(.system(size: size, weight: theme.stepped(.regular), design: .monospaced)).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
     }
 

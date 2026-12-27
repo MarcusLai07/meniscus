@@ -49,9 +49,10 @@ Wanted, in Marcus's words:
   way to show a level, and every part of the bar is drawn the same way. One opacity makes the bar and the Timeline see-through.
   **Liquid is the main design** (2026-12-17, [docs/THEMES.md](docs/THEMES.md)): pieces hang from the screen's edge and run
   together, panels pour out of them, and the battery, the day and a song are levels of liquid. An update switches to it
-  once and keeps the colours and opacity. The words come in three sizes, large as drawn, and Liquid's also without their
-  heavier weight (2026-12-17). Its second release draws Settings, the sound panel and signing in too, and adds Tide, the
-  Visualizer's third light: a sea at the foot of the desktop.
+  once and keeps the colours and opacity. The words come in three sizes, large as drawn, and in every style bold or
+  not (2026-12-28). Its second release draws the sound panel and signing in too, and adds Tide, the
+  Visualizer's third light: a sea at the foot of the desktop. The settings window is Liquid's in every style, and always in
+  the same colours (2026-12-28).
 - **Hide every system component and replace it with ours.**
 - **One combined status pill** at the right holding battery, date and time, and
   Control Center, in a single piece.

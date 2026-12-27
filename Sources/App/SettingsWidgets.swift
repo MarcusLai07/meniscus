@@ -3,7 +3,7 @@
 import BarModel
 import SwiftUI
 
-/// One widget: what it is, and how it shows. A kit may draw what is chosen beside it.
+/// One widget: what it is, and how it shows, with what is chosen drawn beside it.
 struct SettingsWidget<Lines: View>: View {
     var title: String
     var note: String
@@ -18,28 +18,20 @@ struct SettingsWidget<Lines: View>: View {
     }
 
     var body: some View {
-        switch theme.kit {
-        case .standard:
-            SettingsGroup(title: title, note: note, theme: theme) {
-                if let toggle { SettingsSwitch(label: toggle.label, isOn: toggle.isOn, theme: theme) }
+        HStack(spacing: 16) {
+            WidgetPicture(widget: picture, theme: theme)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 10) {
+                    SettingsTitle(text: title, theme: theme)
+                    Spacer(minLength: 6)
+                    if let toggle { Toggle(toggle.label, isOn: toggle.isOn).toggleStyle(LiquidSwitch(theme: theme)).accessibilityRepresentation { Toggle(toggle.label, isOn: toggle.isOn).toggleStyle(.switch) } }
+                }
+                SettingsNote(text: note, theme: theme)
                 lines
             }
-        case .liquid, .cut:
-            HStack(spacing: 16) {
-                WidgetPicture(widget: picture, theme: theme)
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(spacing: 10) {
-                        SettingsTitle(text: title, theme: theme)
-                        Spacer(minLength: 6)
-                        if let toggle { Toggle(toggle.label, isOn: toggle.isOn).toggleStyle(LiquidSwitch(theme: theme)).accessibilityRepresentation { Toggle(toggle.label, isOn: toggle.isOn).toggleStyle(.switch) } }
-                    }
-                    SettingsNote(text: note, theme: theme)
-                    lines
-                }
-            }
-            .padding(EdgeInsets(top: 13, leading: 13, bottom: 13, trailing: 16))
-            .background(SettingsCard(theme: theme))
         }
+        .padding(EdgeInsets(top: 13, leading: 13, bottom: 13, trailing: 16))
+        .background(SettingsCard(theme: theme))
     }
 }
 
@@ -176,14 +168,14 @@ struct WidgetPicture: View {
             tube.overlay { LinearGradient(colors: theme.liquid.map { Color($0) }, startPoint: .top, endPoint: .bottom).opacity(0.85).mask { Level(level: 0.64, climb: 1.4).fill() } }
                 .clipShape(theme.tablet)
                 .frame(width: 17, height: 58).offset(x: 10, y: 7)
-            if theme.cut == nil { Path { path in
+            Path { path in
                 path.move(to: CGPoint(x: 26, y: 40))
                 path.addQuadCurve(to: CGPoint(x: 38, y: 45), control: CGPoint(x: 29, y: 45))
                 path.addLine(to: CGPoint(x: 38, y: 49))
                 path.addQuadCurve(to: CGPoint(x: 26, y: 54), control: CGPoint(x: 29, y: 49))
                 path.closeSubpath()
             }
-            .fill(Color(theme.panelFill)) }
+            .fill(Color(theme.panelFill))
             VStack(alignment: .leading, spacing: 4) { line(26, 2.6); line(16, 2.6) }
                 .scaleEffect(x: widget == .timeline(.right) ? -1 : 1)
                 .frame(width: 54, height: 22)
@@ -269,13 +261,8 @@ struct SettingsNews: View {
     var theme: Theme
 
     var body: some View {
-        Group {
-            switch theme.kit {
-            case .standard: Text(Self.plain(notes)).font(.callout)
-            case .liquid, .cut: Text(coloured).font(theme.font(13.5, .regular)).lineSpacing(4).tint(Color(theme.link)).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+        Text(coloured).font(theme.font(13.5, .regular)).lineSpacing(4).tint(Color(theme.link)).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
     }
 
     private static func plain(_ notes: String) -> AttributedString {

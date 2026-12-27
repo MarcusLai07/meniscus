@@ -220,7 +220,7 @@ struct ClockText: View {
     private func counting(_ cue: Cue, _ now: Date, _ theme: Theme) -> some View {
         HStack(spacing: 5) {
             CueMark(theme: theme, color: cue.event.color)
-            Text(cue.text).fontWeight(.semibold).foregroundStyle(theme.cut == nil ? AnyShapeStyle(Neon.sweep(theme)) : AnyShapeStyle(Color(theme.legible(theme.liquid[0]))))
+            Text(cue.text).font(theme.font(13, .semibold, digits: true)).foregroundStyle(theme.cut == nil ? AnyShapeStyle(Neon.sweep(theme)) : AnyShapeStyle(Color(theme.legible(theme.liquid[0]))))
             Text(Self.text(now, .none))
         }
     }
