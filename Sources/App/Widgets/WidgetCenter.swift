@@ -81,6 +81,8 @@ final class WidgetCenter: ObservableObject {
 
     private(set) var host: WidgetHost
     private var made: [WidgetKind: Widget] = [:]
+    /// Something is open, waits on the person, or goes on with its card closed.
+    var isBusy: Bool { open != nil || !waits.isEmpty || made.values.contains(where: \.goesOn) }
     private var listening: [WidgetKind: AnyCancellable] = [:]
     private var isWaiting = false
     private let plain = DockPanel(takesKeys: false), typing = DockPanel(takesKeys: true)

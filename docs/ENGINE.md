@@ -77,7 +77,7 @@ Stage 1 keeps the parts as files in three targets rather than a target each:
 
 | Target | Pure? | Holds |
 | --- | --- | --- |
-| `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill, the menus cover and the backdrop shapes go), `Arrange` (wishes, covers over hidden items, the free gaps and the widget slot, 4.4), `Order` (which item to move next, 4.9), `Ink` (item pictures in the theme's colour, 4.8), `AppMenu` (menu entries, shortcuts, alternates), `Theme`, `BatteryHistory`, `Kept` (what is known of each running app). No AppKit; tested in `Tests/BarModelTests` |
+| `BarModel` | yes | `DisplayInfo`, `Item`, `ItemID`, `BarSnapshot`; `Identity` (stable IDs), `Layout` (one read → a snapshot per display, inferring the displays without focus, 005 A), `Plan` (where the pill, the menus cover and the backdrop shapes go), `Arrange` (wishes, covers over hidden items, the free gaps and the widget slot, 4.4), `Order` (which item to move next, 4.9), `Ink` (item pictures in the theme's colour, 4.8), `AppMenu` (menu entries, shortcuts, alternates), `Theme`, `BatteryHistory`, `Kept` (what is known of each running app), `Refusal` (when to start anew because apps refuse us, 4.1). No AppKit; tested in `Tests/BarModelTests` |
 | `Engine` | no | `Observer` (scans and signals → snapshots and the front app's menu titles), `MenuReader` (titles and entries), `MenuSelection` (the highlighted title), `WindowWatch` (bar windows, Mission Control, open menus), `Actuator` (presses and forwarded clicks), `Mover` (one Command-drag, 4.9), `Capture` (pictures of items, 2d), `PrivacyWatch` (microphone and camera in use, 2e), `BatteryRecorder`, `Geometry` |
 | `App` | no | `Surface` (tiles per display: backdrop, pill, menus cover, covers over hidden items, the widget, re-placing, hiding), the pill and its panels, the cover and its "⋯" menu (`AppMenusMenu`), the reveal bar (`HiddenViews`), `SettingsWindow`, `Gatherer` (when an item may be moved, 4.9) |
 | `MeniscusAX` | no | Accessibility helpers shared with the tools |
@@ -175,6 +175,13 @@ struct BarSnapshot { var time: Date; var display: DisplayInfo; var focused: Bool
 - **Identity:** key by owner and AX identifier; where there is no identifier, by
   ordinal among that owner's items, kept stable by frame order. Recreated elements
   (seen at 60 s) must keep their `ItemID`.
+- **Refused although we're allowed.** An app asks macOS whether we may read it when we first do, and keeps the answer for as long as we run. At a
+  login macOS couldn't tell for half a minute, so everything that had started before us said no, and the bar stayed macOS's own
+  ([research/028](../research/028-refused-at-login.md)). Such an app answers `apiDisabled`, and nothing else does. Then a second process
+  of ours (`SecondAsk`) asks the same apps, every 5 s for the first twelve times and then once a minute. After two yeses in a row
+  Meniscus starts anew (`Refusals`, by the rules of `Refusal`): at most three times an hour, and not while something is open, plays,
+  records or waits on the person. A yes is when at least as many of them answer as refuse, so that one that refuses everybody doesn't
+  stand in the way; when none says anything, it isn't one. The same goes for a start at which macOS says there is no permission at all.
 - **Overflow:** detect the indicator (`menu-bar-overflow-indicator` and `-expanded`
   from MenuBarAgent). While collapsed, items behind it are unknown; the snapshot says so
   instead of pretending the list is complete. An app whose items are all in there has no

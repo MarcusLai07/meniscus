@@ -9,8 +9,11 @@
 // pill's right-click menu.
 
 import AppKit
+import Engine
 
 setbuf(stdout, nil)
+// A second process of ours, only to be asked about anew: before anything of an app begins.
+if let status = SecondAsk.status(CommandLine.arguments) { exit(status) }
 let application = NSApplication.shared
 application.setActivationPolicy(.prohibited)
 let controller = MainActor.assumeIsolated { AppController() }
