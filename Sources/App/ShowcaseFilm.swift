@@ -43,15 +43,12 @@ final class ShowcaseFilm {
         return all.map { (starts: Int(($0.0 * rate).rounded(.up)), moves: $0.1) }.sorted { $0.starts < $1.starts }
     }()
 
-    private let theme = PanelPictures.look(.liquid), defaults: UserDefaults, host: WidgetHost, clock: ClockModel
+    private let theme = PanelPictures.look(.liquid), defaults = PassingDefaults(), host: WidgetHost, clock: ClockModel
     private let display = DisplayInfo(id: 1, frame: CGRect(origin: .zero, size: screen), barHeight: 33)
     private let battery = BatterySample(time: PanelPictures.now, percent: 80, watts: 9.4, charging: false, pluggedIn: false, minutesLeft: 214)
     private var drawn: [String: CGImage] = [:]
 
     init() {
-        let suite = "com.marcuslai.Meniscus.pictures.\(ProcessInfo.processInfo.processIdentifier)"
-        defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
         clock = ClockModel(access: .allowed, sample: AgendaEvent.samples(PanelPictures.now), face: .liquid)
         host = WidgetHost(defaults: defaults, clock: clock)
     }
@@ -59,10 +56,7 @@ final class ShowcaseFilm {
     /// `share`: which part of the frames, as several runs draw side by side.
     func draw(_ folder: URL, _ share: (part: Int, of: Int)) {
         Degrees.fixed = false
-        defer {
-            defaults.removePersistentDomain(forName: "com.marcuslai.Meniscus.pictures.\(ProcessInfo.processInfo.processIdentifier)")
-            Degrees.fixed = nil
-        }
+        defer { Degrees.fixed = nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if share.part == 0 { try? Self.parts.map { $0.moves ? "\($0.starts) moves\n" : "\($0.starts)\n" }.joined().write(to: folder.appendingPathComponent("film-parts.txt"), atomically: true, encoding: .utf8) }
         let frames = Int((Self.length * Self.rate).rounded())
