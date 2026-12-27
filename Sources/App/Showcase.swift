@@ -21,13 +21,9 @@ extension PanelPictures {
 
     static func showcase(_ folder: URL) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "com.marcuslai.Meniscus.pictures.\(ProcessInfo.processInfo.processIdentifier)", defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
         Degrees.fixed = false
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            Degrees.fixed = nil
-        }
+        defer { Degrees.fixed = nil }
+        let defaults = PassingDefaults()
         let host = WidgetHost(defaults: defaults, clock: ClockModel(access: .allowed, sample: AgendaEvent.samples(now)))
         for style in BarStyle.allCases { draw(desktop(look(style), host, title: style.name), screen, folder, "readme-style-\(style)") }
         for palette in Palette.all {

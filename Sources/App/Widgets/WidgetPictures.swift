@@ -9,10 +9,7 @@ extension PanelPictures {
     @MainActor static func saveWidgets(to path: String, _ kinds: [WidgetKind] = WidgetKind.allCases) {
         let folder = URL(fileURLWithPath: path, isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // Settings of its own, so that what the person chose doesn't show, and nothing is written over it.
-        let suite = "com.marcuslai.Meniscus.pictures.\(ProcessInfo.processInfo.processIdentifier)", defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = PassingDefaults()
         Degrees.fixed = false
         defer { Degrees.fixed = nil }
         let host = WidgetHost(defaults: defaults, clock: ClockModel(access: .allowed, sample: AgendaEvent.samples(now)))
