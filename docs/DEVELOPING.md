@@ -106,24 +106,14 @@ swift test                      # the pure model's tests
 swift run observe           # displays, top windows, status items, front app's menus
 swift run observe --attrs   # plus every Accessibility attribute of each item
 swift run watch 60 --frames # log Accessibility events and item frame changes
-swift run probe cover       # small, reversible experiments on the live bar:
-                            #   item | cover | press | click [cover] | clickat X Y |
-                            #   pressitem NAME [cover] | capture NAME | backdrop [level] |
-                            #   fsdetect | fullscreen [aux] [shield] (SCREEN=n for a display)
-swift run lab displays      # rounds 2 and 3: displays | clicktile | menus NAME | menucover NAME |
-                            #   relocate N | cost | slowapps | notch | mission | autohide |
-                            #   autohidetiming | statusitem S | overflow | appmenus |
-                            #   capture DIR | changes S | statusitems LETTER COUNT S | order |
-                            #   music DIR [look]
 ```
 
 `observe`, `watch` and the `meniscus` modes with `--` are read-only. The reveal bar's
 pictures need Screen Recording for the app you run it from; without it, it shows app
-icons. `probe` and `lab` draw panels, press or click
-items, or open Mission Control, and undo it before exiting. Read a mode's comment before
-running it: some move the pointer for a moment (put back afterwards) or switch focus. Allow the app you run it from under System Settings › Privacy &
+icons. Allow the app you run it from under System Settings › Privacy &
 Security › Accessibility to see the items; without it, it says so and stops
-after the windows. Findings are in [research/](../research/).
+after the windows. Findings are in [research/](../research/). `probe` and `lab`, which the notes there name, did the experiments on the
+live bar and were taken out on 2026-12-28. `git show v0.10.3:Sources/lab/main.swift` still has them.
 
 </details>
 
@@ -141,3 +131,11 @@ scripts/release.sh 0.2.0 .build/notes.md   # from main, with nothing uncommitted
 It runs the tests, packs the app, tags the commit, pushes, and puts the zip on GitHub. Without a file the notes list the
 commits since the last release; with `--dry-run` it only packs and zips. The version is in `VERSION`, and the icon in
 `Icon/AppIcon.icon`, which Xcode's Icon Composer opens.
+
+The packed app goes without most names of its own functions, which halves it, so a crash report shows addresses. The release keeps
+them on the Mac it was made on, and with them an address becomes a function, its file and its line. The load address is the first one on
+Meniscus's line under "Binary Images" in the report:
+
+```sh
+atos -o .build/release/Meniscus-0.2.0.dSYM -arch arm64 -l LOAD_ADDRESS ADDRESS
+```
