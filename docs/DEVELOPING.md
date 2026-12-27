@@ -80,6 +80,8 @@ swift run meniscus --panels DIR  # pictures of the panels and the pill in every 
 swift run meniscus --panels DIR --only weather,mail  # those widgets' pictures alone
 scripts/pictures.sh DIR [NAMES]  # the same pictures in a sixth of the time, or those with these words in their names
 swift run meniscus --check weather  # what that widget can read on this Mac, in counts; asks for nothing
+swift run meniscus --allowed [PIDS]  # whether macOS and these apps (with commas between) let it read them, in counts;
+                                #   the app asks itself this way when some refuse it
 scripts/same-pictures.sh OLD NEW  # compares two folders of those, byte for byte: they all show the
                                 #   same moment, so only a change to the drawing makes a difference,
                                 #   or another main display: draw both sets with the same one

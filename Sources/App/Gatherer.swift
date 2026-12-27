@@ -27,7 +27,7 @@ final class Gatherer {
     private let actuator: Actuator
     private let mover = Mover()
     private var wishes = Wishes()
-    private var moving = false
+    private(set) var moving = false
     private var lastMove = Date.distantPast
     private var pace = GatherPace()
     private var retry: Timer?

@@ -71,6 +71,8 @@ class Widget: ObservableObject {
     @Published private(set) var face: String
     /// Between `start` and `stop`.
     private(set) var isOn = false
+    /// It does something with its card closed that would end with the app.
+    var goesOn: Bool { false }
 
     init(_ kind: WidgetKind, host: WidgetHost, symbol: String) {
         (self.kind, self.host) = (kind, host)

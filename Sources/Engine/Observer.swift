@@ -13,6 +13,8 @@ import MeniscusAX
 public final class Observer {
     /// Called on the main thread when what the bar shows changes.
     public var onChange: (([BarSnapshot]) -> Void)?
+    /// Called on the main thread after a read, with the apps that refuse us, which they do for as long as we run (BarModel's `Refusal`).
+    public var onRefused: ((Set<pid_t>) -> Void)?
     public private(set) var snapshots: [BarSnapshot] = []
     /// The elements behind the items in `snapshots`, for pressing them.
     public private(set) var elements: [ItemID: AXUIElement] = [:]
@@ -55,6 +57,8 @@ public final class Observer {
     /// Those of them that don't answer at all. The system still shows a hung app's items, so
     /// they stay too, and their covers with them (seen live 2026-12-15).
     private var silent: Set<pid_t> = []
+    /// Those that say we aren't allowed.
+    private var refusing: Set<pid_t> = []
     /// While a bar is hidden, only Apple's items exist (seen live: 7 of 16): the others stay
     /// as last read until `holdLost` after every bar is back.
     private var barsAway = false
@@ -292,6 +296,7 @@ public final class Observer {
                 self.places = result.places
                 self.frontBar = result.front
                 self.menuBars = result.bars
+                self.onRefused?(result.refusing)
                 if result.snapshots != self.snapshots {
                     self.snapshots = result.snapshots
                     self.onChange?(result.snapshots)
@@ -306,7 +311,7 @@ public final class Observer {
 
     private func scan(full: Bool, all: Bool, apps: [(pid: pid_t, owner: String)], front: pid_t?)
         -> (snapshots: [BarSnapshot], elements: [ItemID: AXUIElement], places: [ItemID: AXUIElement], front: MenuBarRead?,
-            bars: [UInt32: MenuBarRead], again: Again, lost: Bool)?
+            bars: [UInt32: MenuBarRead], again: Again, lost: Bool, refusing: Set<pid_t>)?
     {
         let bar = front.map { MenuBarRead(pid: $0, titles: MenuReader.titles(pid: $0)) }
         // Titles the bar has no room for are zero wide; they stay in our menu but not in spans.
@@ -394,20 +399,30 @@ public final class Observer {
         var elements: [ItemID: AXUIElement] = [:]
         var places: [ItemID: AXUIElement] = [:]
         for entry in known { (elements[entry.id], places[entry.id]) = (entry.found.press, entry.found.element) }
-        return (snapshots, elements, places, bar, lastBars, changed ? .now : letsOut ? .soon : .no, !Set(lost.keys).isSubset(of: lostBefore))
+        return (snapshots, elements, places, bar, lastBars, changed ? .now : letsOut ? .soon : .no, !Set(lost.keys).isSubset(of: lostBefore), refusing)
     }
 
-    /// An app's part of the bar, and whether it didn't answer.
-    private static func extras(of pid: pid_t) -> (bar: AXUIElement?, silent: Bool) {
+    /// Whether an app says that this process isn't allowed to read it; nil if it said nothing.
+    static func isRefused(by pid: pid_t) -> Bool? {
+        switch extras(of: pid).error {
+        case .apiDisabled: true
+        // It has icons, or none.
+        case .success, .noValue, .attributeUnsupported: false
+        default: nil
+        }
+    }
+
+    /// An app's part of the bar, and how it answered.
+    private static func extras(of pid: pid_t) -> (bar: AXUIElement?, error: AXError) {
         let element = AXUIElementCreateApplication(pid)
         // One slow app must not hold up the bar (research 005 E).
         AXUIElementSetMessagingTimeout(element, 0.25)
         var value: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(element, "AXExtrasMenuBar" as CFString, &value)
         guard error == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
-            return (nil, error == .cannotComplete)
+            return (nil, error)
         }
-        return ((value as! AXUIElement), false)
+        return ((value as! AXUIElement), error)
     }
 
     private static func identifier(_ found: Found) -> String? {
@@ -445,10 +460,12 @@ public final class Observer {
         let running = Set(apps.map(\.pid))
         lost = lost.filter { running.contains($0.key) }
         silent.formIntersection(running)
+        refusing.formIntersection(running)
         var out: [Found] = []
         for app in apps where recheck || !withoutExtras.contains(app.pid) {
             let answer = Self.extras(of: app.pid)
-            if answer.silent { silent.insert(app.pid) } else { silent.remove(app.pid) }
+            if answer.error == .cannotComplete { silent.insert(app.pid) } else { silent.remove(app.pid) }
+            if answer.error == .apiDisabled { refusing.insert(app.pid) } else { refusing.remove(app.pid) }
             guard let extras = answer.bar else {
                 if !hadItems.contains(app.pid) {
                     withoutExtras.insert(app.pid)

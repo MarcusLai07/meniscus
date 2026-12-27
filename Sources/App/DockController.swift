@@ -211,6 +211,8 @@ final class DockController {
         DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.place() } }
     }
 
+    var isPanelOpen: Bool { previews.isOpen || folders.isOpen }
+
     /// The dock's own panels: one of the bar's opens.
     func closePanels() {
         previews.stop()

@@ -107,6 +107,8 @@ final class ToolsWidget: Widget {
         hear()
     }
 
+    override var goesOn: Bool { sound != nil || memo != .idle }
+
     override func stop() {
         take += 1
         keepHabitNames()

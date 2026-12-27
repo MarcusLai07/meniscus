@@ -10,6 +10,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let defaults = Bundle.main.bundleIdentifier == "com.marcuslai.Meniscus"
         ? .standard : UserDefaults(suiteName: "com.marcuslai.Meniscus") ?? .standard
     private let observer = Observer()
+    private lazy var refusals = Refusals(defaults: defaults)
     private let windows = WindowWatch()
     private lazy var actuator = Actuator(observer: observer)
     private let battery = BatteryRecorder(directory: FileManager.default
@@ -226,6 +227,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.gatherer.consider()
             if self?.settings.isOpen == true { self?.refreshSettings() }
         }
+        observer.onRefused = { [weak self] in self?.refusals.refused(by: $0) }
+        refusals.isClear = { [weak self] in self?.askWhetherUnused($0) }
         windows.onChange = { [weak self] state in self?.windowsChanged(state) }
         windows.onWindows = { [weak self] in self?.desktops.windowsMoved() }
         gatherer.ourWindows = { [weak self] in self?.surface.allWindows ?? [] }
@@ -296,10 +299,32 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// allowed.
     private func waitForAccess() {
         AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        // It may be allowed already and macOS couldn't tell, as after a login: then this process never hears of it.
+        refusals = Refusals(defaults: defaults, untrusted: CommandLine.arguments.count == 1)
         themeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
             guard AXIsProcessTrusted() else { return }
             timer.invalidate()
-            MainActor.assumeIsolated { self?.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification)) }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.refusals = Refusals(defaults: self.defaults)
+                self.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+            }
+        }
+    }
+
+    /// Nothing is open, plays, moves, records or waits on the person, which starting anew would end. Asked afresh, since what
+    /// `isRecording` knows is only for who asks all the time.
+    private func askWhetherUnused(_ done: @escaping (Bool) -> Void) {
+        func isUnused() -> Bool {
+            !settings.isOpen && !surface.panelOpen && dock?.isPanelOpen != true && NSApp.modalWindow == nil
+                && !widgets.isBusy && !gatherer.moving && windows.state.menuOwners.isEmpty && NSEvent.pressedMouseButtons == 0
+                && music?.model.playback.playing != true && music?.model.browsing != true
+                && !privacy.state.camera && !Updates.shared.state.isBusy
+        }
+        guard isUnused(), privacy.state.microphone else { return done(isUnused()) }
+        DispatchQueue.global(qos: .utility).async {
+            let anyone = Microphone.anyoneRecording()
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(!anyone && isUnused()) } }
         }
     }
 
