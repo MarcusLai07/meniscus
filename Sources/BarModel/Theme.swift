@@ -252,6 +252,12 @@ public struct Look: Hashable, Sendable {
     }
 }
 
+extension Theme {
+    /// What Settings is drawn in, whatever is chosen for the bar and the dock (docs/THEMES.md): nothing in it moves or changes as
+    /// looks are tried.
+    public static let settings = Look(palette: "meniscus", style: .liquid).theme
+}
+
 public struct Theme: Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String

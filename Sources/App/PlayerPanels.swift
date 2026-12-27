@@ -6,12 +6,12 @@ import SwiftUI
 
 extension Theme {
     /// What the sound and signing in are drawn with. Their words follow Text size as Liquid draws them; Classic keeps the
-    /// sizes they had before it came, as they draw what they drew.
+    /// sizes they had before it came. Bold text is for all of them.
     var overTheSite: Theme {
         switch kit {
         case .standard:
             var theme = self
-            theme.textLook = TextLook()
+            theme.textLook = TextLook(isBold: textLook.isBold)
             return theme
         case .liquid, .cut: return self
         }

@@ -77,13 +77,11 @@ struct CutRail: ViewModifier {
 /// On or off: words where the style has words for it, else a knob.
 struct CutSwitchFace: View {
     var isOn: Bool
-    var tint: RGBA?
-    var small: Bool
     var theme: Theme
 
     var body: some View {
         if let cut = theme.cut {
-            let fill = tint ?? theme.liquid[0], high: CGFloat = small ? 20 : 24
+            let fill = theme.liquid[0], high: CGFloat = 24
             switch cut.meter {
             case .cells, .field, .rule:
                 HStack(spacing: 0) {
@@ -104,16 +102,16 @@ struct CutSwitchFace: View {
                         theme.tablet.fill(Color(cut.meter == .scale ? isOn ? fill : theme.quiet : isOn ? RGBA.ink(on: [fill]) : theme.text)).frame(width: knob, height: knob).padding(3)
                     }
                 }
-                .frame(width: small ? 36 : 44, height: high)
+                .frame(width: 44, height: high)
             }
         }
     }
 
     private func word(_ text: String, _ lit: Bool, _ fill: RGBA, _ cut: Cut, _ high: CGFloat) -> some View {
         let ruled = cut.meter == .rule, ink: RGBA = !lit ? theme.quiet : ruled ? theme.text : .ink(on: [fill])
-        return Text(text).font(theme.font(small ? 11 : 12.5, lit ? .bold : .medium)).lineLimit(1).fixedSize().foregroundStyle(Color(ink))
-            .frame(minWidth: small ? 24 : 30).padding(.horizontal, 2).frame(height: high)
-            .background { if lit { if ruled { Color(tint ?? theme.text).frame(height: 2).frame(maxHeight: .infinity, alignment: .bottom).padding(.horizontal, 4) } else { Color(fill) } } }
+        return Text(text).font(theme.font(12.5, lit ? .bold : .medium)).lineLimit(1).fixedSize().foregroundStyle(Color(ink))
+            .frame(minWidth: 30).padding(.horizontal, 2).frame(height: high)
+            .background { if lit { if ruled { Color(theme.text).frame(height: 2).frame(maxHeight: .infinity, alignment: .bottom).padding(.horizontal, 4) } else { Color(fill) } } }
     }
 }
 

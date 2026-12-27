@@ -267,9 +267,7 @@ struct WeatherSettings: View {
                 Text(widget.place.map { [$0.name, $0.country].filter { !$0.isEmpty }.joined(separator: ", ") } ?? "None yet")
                     .font(theme.font(13.5, .medium)).foregroundStyle(Color(theme.secondaryText)).lineLimit(1)
             }
-            // Or macOS's form sets what is typed against the right.
             CardField(prompt: widget.place == nil ? "Type a city and press Return" : "Another city, then Return", text: $widget.query, symbol: "magnifyingglass", theme: theme) { widget.search() }
-                .labelsHidden().multilineTextAlignment(.leading)
             WeatherMatches(widget: widget, theme: theme)
         }
         .onAppear { widget.load() }

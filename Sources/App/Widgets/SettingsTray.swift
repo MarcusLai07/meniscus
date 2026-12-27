@@ -15,20 +15,10 @@ struct WidgetLine<Value: Hashable>: View {
     var open: () -> Void
 
     var body: some View {
-        switch theme.kit {
-        case .standard:
-            LabeledContent {
-                HStack(spacing: 8) {
-                    Picker("Show \(entry.title)", selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().fixedSize()
-                    chevron
-                }
-            } label: { name(.system(size: 13), .caption) }
-        case .liquid, .cut:
-            HStack(spacing: 8) {
-                name(theme.font(14.5, .bold), theme.font(12, .medium))
-                LiquidMenu(label: "Show \(entry.title)", selection: $selection, options: options, width: 148, isQuiet: !isOn, theme: theme)
-                chevron
-            }
+        HStack(spacing: 8) {
+            name(theme.font(14.5, .bold), theme.font(12, .medium))
+            LiquidMenu(label: "Show \(entry.title)", selection: $selection, options: options, width: 148, isQuiet: !isOn, theme: theme)
+            chevron
         }
     }
 
@@ -37,12 +27,12 @@ struct WidgetLine<Value: Hashable>: View {
             HStack(spacing: 12) {
                 icon
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.title).font(large).foregroundStyle(theme.kit == .standard ? AnyShapeStyle(.primary) : AnyShapeStyle(Color(theme.text)))
+                    Text(entry.title).font(large).foregroundStyle(Color(theme.text))
                     HStack(spacing: 4) {
-                        if trouble != nil { Image(systemName: "exclamationmark.triangle").font(.system(size: 10, weight: .bold)).foregroundStyle(theme.kit == .standard ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(theme.mark))) }
+                        if trouble != nil { Image(systemName: "exclamationmark.triangle").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(theme.mark)) }
                         Text(trouble ?? entry.line)
                     }
-                    .font(small).foregroundStyle(theme.kit == .standard ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(trouble == nil ? theme.quiet : theme.text)))
+                    .font(small).foregroundStyle(Color(trouble == nil ? theme.quiet : theme.text))
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -55,18 +45,16 @@ struct WidgetLine<Value: Hashable>: View {
     /// Lit while the widget is on.
     private var icon: some View {
         Image(systemName: entry.symbol).font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 34)
-            .foregroundStyle(isOn ? AnyShapeStyle(Color(theme.kit == .standard ? theme.accent.ink : theme.onLiquid)) : theme.kit == .standard ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(theme.quiet)))
+            .foregroundStyle(Color(isOn ? theme.onLiquid : theme.quiet))
             .background {
-                if let cut = theme.cut { Ground(theme: theme, shape: Tablet(radius: cut.control.map { min($0, 9) }), fill: isOn ? theme.liquid[0] : theme.soft) }
-                else if !isOn { theme.block(9).fill(theme.kit == .standard ? Color.primary.opacity(0.08) : Color(theme.text).opacity(0.08)) }
-                else if theme.kit == .standard { theme.block(9).fill(Color(theme.accent)) } else { theme.block(9).fill(theme.dip) }
+                if isOn { theme.block(9).fill(theme.dip) } else { theme.block(9).fill(Color(theme.text).opacity(0.08)) }
             }
             .accessibilityHidden(true)
     }
 
     private var chevron: some View {
         // Only for the pointer: the name is the button for the keyboard and VoiceOver.
-        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.kit == .standard ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(theme.quiet)))
+        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Color(theme.quiet))
             .frame(width: 18, height: 32).contentShape(Rectangle()).onTapGesture(perform: open)
             .help("\(entry.title) settings").accessibilityHidden(true)
     }

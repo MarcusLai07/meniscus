@@ -4,7 +4,6 @@
 
 import AppKit
 import BarModel
-import Combine
 import Engine
 import SwiftUI
 
@@ -65,9 +64,6 @@ struct SettingsState: Equatable {
 
 final class SettingsModel: ObservableObject {
     @Published var state = SettingsState()
-    /// What the window itself was laid out with when it was opened. It keeps that until it closes, or what is under the pointer
-    /// would move away as other styles are tried. Its colours follow at once, as do the small bar and the real one.
-    var opened = Look()
     /// As if Reduce transparency were on, for a picture.
     var isSolid = false
     @Published var page = SettingsPage.look { didSet { if page != oldValue, page != .widgets { widget = nil } } }
@@ -102,34 +98,27 @@ final class SettingsModel: ObservableObject {
     var stopRecording: () -> Void = {}
     var copyDockApps: () -> Void = {}
     var allowCapture: () -> Void = {}
-
-    /// What the window is drawn with. It is always solid.
-    var theme: Theme {
-        var look = state.look
-        look.opacity = 1
-        guard opened.theme.kit != look.theme.kit || opened.text != look.text else { return look.theme }
-        (look.style, look.text) = (opened.theme.style, opened.text)
-        return look.theme
-    }
 }
 
 struct SettingsView: View {
+    static let size = CGSize(width: 600, height: 712)
+
     @ObservedObject var model: SettingsModel
     @ObservedObject var clock: ClockModel
     var updates: Updates
-    /// Other than the window's own, for a picture.
-    var height: CGFloat?
+    /// Less on a low display, and more for a picture.
+    var height = size.height
 
     var body: some View {
-        let theme = model.theme, sizes = theme.kit.settings
+        let theme = Theme.settings
         SettingsBack(theme: theme) {
             VStack(spacing: 0) {
                 SettingsChoice(label: "Page", selection: $model.page, options: SettingsPage.allCases.map { ($0, $0.rawValue) }, kind: .tabs, theme: theme)
-                    .padding(sizes.tabs)
+                    .padding(EdgeInsets(top: 46, leading: 24, bottom: 0, trailing: 24))
                 switch model.page {
                 case .look: LookPage(model: model, theme: theme)
                 case .icons: IconsPage(model: model, theme: theme)
-                case .clock: ClockPage(clock: clock, theme: theme)
+                case .clock: ClockPage(clock: clock, style: model.state.look.theme.style, theme: theme)
                 case .widgets:
                     switch model.widget {
                     case nil: WidgetsPage(model: model, theme: theme)
@@ -140,7 +129,7 @@ struct SettingsView: View {
                 case .general: GeneralPage(model: model, updates: updates, theme: theme)
                 }
             }
-            .frame(width: sizes.window.width, height: height ?? sizes.window.height)
+            .frame(width: Self.size.width, height: height)
         }
     }
 }
@@ -156,7 +145,6 @@ private struct WidgetsPage: View {
             groups.onAppear {
                 guard let left = model.left else { return }
                 model.left = nil
-                // macOS's form doesn't follow this, now or a moment later, and starts at its top (tried 2026-12-23).
                 list.scrollTo(left, anchor: .center)
             }
         }
@@ -263,7 +251,7 @@ private struct LargeWidgetPage: View {
                 SettingsChoice(label: "Light on the desktop", selection: Binding(get: { model.state.visualizer }, set: model.setVisualizer),
                                options: Self.visualizer, kind: .card, theme: theme)
                 if let hindrance = state.hindrance {
-                    SettingsAlert(text: hindrance.text, theme: theme).font(.callout)
+                    SettingsAlert(text: hindrance.text, theme: theme)
                     if hindrance == .silence {
                         SettingsButton(title: "Privacy Settings…", theme: theme) {
                             if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(pane) }
@@ -292,15 +280,14 @@ private struct LookPage: View {
     var theme: Theme
 
     var body: some View {
-        let look = model.state.look, above = theme.kit.settings.previewAbove, solid = reduced || model.isSolid
+        let look = model.state.look, solid = reduced || model.isSolid
         SettingsPageBody(theme: theme) {
-            if above { BarPreview(theme: look.theme, menus: model.state.menus, under: 46) }
+            BarPreview(theme: look.theme, menus: model.state.menus, under: 46)
             SettingsGroup(
                 title: "Colours",
                 note: "The same colours run through the bar, its panels and the widgets. macOS draws the app icons white or black "
                     + "to suit your wallpaper, so choose a background they read on.", theme: theme
             ) {
-                if !above { BarPreview(theme: look.theme, menus: model.state.menus) }
                 swatches(look)
                 if look.palette == "custom" {
                     SettingsColour(label: "Background", colour: colour(\.base), theme: theme)
@@ -308,23 +295,19 @@ private struct LookPage: View {
                 }
                 SettingsSwitch(label: "Battery and load in green, yellow and red", isOn: Binding(get: { look.levels }, set: { on in change { $0.levels = on } }), theme: theme)
             } trailing: {
-                if above { name(look) }
+                SettingsNote(text: look.colours.name, theme: theme).fixedSize()
             }
             SettingsGroup(
                 title: "Style",
                 note: solid ? "Everything stays solid while Reduce transparency is on in System Settings."
                     : "Opacity is for the bar and the Timeline. The panels that open from the bar stay solid.", theme: theme
             ) {
-                SettingsStyles(style: Binding(get: { look.theme.style }, set: { style in change { $0.style = style } }), palette: look.colours, theme: theme)
+                LiquidStyles(label: "Style", style: Binding(get: { look.theme.style }, set: { style in change { $0.style = style } }), palette: look.colours, theme: theme)
                 SettingsSlider(label: "Opacity", value: Binding(get: { solid ? 1 : look.opacity }, set: { opacity in change { $0.opacity = opacity } }), theme: theme)
                     .disabled(solid)
                 SettingsChoice(label: "Text size", selection: Binding(get: { look.text.size }, set: { size in change { $0.text.size = size } }),
                                options: TextLook.Size.allCases.map { ($0, $0.name) }, kind: .few, theme: theme)
-                // Only Liquid draws its words heavier than macOS does. Its own window keeps the line, or the styles would move as they are tried.
-                if look.theme.kit != .standard || theme.kit != .standard {
-                    SettingsSwitch(label: "Bold text", isOn: Binding(get: { look.text.isBold }, set: { bold in change { $0.text.isBold = bold } }), theme: theme)
-                        .disabled(look.theme.kit != .liquid)
-                }
+                SettingsSwitch(label: "Bold text", isOn: Binding(get: { look.text.isBold }, set: { bold in change { $0.text.isBold = bold } }), theme: theme)
                 SettingsChoice(label: "App menus", selection: Binding(get: { model.state.menus }, set: model.setMenus),
                                options: AppMenus.allCases.map { ($0, $0.name) }, theme: theme)
             }
@@ -333,21 +316,16 @@ private struct LookPage: View {
 
     private func swatches(_ look: Look) -> some View {
         let custom = Look(palette: "custom", base: look.base, accent: look.accent).colours
-        return VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 8), spacing: 8) {
-                ForEach(Palette.all + [custom]) { palette in
-                    Button { change { $0.palette = palette.id } } label: { SettingsSwatch(palette: palette, chosen: palette.id == look.palette, theme: theme) }
-                        .buttonStyle(.plain)
-                        .help(palette.name)
-                        .accessibilityLabel(palette.name)
-                        .accessibilityAddTraits(palette.id == look.palette ? .isSelected : [])
-                }
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 8), spacing: 8) {
+            ForEach(Palette.all + [custom]) { palette in
+                Button { change { $0.palette = palette.id } } label: { LiquidSwatch(palette: palette, chosen: palette.id == look.palette, theme: theme) }
+                    .buttonStyle(.plain)
+                    .help(palette.name)
+                    .accessibilityLabel(palette.name)
+                    .accessibilityAddTraits(palette.id == look.palette ? .isSelected : [])
             }
-            if !theme.kit.settings.previewAbove { name(look).frame(maxWidth: .infinity) }
         }
     }
-
-    private func name(_ look: Look) -> some View { SettingsNote(text: look.colours.name, theme: theme).fixedSize() }
 
     private func colour(_ part: WritableKeyPath<Look, RGBA>) -> Binding<Color> {
         Binding(get: { Color(model.state.look[keyPath: part]) }, set: { color in
@@ -409,6 +387,8 @@ private struct IconsPage: View {
 
 private struct ClockPage: View {
     @ObservedObject var clock: ClockModel
+    /// The bar's.
+    var style: BarStyle
     var theme: Theme
 
     var body: some View {
@@ -416,20 +396,21 @@ private struct ClockPage: View {
             SettingsGroup(title: "Clock", theme: theme) {
                 HStack(spacing: 0) {
                     ForEach(ClockFace.allCases) { face in
-                        Button { clock.face = face } label: { SettingsFace(face: face, chosen: face == clock.face, theme: theme) }
+                        Button { clock.face = face } label: { SettingsFace(face: face, chosen: face == clock.face, style: style, theme: theme) }
                             .buttonStyle(.plain)
                             .accessibilityLabel(face.name)
                             .accessibilityAddTraits(face == clock.face ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, theme.kit.settings.widens)
+                // Seven need more than a line's width.
+                .padding(.horizontal, -10)
             }
             SettingsGroup(note: "From ten minutes before, the clock shows the minutes left in place of the date, with a button to join a video call.", theme: theme) {
                 SettingsSwitch(label: "Count down to the next event", isOn: $clock.countsDown, theme: theme)
             }
             if let note = clock.access.note {
                 SettingsGroup(title: "Calendars", theme: theme) {
-                    SettingsAlert(text: note.text, symbol: note.symbol, theme: theme).foregroundStyle(.secondary)
+                    SettingsAlert(text: note.text, symbol: note.symbol, theme: theme)
                     if clock.access == .unasked { SettingsButton(title: "Show My Events…", theme: theme) { clock.ask() } }
                     if clock.access == .refused { SettingsButton(title: "Calendar Settings…", theme: theme) { clock.openPrivacySettings() } }
                 }
@@ -444,8 +425,6 @@ private struct ClockPage: View {
                 }
             }
         }
-        .toggleStyle(.switch)
-        .controlSize(.small)
     }
 
     private var accounts: [(name: String, calendars: [CalendarChoice])] {
@@ -467,9 +446,8 @@ private struct GeneralPage: View {
     var theme: Theme
 
     var body: some View {
-        let tank = theme.kit.settings.tank
         SettingsPageBody(theme: theme) {
-            if let tank { SettingsTank(version: updates.version, theme: theme).frame(height: tank) }
+            SettingsTank(version: updates.version, theme: theme).frame(height: 168)
             if let login = model.state.login {
                 SettingsGroup(title: "When You Log In", theme: theme) {
                     SettingsSwitch(label: "Open Meniscus", isOn: Binding(get: { login != .off }, set: model.setLogin), theme: theme)
@@ -480,16 +458,15 @@ private struct GeneralPage: View {
                     }
                 }
             }
-            if let version = updates.version {
+            if updates.version != nil {
                 SettingsGroup(
                     title: "Updates",
                     note: "It looks once a day on its own page on GitHub, and needs no sign-in for it. "
                         + "An update restarts Meniscus, so music in its player stops. The version before goes to the Trash.", theme: theme
                 ) {
-                    if tank == nil { SettingsLine(label: "This is Meniscus \(version)", theme: theme) { check } }
                     found
                 } trailing: {
-                    if tank != nil { check }
+                    check
                 }
             } else {
                 SettingsGroup(title: "Updates", theme: theme) { SettingsRemark(text: "Only the packed app can update itself.", theme: theme) }
@@ -526,7 +503,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     let model = SettingsModel()
     private let clock: ClockModel
     private var window: NSWindow?
-    private var colours: AnyCancellable?
     /// The app to give focus back to: going background-only again would leave it to chance.
     private var previous: NSRunningApplication?
     var onClose: () -> Void = {}
@@ -538,33 +514,24 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     init(clock: ClockModel) { self.clock = clock }
 
-    /// A window in the kit that is chosen now, not shown yet.
+    /// Not shown yet.
     @MainActor func make() -> NSWindow {
-        model.opened = model.state.look
-        let kit = model.theme.kit
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: kit.settings.window),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        // It scrolls, so a low display can have less of it: the first one, where a new window is and `center()` leaves it.
+        let theme = Theme.settings, height = min(SettingsView.size.height, NSScreen.screens.first.map { $0.visibleFrame.height - 12 } ?? .infinity)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsView.size.width, height: height),
+                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Meniscus"
         window.isReleasedWhenClosed = false
-        let view = NSHostingView(rootView: SettingsView(model: model, clock: clock, updates: .shared))
-        switch kit {
-        case .standard: break
-        case .liquid, .cut:
-            // The page goes up under the title bar, whose buttons follow its colours.
-            window.styleMask.insert(.fullSizeContentView)
-            (window.titlebarAppearsTransparent, window.titleVisibility) = (true, .hidden)
-            // Only for its height, which puts the buttons further in.
-            (window.toolbar, window.toolbarStyle, window.titlebarSeparatorStyle) = (NSToolbar(), .unifiedCompact, .none)
-            view.safeAreaRegions = []
-            colours = model.$state.map(\.look).removeDuplicates().sink { [weak window] look in
-                guard let window else { return }
-                let theme = Theme(look.colours, style: .liquid)
-                window.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
-                window.backgroundColor = NSColor(Color(theme.panelFill))
-            }
-        }
+        // The page goes up under the title bar.
+        (window.titlebarAppearsTransparent, window.titleVisibility) = (true, .hidden)
+        // Only for its height, which puts the buttons further in.
+        (window.toolbar, window.toolbarStyle, window.titlebarSeparatorStyle) = (NSToolbar(), .unifiedCompact, .none)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(Color(theme.panelFill))
+        let view = NSHostingView(rootView: SettingsView(model: model, clock: clock, updates: .shared, height: height))
+        view.safeAreaRegions = []
         window.contentView = view
-        if kit != .standard { window.setContentSize(kit.settings.window) }
+        window.setContentSize(CGSize(width: SettingsView.size.width, height: height))
         return window
     }
 
@@ -589,7 +556,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         if NSColorPanel.sharedColorPanelExists { NSColorPanel.shared.close() }
-        (window, colours) = (nil, nil)
+        window = nil
         if let previous, !previous.isTerminated {
             NSApp.yieldActivation(to: previous)
             previous.activate(from: .current)

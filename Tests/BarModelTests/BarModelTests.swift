@@ -1443,8 +1443,19 @@ let testAppMenus = [(10.0, 44.0), (43, 84), (83, 125), (124, 168), (167, 217), (
         let weights = { (bold: Bool, kit: Kit) in [3, 4, 5, 6, 7, 8].map { TextLook(isBold: bold).weight($0, kit) } }
         #expect(weights(true, .liquid) == [4, 5, 6, 7, 8, 8])
         #expect(weights(false, .liquid) == [3, 3, 4, 5, 5, 5])
-        // The other styles have no such step, so there is nothing to choose.
-        #expect(weights(true, .standard) == [3, 4, 5, 6, 7, 8] && weights(false, .standard) == [3, 4, 5, 6, 7, 8])
+        // So does every other style, which is as it was drawn without.
+        for kit in [Kit.standard, .cut] {
+            #expect(weights(true, kit) == [4, 5, 6, 7, 8, 8])
+            #expect(weights(false, kit) == [3, 4, 5, 6, 7, 8])
+        }
+    }
+
+    /// It leans on what a look is without any choice, and its window is dark.
+    @Test func settingsHasOneLook() {
+        let theme = Theme.settings
+        #expect(theme.style == .liquid && theme.id == "meniscus" && theme.opacity == 1)
+        #expect(theme.textLook == TextLook(size: .large, isBold: true))
+        #expect(theme.panelFill.ink == RGBA(0xFFFFFF))
     }
 
     @Test func opacityStopsAtRoundNumbers() {

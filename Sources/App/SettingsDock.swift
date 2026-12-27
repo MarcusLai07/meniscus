@@ -107,8 +107,8 @@ private struct NoticePlacePicker: View {
     var theme: Theme
 
     var body: some View {
-        let line = theme.kit == .standard ? Color.primary : Color(theme.text), chosen = theme.kit == .standard ? Color.accentColor : Color(theme.accent)
-        let shape = RoundedRectangle(cornerRadius: theme.cut?.control == 0 ? 0 : 9, style: .continuous)
+        let line = Color(theme.text), chosen = Color(theme.accent)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         Grid(horizontalSpacing: 0, verticalSpacing: 0) {
             ForEach([-1, 0, 1], id: \.self) { row in
                 GridRow {

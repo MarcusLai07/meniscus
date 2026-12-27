@@ -152,6 +152,12 @@ enum PanelPictures {
         }
         let cues = VStack(spacing: 9) { ForEach([8.0, 10, 0], id: \.self) { pill(Theme(.named("meniscus"), style: .liquid), sample(55), [cue($0)]).frame(width: 211, height: 27) } }
         draw(onWall(cues, Theme(.named("meniscus"), style: .liquid)), CGSize(width: 240, height: 115), folder, "cue-liquid")
+        for style in BarStyle.allCases where style.cut != nil {
+            for bold in [true, false] {
+                let theme = Look(palette: colours[style] ?? "nord", style: style, text: TextLook(isBold: bold)).theme
+                draw(onWall(VStack(spacing: 9) { ForEach([8.0, 10, 0], id: \.self) { pill(theme, sample(55), [cue($0)]).frame(width: 211, height: 27) } }, theme), CGSize(width: 240, height: 115), folder, "cue-\(style)\(bold ? "" : "-light")")
+            }
+        }
         // The battery in Liquid, four times as large: at every level, and charging with bubbles.
         for palette in ["meniscus", "ocean", "mono"] {
             let theme = Theme(.named(palette), style: .liquid)
@@ -239,7 +245,8 @@ enum PanelPictures {
         // The sizes and weights to choose for the words.
         let texts: [(String, BarStyle, TextLook)] = [("small", .liquid, TextLook(size: .small)), ("small-light", .liquid, TextLook(size: .small, isBold: false)),
                                                      ("medium-light", .liquid, TextLook(size: .medium, isBold: false)), ("light", .liquid, TextLook(isBold: false)),
-                                                     ("small-classic", .classic, TextLook(size: .small)), ("large-classic", .classic, TextLook())]
+                                                     ("small-classic", .classic, TextLook(size: .small)), ("large-classic", .classic, TextLook()), ("light-classic", .classic, TextLook(isBold: false))]
+            + BarStyle.allCases.filter { $0.cut != nil }.flatMap { [("large-\($0)", $0, TextLook()), ("light-\($0)", $0, TextLook(isBold: false))] }
         for (name, style, text) in texts {
             let look = Look(palette: "ocean", style: style, text: text).theme, model = ClockModel(access: .allowed, sample: AgendaEvent.samples(now), face: .liquid)
             let view = BatteryView(theme: look, latest: powers[1].2, history: history, sample: (powers[1].1, 100)) {}
@@ -274,189 +281,122 @@ enum PanelPictures {
             SettingsItem(id: ItemID(owner: "sample.\(index)", key: "#0"), name: "App \(index)", detail: "", icon: NSImage(systemSymbolName: "\(index).square", accessibilityDescription: nil),
                          pictureWidth: 22, hidden: index > 5, onBar: true, movable: index > 2, noRoom: index == 1)
         }
-        settings.state.look = Look(palette: "custom")
-        let usual = Kit.standard.settings.window
+        let ours = Look(palette: "meniscus", style: .liquid, opacity: 0.4), size = SettingsView.size, height = size.height
+        settings.state.look = ours
         func whole(_ page: SettingsPage, _ height: CGFloat, _ name: String, _ widget: WidgetEntry? = nil) {
             (settings.page, settings.widget) = (page, widget)
             defer { settings.widget = nil }
-            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: .latest(now), version: Version("0.2.0")), height: height).background(Color(NSColor.windowBackgroundColor)),
-                 CGSize(width: settings.theme.kit.settings.window.width, height: height), folder, "settings-\(name)")
+            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: .latest(now), version: Version("0.2.0")), height: height), CGSize(width: size.width, height: height), folder, "settings-\(name)")
         }
         let large: [WidgetEntry] = [.music, .workspaces, .timeline, .visualizer]
-        for page in SettingsPage.allCases { whole(page, usual.height, page.rawValue.lowercased()) }
-        // The dock on, with what its page shows only at times.
-        let dockOn = SettingsDock(on: true, size: 56, hides: true, taken: "⌃⌥Space", hiddenAlready: true, copied: 2)
-        settings.state.dock = dockOn
-        whole(.dock, 1080, "dock-on")
-        settings.state.dock = SettingsDock()
-        // All of a page at once, in a window as high as it needs.
-        settings.state.look = Look(palette: "ocean", style: .liquid, opacity: 0.4, text: TextLook(size: .medium, isBold: false))
-        whole(.look, 620, "look-whole")
-        // What a page shows only at times: two colours of one's own, more icons and calendars than fit, and what is in the way.
+        for page in SettingsPage.allCases { whole(page, height, page.rawValue.lowercased()) }
+        whole(.look, height * 0.8, "look-low")
         let few = (clock, settings.state)
-        settings.state.look.palette = "custom"
-        whole(.look, 720, "look-own")
+        // All of a page at once, in a window as high as it needs: what is chosen shows only in the small bar, and as the first clock.
+        for style in BarStyle.allCases {
+            settings.state.look = Look(palette: colours[style] ?? "ocean", style: style, text: TextLook(size: .medium, isBold: false))
+            whole(.look, 1040, "look-\(style)")
+            whole(.clock, height, "clock-\(style)")
+        }
+        settings.state.look = Look(palette: "custom", style: .liquid, base: RGBA(0xF1ECE2), accent: RGBA(0xFF5CAA), opacity: 0.4)
+        whole(.look, 1140, "look-own")
+        settings.state.look = ours
+        settings.isSolid = true
+        whole(.look, 1040, "look-solid")
+        settings.isSolid = false
+        // What a page shows only at times: more icons and calendars than fit, and what is in the way.
         settings.state.items = (1 ... 40).map { index in
             SettingsItem(id: ItemID(owner: "sample.\(index)", key: "#0"), name: "App \(index)", detail: index % 4 == 0 ? "Icon \(index)" : "", icon: NSImage(systemSymbolName: "\(index).square", accessibilityDescription: nil),
                          symbol: index % 7 == 0 ? "wifi" : nil, pictureWidth: 22, hidden: index > 34, onBar: index % 9 != 0, movable: index % 5 != 0)
         }
         settings.state.captureAllowed = true
-        let icons = settings.state.items
-        whole(.icons, usual.height, "icons-many")
-        whole(.icons, 1700, "icons-whole")
+        whole(.icons, height, "icons-many")
+        whole(.icons, 2100, "icons-whole")
         settings.state.items = []
-        whole(.icons, usual.height, "icons-none")
+        whole(.icons, height, "icons-none")
+        settings.state = few.1
         clock = ClockModel(access: .allowed, sample: [], calendars: (0 ..< 30).map { index in
             CalendarChoice(id: "\(index)", name: "Calendar \(index + 1)", account: ["Home", "Work", "Club", "Other"][index % 4], color: RGBA([0x30D158, 0xBF5AF2, 0xFF9F0A, 0x0A84FF, 0xFF453A][index % 5]))
         }, off: ["1", "2", "5", "9", "13", "17", "21", "25", "29"])
-        let many = clock
-        whole(.clock, usual.height, "clock-many")
-        whole(.clock, 1500, "clock-whole")
+        whole(.clock, height, "clock-many")
+        whole(.clock, 1700, "clock-whole")
         for (name, access) in [("ask", CalendarReader.Access.unasked), ("refused", .refused)] {
             clock = ClockModel(access: access, sample: [])
-            whole(.clock, usual.height, "clock-\(name)")
+            whole(.clock, height, "clock-\(name)")
         }
+        clock = few.0
         (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
         (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
         whole(.widgets, 420, "widgets-whole")
         for entry in large { whole(.widgets, 420, "widgets-whole-\(entry.id)", entry) }
-        (clock, settings.state) = few
-        (settings.state.look, settings.page) = (Look(palette: "custom"), .general)
-        settings.state.login = .refused
-        let release = Release(version: Version("0.3.0")!, notes: "**New**\n- A widget for the weather, with the week ahead in a panel that opens below it.\n- Icons keep their order when a display is unplugged.\n\n**Fixed**\n- The clock no longer skips a second.",
-                              zip: URL(filePath: "/"), size: 1, digest: "")
-        let states: [(String, UpdateState)] = [("offered", .offered(release)), ("installing", .installing(release)), ("failed", .failed("GitHub has been asked too often from this network. Try again in an hour.", release))]
-        for (name, state) in states {
-            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: state, version: Version("0.2.0"))).background(Color(NSColor.windowBackgroundColor)),
-                 usual, folder, "update-\(name)")
-        }
-        // The same window in Liquid.
-        (clock, settings.state) = few
-        for (name, look) in [("", Look(palette: "meniscus", style: .liquid, opacity: 0.4)), ("-gruvbox", Look(palette: "gruvbox", style: .liquid, opacity: 0.4)),
-                             ("-pale", Look(palette: "custom", style: .liquid, base: RGBA(0xF1ECE2), accent: RGBA(0xFF5CAA), opacity: 0.4)),
-                             ("-small", Look(palette: "ocean", style: .liquid, opacity: 0.4, text: TextLook(size: .small, isBold: false)))] {
-            (settings.state.look, settings.opened) = (look, look)
-            whole(.look, Kit.liquid.settings.window.height, "liquid-look\(name)")
-            whole(.look, 1040, "liquid-look-whole\(name)")
-        }
-        let height = Kit.liquid.settings.window.height, ours = Look(palette: "meniscus", style: .liquid, opacity: 0.4)
-        (settings.state.look, settings.opened) = (ours, ours)
-        for style in BarStyle.allCases where style.cut != nil {
-            settings.state.look = Look(palette: colours[style] ?? "meniscus", style: style)
-            settings.opened = settings.state.look
-            for (page, height) in [(SettingsPage.look, 1040.0), (.clock, 900), (.icons, 700), (.dock, 700)] { whole(page, height, "cut-\(page)-\(style)") }
-            whole(.widgets, 420, "cut-widgets-\(style)-timeline", .timeline)
-        }
-        (settings.state.look, settings.opened) = (ours, ours)
-        settings.isSolid = true
-        whole(.look, 1040, "liquid-look-solid")
-        settings.isSolid = false
-        settings.state.look = Look(palette: "meniscus", style: .classic)
-        whole(.look, 1040, "liquid-look-other")
-        settings.state.look = ours
-        whole(.clock, height, "liquid-clock")
-        clock = many
-        whole(.clock, height, "liquid-clock-many")
-        whole(.clock, 1700, "liquid-clock-whole")
-        for (name, access) in [("ask", CalendarReader.Access.unasked), ("refused", .refused)] {
-            clock = ClockModel(access: access, sample: [])
-            whole(.clock, height, "liquid-clock-\(name)")
-        }
-        clock = few.0
-        whole(.icons, height, "liquid-icons")
-        (settings.state.items, settings.state.captureAllowed) = (icons, true)
-        whole(.icons, height, "liquid-icons-many")
-        whole(.icons, 2100, "liquid-icons-whole")
-        settings.state.items = []
-        whole(.icons, height, "liquid-icons-none")
-        (settings.state.items, settings.state.captureAllowed) = (few.1.items, few.1.captureAllowed)
-        whole(.widgets, height, "liquid-widgets")
-        (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
-        (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
-        whole(.widgets, 420, "liquid-widgets-whole")
-        for entry in large { whole(.widgets, 420, "liquid-widgets-whole-\(entry.id)", entry) }
         (settings.state.music, settings.state.visualizer, settings.state.hindrance, settings.state.workspaces, settings.state.timeline) = (.card, .aurora, nil, .off, .off)
-        whole(.widgets, 420, "liquid-widgets-other")
-        for entry in large { whole(.widgets, 420, "liquid-widgets-other-\(entry.id)", entry) }
+        whole(.widgets, 420, "widgets-other")
+        for entry in large { whole(.widgets, 420, "widgets-other-\(entry.id)", entry) }
         // All three at the dock, with the dock still off.
         (settings.state.music, settings.state.workspaces, settings.state.timeline, settings.state.dockOn) = (.dock, .dock, .dock, false)
-        whole(.widgets, 420, "liquid-widgets-dock")
-        for entry in large { whole(.widgets, 420, "liquid-widgets-dock-\(entry.id)", entry) }
-        whole(.dock, height, "liquid-dock")
-        settings.state.dock = dockOn
-        whole(.dock, 1260, "liquid-dock-on")
+        whole(.widgets, 420, "widgets-dock")
+        for entry in large { whole(.widgets, 420, "widgets-dock-\(entry.id)", entry) }
+        // The dock on, with what its page shows only at times.
+        settings.state.dock = SettingsDock(on: true, size: 56, hides: true, taken: "⌃⌥Space", hiddenAlready: true, copied: 2)
+        whole(.dock, 1260, "dock-on")
         settings.state.dock = SettingsDock()
         // Names longer than there is room for, and the light that isn't above.
         let long = "One with a name that is a good deal longer than the place it has here, and goes on"
         settings.state.visualizer = .tide
         (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.left, [DisplayChoice(id: "1", name: long), DisplayChoice(id: "2", name: "Display 2")], "1")
-        whole(.widgets, 420, "liquid-widgets-long", .timeline)
+        whole(.widgets, 420, "widgets-long", .timeline)
         (settings.state.items[1].name, settings.state.items[2].detail, settings.state.items[6].name, settings.state.items[6].detail) = (long, long, long, long)
-        whole(.icons, height, "liquid-icons-long")
+        whole(.icons, height, "icons-long")
         clock = ClockModel(access: .allowed, sample: [], calendars: [CalendarChoice(id: "1", name: long, account: long, color: RGBA(0x30D158)), CalendarChoice(id: "2", name: "Home", account: long, color: RGBA(0xBF5AF2))], off: ["2"])
-        whole(.clock, height, "liquid-clock-long")
-        clock = few.0
-        settings.state = few.1
-        (settings.state.look, settings.page, settings.state.login) = (ours, .general, .on)
-        let notes = Release(version: Version("0.3.0")!, notes: "**New**\n" + (1 ... 14).map { "- Something new that is said in a line or so, number \($0)." }.joined(separator: "\n")
-            + "\n\n**Fixed**\n" + (1 ... 14).map { "- Something that went wrong, number \($0), with [a link](https://example.com)." }.joined(separator: "\n"), zip: URL(filePath: "/"), size: 1, digest: "")
-        for (name, state) in states + [("unknown", .unknown), ("checking", .checking), ("latest", .latest(now)), ("long", .offered(notes))] {
+        whole(.clock, height, "clock-long")
+        (clock, settings.state, settings.page) = (few.0, few.1, .general)
+        func release(_ notes: String) -> Release { Release(version: Version("0.3.0")!, notes: notes, zip: URL(filePath: "/"), size: 1, digest: "") }
+        let short = release("**New**\n- A widget for the weather, with the week ahead in a panel that opens below it.\n- Icons keep their order when a display is unplugged.\n\n**Fixed**\n- The clock no longer skips a second.")
+        let notes = release("**New**\n" + (1 ... 14).map { "- Something new that is said in a line or so, number \($0)." }.joined(separator: "\n")
+            + "\n\n**Fixed**\n" + (1 ... 14).map { "- Something that went wrong, number \($0), with [a link](https://example.com)." }.joined(separator: "\n"))
+        let states: [(String, UpdateState)] = [("offered", .offered(short)), ("installing", .installing(short)), ("failed", .failed("GitHub has been asked too often from this network. Try again in an hour.", short)),
+                                               ("unknown", .unknown), ("checking", .checking), ("latest", .latest(now)), ("long", .offered(notes))]
+        for (name, state) in states {
             settings.state.login = name == "offered" ? .refused : .on
             let tall = name == "long" ? 1300 : height
-            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: state, version: name == "unknown" ? nil : Version("0.2.0")), height: tall),
-                 CGSize(width: 600, height: tall), folder, "update-liquid-\(name)")
+            draw(SettingsView(model: settings, clock: clock, updates: Updates(sample: state, version: name == "unknown" ? nil : Version("0.2.0")), height: tall), CGSize(width: size.width, height: tall), folder, "update-\(name)")
         }
         settings.state = few.1
-        // The window itself, with its title bar.
-        for (name, look) in [("liquid", ours), ("liquid-pale", Look(palette: "custom", style: .liquid, base: RGBA(0xF1ECE2), accent: RGBA(0xFF5CAA))), ("classic", Look(palette: "custom")), ("sticker", Look(palette: "catppuccin", style: .sticker))] where isWanted("settings-window-\(name)") {
+        // The window itself, with its title bar. It stays open while each style is tried, and nothing in it may change.
+        if isWanted("settings-window") {
             let opened = SettingsWindow(clock: clock)
-            (opened.model.state, opened.model.page) = (settings.state, name == "liquid" ? .clock : .look)
-            opened.model.state.look = look
-            let window = opened.make()
-            for _ in 0 ..< 6 { RunLoop.current.run(until: Date().addingTimeInterval(0.03)); window.layoutIfNeeded() }
-            if let frame = window.contentView?.superview, let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
-                frame.cacheDisplay(in: frame.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("settings-window-\(name).png"))
-                print("window \(name): \(window.frame.size), page \(window.contentView?.frame ?? .zero)")
+            opened.model.state = settings.state
+            let window = opened.make(), frame = window.frame
+            // Once it stands still: the tab that is chosen slides to its place.
+            func seen() -> Data? {
+                var last: Data?
+                for _ in 0 ..< 20 {
+                    for _ in 0 ..< 4 { RunLoop.current.run(until: Date().addingTimeInterval(0.03)); window.layoutIfNeeded() }
+                    guard let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    let now = rep.tiffRepresentation
+                    if now == last { return rep.representation(using: .png, properties: [:]) }
+                    last = now
+                }
+                return nil
+            }
+            try? seen()?.write(to: folder.appendingPathComponent("settings-window.png"))
+            print("window: \(frame.size), page \(window.contentView?.frame ?? .zero)")
+            // All of them on one page, and one of each kit on the others. Look and Clock show what is chosen.
+            for (page, widget, styles) in [(SettingsPage.general, nil, BarStyle.allCases), (.icons, nil, [.classic, .console]), (.dock, nil, [.classic, .console]),
+                                           (.widgets, nil, [.classic, .console]), (.widgets, WidgetEntry.timeline, [.classic, .console])] {
+                (opened.model.page, opened.model.widget, opened.model.state.look) = (page, widget, ours)
+                let before = seen()
+                for (index, style) in styles.enumerated() {
+                    opened.model.state.look = Look(palette: colours[style] ?? "nord", style: style, opacity: Double(index) / 8, text: TextLook(size: TextLook.Size.allCases[index % 3], isBold: index % 2 == 1))
+                    if before == nil || seen() != before || window.frame != frame { print("Settings › \(widget?.title ?? page.rawValue) changes with \(style)") }
+                }
             }
         }
-        // Both windows say the same to VoiceOver, whatever is chosen in them.
-        func spoken(_ page: SettingsPage, _ name: String, _ updates: UpdateState? = nil) {
-            settings.page = page
-            same("settings \(name)", [BarStyle.classic, .liquid].map { style in
-                settings.opened.style = style
-                return Spoken.lines(SettingsView(model: settings, clock: clock, updates: Updates(sample: updates ?? .latest(now), version: Version("0.2.0")), height: 3000), CGSize(width: settings.theme.kit.settings.window.width, height: 3000))
-            })
-        }
+        // The player's panels say the same to VoiceOver in macOS's own look and in Liquid.
         if let hindrance = Spoken.hindrance {
-            print("what Settings and the player say to VoiceOver isn't compared \(hindrance)")
+            print("what the player says to VoiceOver isn't compared \(hindrance)")
         } else {
-            settings.state.look = Look(palette: "custom", style: .liquid)
-            for page in SettingsPage.allCases { spoken(page, page.rawValue) }
-            // And what a page has only at times.
-            let usual = settings.state
-            (settings.state.items, settings.state.captureAllowed, settings.state.login) = (icons, true, .refused)
-            spoken(.icons, "Icons, many")
-            settings.state.items = []
-            spoken(.icons, "Icons, none")
-            clock = many
-            spoken(.clock, "Clock, many")
-            clock = ClockModel(access: .unasked, sample: [])
-            spoken(.clock, "Clock, not asked")
-            clock = few.0
-            (settings.state.timeline, settings.state.displays, settings.state.timelineDisplay) = (.right, [DisplayChoice(id: "1", name: "Built-in Display"), DisplayChoice(id: "2", name: "Display 2")], "2")
-            (settings.state.music, settings.state.visualizer, settings.state.hindrance) = (.pill, .curtain, .silence)
-            spoken(.widgets, "Widgets, other")
-            for entry in large {
-                settings.widget = entry
-                spoken(.widgets, "Widgets, \(entry.title)")
-            }
-            settings.widget = nil
-            settings.state.dock = dockOn
-            spoken(.dock, "Dock, on")
-            settings.state.dock = SettingsDock()
-            for (name, state) in states + [("checking", .checking)] { spoken(.general, "General, \(name)", state) }
-            settings.state = usual
             let themes = [BarStyle.classic, .liquid].map { Theme(.named("ocean"), style: $0) }
             for index in soundStates.indices { same("the sound, \(index + 1)", themes.map { Spoken.lines(sound($0, index), CGSize(width: 420, height: 600)) }) }
             for index in offers.indices { same("signing in, \(index + 1)", themes.map { Spoken.lines(signIn($0, index), CGSize(width: 420, height: 600)) }) }
@@ -1065,26 +1005,24 @@ enum PanelPictures {
         draw(all, CGSize(width: (each + 6) * CGFloat(columns) - 6, height: (opened.size.height + 65) * CGFloat(rows) - 6), folder, name)
     }
 
-    /// - Parameter light: as when macOS is in Light mode, which only what macOS draws itself follows.
-    static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String, light: Bool = false) {
+    static func draw<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
         guard isWanted(name) else { return }
         // Or every window drawn before would still follow what the next ones show.
-        autoreleasepool { picture(content, size, folder, name, light) }
+        autoreleasepool { picture(content, size, folder, name) }
     }
 
-    private static func picture<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String, _ light: Bool) {
-        try? bitmap(content, size, name, light)?.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
+    private static func picture<Content: View>(_ content: Content, _ size: CGSize, _ folder: URL, _ name: String) {
+        try? bitmap(content, size, name)?.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
     }
 
-    static func bitmap<Content: View>(_ content: Content, _ size: CGSize, _ name: String, _ light: Bool = false) -> NSBitmapImageRep? {
-        let content = content.environment(\.moment, now), view = NSHostingView(rootView: content.environment(\.colorScheme, light ? .light : .dark))
+    static func bitmap<Content: View>(_ content: Content, _ size: CGSize, _ name: String) -> NSBitmapImageRep? {
+        let content = content.environment(\.moment, now), view = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
         // What doesn't fit loses its edges.
         let least = NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: size.width, height: 0)).height
         if least > size.height + 0.5 { print("\(name) needs \(least) of height and gets \(size.height)") }
         view.sizingOptions = []
         view.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        if light { window.appearance = NSAppearance(named: .aqua) }
         window.contentView = view
         // A few turns of the run loop, for what is drawn only once it appears.
         for _ in 0 ..< 6 { RunLoop.current.run(until: Date().addingTimeInterval(0.03)); view.layoutSubtreeIfNeeded() }

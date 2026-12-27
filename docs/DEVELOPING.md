@@ -74,9 +74,9 @@ swift run meniscus --music check DIR    # it walks through both looks by itself,
                                 #   out, and saves pictures of its own window
 swift run meniscus --panels DIR  # pictures of the panels and the pill in every palette, the bar, its
                                 #   widgets and the player in every style, the clocks and Settings, all made up;
-                                #   draws nothing on the screen. Warns where Settings, the sound or
-                                #   signing in say something else to VoiceOver in Liquid than in the
-                                #   other styles
+                                #   draws nothing on the screen. Warns where the sound or signing in say
+                                #   something else to VoiceOver in Liquid than in Classic, and where
+                                #   the settings window changes with the style
 swift run meniscus --panels DIR --only weather,mail  # those widgets' pictures alone
 scripts/pictures.sh DIR [NAMES]  # the same pictures in a sixth of the time, or those with these words in their names
 swift run meniscus --check weather  # what that widget can read on this Mac, in counts; asks for nothing

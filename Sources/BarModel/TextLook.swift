@@ -1,5 +1,5 @@
 // How large and heavy the words are on the bar, in its panels, on the Timeline and in the player (docs/THEMES.md). The design
-// is drawn with the large ones, in bold.
+// is drawn with the large ones, and Liquid in bold.
 
 import CoreGraphics
 
@@ -19,7 +19,7 @@ public struct TextLook: Hashable, Sendable {
     }
 
     public var size: Size
-    /// Liquid's heavier words. The other styles have none.
+    /// A step heavier than the style was drawn, in Liquid as it was.
     public var isBold: Bool
 
     public init(size: Size = .large, isBold: Bool = true) { (self.size, self.isBold) = (size, isBold) }
@@ -36,10 +36,10 @@ public struct TextLook: Hashable, Sendable {
 
     /// Both by their place from ultra light, 0, to black, 8. Regular is 3 and semibold 5.
     public func weight(_ drawn: Int, _ kit: Kit) -> Int {
-        switch kit {
-        // A cut style's own weights are part of how it looks.
+        if isBold { return min(drawn + 1, 8) }
+        return switch kit {
         case .standard, .cut: drawn
-        case .liquid: isBold ? min(drawn + 1, 8) : drawn > 3 ? min(drawn - 1, 5) : drawn
+        case .liquid: drawn > 3 ? min(drawn - 1, 5) : drawn
         }
     }
 }
